@@ -232,13 +232,17 @@ function Invoke-RobocopyRun {
 function Invoke-MirrorPreview {
     param(
         [object[]]$Jobs,
+        [string]$SourceRoot,
         [string]$DriveRootValue,
         [string]$MarkerName,
         [bool]$MirrorMode
     )
     $failed = $false
     foreach ($job in $Jobs) {
-        Assert-SafeToWrite -SourcePath $job.Source -DriveRootValue $DriveRootValue -MarkerName $MarkerName
+        Assert-SafeToWrite -SourcePath $SourceRoot -DriveRootValue $DriveRootValue -MarkerName $MarkerName
+        if (-not (Test-Path -LiteralPath $job.Source -PathType Container)) {
+            throw "Source is not available: $($job.Source)"
+        }
         $code = Invoke-RobocopyRun -SourcePath $job.Source -DestinationPath $job.Destination `
             -MarkerName $MarkerName -MirrorMode $MirrorMode -ListOnly $true
         if ($code -ge 8) {
@@ -263,7 +267,10 @@ function Invoke-MirrorApply {
     }
     $failed = $false
     foreach ($job in $Jobs) {
-        Assert-SafeToWrite -SourcePath $job.Source -DriveRootValue $DriveRootValue -MarkerName $MarkerName
+        Assert-SafeToWrite -SourcePath $SourceRoot -DriveRootValue $DriveRootValue -MarkerName $MarkerName
+        if (-not (Test-Path -LiteralPath $job.Source -PathType Container)) {
+            throw "Source is not available: $($job.Source)"
+        }
         if (-not (Test-Path -LiteralPath $job.Destination -PathType Container)) {
             [System.IO.Directory]::CreateDirectory($job.Destination) | Out-Null
         }
@@ -343,7 +350,7 @@ if ($UsbOnly) {
 }
 
 Write-Host 'Dry-run preview (robocopy /L):'
-Invoke-MirrorPreview -Jobs $jobs -DriveRootValue $DriveRoot -MarkerName $Marker -MirrorMode $false
+Invoke-MirrorPreview -Jobs $jobs -SourceRoot $Source -DriveRootValue $DriveRoot -MarkerName $Marker -MirrorMode $false
 
 if (-not $Apply) {
     $answer = (Read-Host 'Apply? (y/N)').Trim().ToLowerInvariant()
@@ -355,7 +362,7 @@ if (-not $Apply) {
 
 if ($Delete) {
     Write-Host 'Delete preview (robocopy /MIR /L):'
-    Invoke-MirrorPreview -Jobs $jobs -DriveRootValue $DriveRoot -MarkerName $Marker -MirrorMode $true
+    Invoke-MirrorPreview -Jobs $jobs -SourceRoot $Source -DriveRootValue $DriveRoot -MarkerName $Marker -MirrorMode $true
     $answer = (Read-Host 'Delete extraneous files on the USB drive? (y/N)').Trim().ToLowerInvariant()
     if ($answer -ne 'y') {
         Write-Host 'Aborted; nothing was deleted or written.'

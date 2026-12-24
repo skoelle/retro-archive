@@ -79,11 +79,15 @@ def test_robocopy_options_and_exclusions():
 
 
 def test_mirror_mode_is_wired_to_delete_only():
-    preview = "Invoke-MirrorPreview -Jobs $jobs -DriveRootValue $DriveRoot -MarkerName $Marker"
+    preview = (
+        "Invoke-MirrorPreview -Jobs $jobs -SourceRoot $Source "
+        "-DriveRootValue $DriveRoot -MarkerName $Marker"
+    )
     assert f"{preview} -MirrorMode $false" in PS1
     assert f"{preview} -MirrorMode $true" in PS1
     assert "-MirrorMode $Delete" in PS1
     assert "if ($Delete) {" in PS1
+    assert "Assert-SafeToWrite -SourcePath $SourceRoot" in PS1
 
 
 def test_robocopy_exit_code_handling():
