@@ -4,19 +4,19 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 
 ## Status
 
-- **Done:** SPEC v0.1, repository created. Phase 0 skeleton: infrastructure, app
+- **Done:** SPEC v0.2, repository created. Phase 0 skeleton: infrastructure, app
   skeleton with plain `sqlite3` index layer, `/healthz`, tests, README, MIT license.
-- **Next:** Phase 1 proposal (migration copy script, dry-run first), then Phase 2.
+- **Next:** Phase 0b minimal UI, then Phase 1 download MVP. Migration is last.
 
 ## Phases
 
 - **Phase 0, skeleton:** mirror the layout of `yt-playlist-sync` (Dockerfile with `tini` and `gosu`, `docker-entrypoint.sh`, `docker-compose.example.yml`, `.env.example`, `pyproject.toml` with ruff, `requirements*.txt`, `renovate.json`, `start-dev.sh`, `.moonweb.yml`, `.github/workflows/test.yml` and `build.yml`, `tests/`). Flat `app/` package with `main.py`, `config.py`, `paths.py`, `db.py`, `models.py`, `api.py`, `healthchecks.py`. `/healthz` endpoint. Port 8049.
-- **Phase 1, collect data:** copy downloads from all PCs into `_inbound/` (no app needed).
-- **Phase 2, download MVP:** `aria2.py` (RPC client), `jobqueue.py`, `runner.py`, `inbox.py` (`POST /api/inbox`), iPhone Shortcut docs, status list in the UI. Optional `mailpoll.py` afterwards.
-- **Phase 3, categorize and search:** inbound view, `sidecar.py` (read/write `meta.yaml`), `scanner.py`, `search.py` (FTS5).
-- **Phase 4, migration:** `importer.py` driven by `migration-plan.csv`, large collections first, dry-run by default.
-- **Phase 5, USB mirror:** script with marker file and mount check, UI button later.
-- **Later:** file-level metadata, ROM dedup, MiSTer views.
+- **Phase 0b, minimal UI:** Jinja2 base template and landing page on `/`, static files mounted under `/static`, mobile-first CSS, no build step.
+- **Phase 1, download MVP:** `aria2.py` (RPC client), `jobqueue.py`, `runner.py`, `inbox.py` (`POST /api/inbox`), iPhone Shortcut docs, status list in the UI. Optional `mailpoll.py` afterwards.
+- **Phase 2, categorize and search:** inbound view, `sidecar.py` (read/write `meta.yaml`), `scanner.py`, `search.py` (FTS5).
+- **Phase 3, USB mirror:** script with marker file and mount check, UI button later.
+- **Phase 4, migration:** copy existing collections from the PCs into `_inbound/`, then `importer.py` driven by `migration-plan.csv`, large collections first, dry-run by default.
+- **Later:** file-level metadata, ROM dedup, MiSTer views, backups.
 
 ## Rules for the agent
 
@@ -41,6 +41,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Jinja2 + HTMX instead of an SPA.** Reason: no build step, same simplicity as the reference project.
 - **Plain `sqlite3` instead of SQLAlchemy + Alembic.** Reason: the index is small and disposable; no ORM or migration tooling needed. Schema version is tracked in `schema_meta` and the index is rebuilt by the scanner.
 - **Scanner ignores `_*` and `@eaDir`.** Reason: `_inbound` and `_workbench` are working folders, `@eaDir` is Synology metadata.
+- **Migration last.** Reason: the app structure and core workflows (download, categorize, search) come first; copying the old collections and `importer.py` follow afterwards.
 
 ## Open points
 
