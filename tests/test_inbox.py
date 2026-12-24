@@ -28,6 +28,7 @@ def test_inbox_accepts_allowed_schemes(client, url):
     assert body["url"] == url and body["status"] == "queued"
     assert body["title"] == "" and body["note"] == ""
     assert body["gid"] is None and body["created_at"].endswith("Z")
+    assert body["files"] == []
 
 
 def test_inbox_accepts_title_and_note_and_trims(client):
@@ -132,4 +133,5 @@ def test_inbox_response_has_job_fields(client):
         "created_at",
         "started_at",
         "finished_at",
+        "files",
     }

@@ -4,12 +4,15 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 
 from .aria2 import Aria2Client, Aria2Error, Aria2Status
+from .paths import relative_inbound_path
 
+log = logging.getLogger(__name__)
 POLL_INTERVAL = 1.0
 TERMINAL_STATUSES = frozenset({"done", "failed", "cancelled"})
 
@@ -30,9 +33,10 @@ class JobProgress:
     total_bytes: int = 0
     completed_bytes: int = 0
     error: str | None = None
+    files: tuple[str, ...] = ()
 
 
-def _from_status(status: Aria2Status) -> JobProgress:
+def _from_status(status: Aria2Status, inbound_dir: Path) -> JobProgress:
     mapped = _STATUS_MAP.get(status.status, "failed")
     error: str | None = None
     if mapped == "failed":
@@ -44,17 +48,28 @@ def _from_status(status: Aria2Status) -> JobProgress:
             error = "aria2 reported an error"
     elif mapped == "cancelled":
         error = "removed from aria2"
+    files: list[str] = []
+    if mapped == "done":
+        for raw in status.files:
+            try:
+                rel = relative_inbound_path(inbound_dir, status.directory, raw)
+            except ValueError:
+                log.warning("ignoring aria2 file outside inbound directory: %s", raw)
+                continue
+            if rel not in files:
+                files.append(rel)
     return JobProgress(
         status=mapped,
         gid=status.gid,
         total_bytes=status.total_bytes,
         completed_bytes=status.completed_bytes,
         error=error,
+        files=tuple(files),
     )
 
 
 async def _poll(
-    client: Aria2Client, gid: str, interval: float
+    client: Aria2Client, gid: str, interval: float, inbound_dir: Path
 ) -> AsyncIterator[JobProgress]:
     while True:
         await asyncio.sleep(interval)
@@ -63,7 +78,7 @@ async def _poll(
         except Aria2Error as exc:
             yield JobProgress(status="failed", gid=gid, error=str(exc))
             return
-        progress = _from_status(status)
+        progress = _from_status(status, inbound_dir)
         yield progress
         if progress.status in TERMINAL_STATUSES:
             return
@@ -83,7 +98,7 @@ async def run_job(
         except Aria2Error:
             gid = None
         else:
-            progress = _from_status(status)
+            progress = _from_status(status, inbound_dir)
             yield progress
             if progress.status in TERMINAL_STATUSES:
                 return
@@ -94,5 +109,5 @@ async def run_job(
             yield JobProgress(status="failed", error=str(exc))
             return
         yield JobProgress(status="running", gid=gid)
-    async for progress in _poll(client, gid, interval):
+    async for progress in _poll(client, gid, interval, inbound_dir):
         yield progress

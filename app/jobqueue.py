@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import sqlite3
 from typing import Any
@@ -156,11 +157,12 @@ class JobQueue:
 
     def _persist(self, job_id: int, progress: JobProgress) -> None:
         now = utc_iso()
+        files_json = json.dumps(list(progress.files)) if progress.status == "done" else "[]"
         with session_scope() as conn:
             if progress.status in TERMINAL_STATUSES:
                 conn.execute(
                     "UPDATE jobs SET status = ?, gid = COALESCE(?, gid), total_bytes = ?, "
-                    "completed_bytes = ?, error = ?, finished_at = ?, "
+                    "completed_bytes = ?, error = ?, files = ?, finished_at = ?, "
                     "started_at = COALESCE(started_at, ?) WHERE id = ?",
                     (
                         progress.status,
@@ -168,6 +170,7 @@ class JobQueue:
                         progress.total_bytes,
                         progress.completed_bytes,
                         progress.error,
+                        files_json,
                         now,
                         now,
                         job_id,

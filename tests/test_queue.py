@@ -17,14 +17,24 @@ def _settings(tmp_path: Path) -> Settings:
     return Settings(archive_root=tmp_path / "archive", config_dir=tmp_path / "config")
 
 
-def _status(gid: str, status: str, *, total: str = "100", completed: str = "0", **extra: str) -> dict:
+def _status(
+    gid: str,
+    status: str,
+    *,
+    total: str = "100",
+    completed: str = "0",
+    directory: str = "/archive/_inbound",
+    files: list[dict[str, str]] | None = None,
+    **extra: str,
+) -> dict:
+    paths = files if files is not None else [{"path": f"{directory}/file.zip"}]
     return {
         "gid": gid,
         "status": status,
         "totalLength": total,
         "completedLength": completed,
-        "dir": "/archive/_inbound",
-        "files": [{"path": "/archive/_inbound/file.zip"}],
+        "dir": directory,
+        "files": paths,
         **extra,
     }
 
@@ -61,7 +71,16 @@ def test_enqueue_duplicate_rules_and_listing(tmp_path, clean_env, fake_aria2: Fa
 def test_process_one_completes_download(tmp_path, clean_env, fake_aria2: FakeAria2):
     cfg = _settings(tmp_path)
     db.init_db(cfg.db_path)
-    fake_aria2.script("gid-1", _status("gid-1", "complete", completed="100"))
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(cfg.inbound_dir),
+            files=[{"path": str(cfg.inbound_dir / "file.zip")}],
+        ),
+    )
 
     async def scenario():
         client = fake_aria2.client(secret="rpc-secret")
@@ -80,6 +99,7 @@ def test_process_one_completes_download(tmp_path, clean_env, fake_aria2: FakeAri
     assert done["gid"] == "gid-1"
     assert done["total_bytes"] == 100 and done["completed_bytes"] == 100
     assert done["error"] is None
+    assert done["files"] == ["file.zip"]
     assert done["started_at"] and done["finished_at"]
     add_call = next(c for c in fake_aria2.calls if c["method"] == "aria2.addUri")
     assert add_call["params"][0] == "token:rpc-secret"
@@ -157,7 +177,13 @@ def test_process_one_maps_removed_to_cancelled(tmp_path, clean_env, fake_aria2: 
 def test_recover_reattaches_existing_gid(tmp_path, clean_env, fake_aria2: FakeAria2):
     cfg = _settings(tmp_path)
     db.init_db(cfg.db_path)
-    fake_aria2.statuses["gid-old"] = _status("gid-old", "complete", completed="100")
+    fake_aria2.statuses["gid-old"] = _status(
+        "gid-old",
+        "complete",
+        completed="100",
+        directory=str(cfg.inbound_dir),
+        files=[{"path": str(cfg.inbound_dir / "old.zip")}],
+    )
     with db.session_scope() as conn:
         conn.execute(
             "INSERT INTO jobs (url, status, gid, created_at, started_at) "
@@ -180,13 +206,23 @@ def test_recover_reattaches_existing_gid(tmp_path, clean_env, fake_aria2: FakeAr
     recovered, done = asyncio.run(scenario())
     assert recovered["gid"] == "gid-old"
     assert done["status"] == "done" and done["gid"] == "gid-old"
+    assert done["files"] == ["old.zip"]
     assert not any(c["method"] == "aria2.addUri" for c in fake_aria2.calls)
 
 
 def test_recover_readds_when_gid_is_gone(tmp_path, clean_env, fake_aria2: FakeAria2):
     cfg = _settings(tmp_path)
     db.init_db(cfg.db_path)
-    fake_aria2.script("gid-1", _status("gid-1", "complete", completed="100"))
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(cfg.inbound_dir),
+            files=[{"path": str(cfg.inbound_dir / "file.zip")}],
+        ),
+    )
     with db.session_scope() as conn:
         conn.execute(
             "INSERT INTO jobs (url, status, gid, created_at) "
@@ -213,7 +249,16 @@ def test_background_worker_drains_queue(tmp_path, clean_env, fake_aria2: FakeAri
     cfg = _settings(tmp_path)
     db.init_db(cfg.db_path)
     monkeypatch.setattr("app.jobqueue.POLL_INTERVAL", 0.001)
-    fake_aria2.script("gid-1", _status("gid-1", "complete", completed="100"))
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(cfg.inbound_dir),
+            files=[{"path": str(cfg.inbound_dir / "file.zip")}],
+        ),
+    )
 
     async def scenario():
         client = fake_aria2.client()
@@ -232,3 +277,67 @@ def test_background_worker_drains_queue(tmp_path, clean_env, fake_aria2: FakeAri
 
     job = asyncio.run(scenario())
     assert job["status"] == "done"
+
+
+def test_done_discards_unsafe_file_paths(tmp_path, clean_env, fake_aria2: FakeAria2):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    inbound = cfg.inbound_dir
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(inbound),
+            files=[
+                {"path": str(inbound / "good.zip")},
+                {"path": "/etc/passwd"},
+                {"path": str(inbound / ".." / "escape.zip")},
+                {"path": str(inbound / "nested" / "inner.zip")},
+            ],
+        ),
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            queue.enqueue(URL)
+            await queue.process_one()
+            return queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    job = asyncio.run(scenario())
+    assert job["status"] == "done"
+    assert job["files"] == ["good.zip", "nested/inner.zip"]
+
+
+def test_done_converts_from_aria2_directory(tmp_path, clean_env, fake_aria2: FakeAria2):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory="/aria2-mount/_inbound",
+            files=[{"path": "/aria2-mount/_inbound/file.zip"}],
+        ),
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            queue.enqueue(URL)
+            await queue.process_one()
+            return queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    job = asyncio.run(scenario())
+    assert job["status"] == "done"
+    assert job["files"] == ["file.zip"]

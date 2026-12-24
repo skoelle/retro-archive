@@ -38,7 +38,7 @@ def test_init_db_is_idempotent(tmp_path):
         rows = conn.execute("SELECT key, value FROM schema_meta").fetchall()
     finally:
         conn.close()
-    assert rows == [("schema_version", "2")]
+    assert rows == [("schema_version", "3")]
 
 
 def test_migrates_v1_database(tmp_path):
@@ -56,33 +56,61 @@ def test_migrates_v1_database(tmp_path):
         table = conn.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'jobs'"
         ).fetchone()
-    assert version["value"] == "2"
+    assert version["value"] == "3"
     assert table is not None
+
+
+def test_migrates_v2_to_v3_and_keeps_jobs(tmp_path):
+    path = tmp_path / "archive.db"
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    conn.execute("INSERT INTO schema_meta (key, value) VALUES ('schema_version', '2')")
+    for statement in db.MIGRATIONS[2]:
+        conn.execute(statement)
+    conn.execute(
+        "INSERT INTO jobs (url, title, note, status, gid, total_bytes, completed_bytes, "
+        "created_at, finished_at) VALUES (?, ?, ?, 'done', 'gid-old', 100, 100, 't0', 't1')",
+        ("https://example.org/old.zip", "Old", "Keep"),
+    )
+    conn.commit()
+    conn.close()
+    db.init_db(path)
+    with db.session_scope() as conn:
+        row = conn.execute("SELECT * FROM jobs WHERE url = 'https://example.org/old.zip'").fetchone()
+        version = conn.execute(
+            "SELECT value FROM schema_meta WHERE key = 'schema_version'"
+        ).fetchone()
+    assert version["value"] == "3"
+    assert row is not None
+    assert row["title"] == "Old" and row["note"] == "Keep"
+    assert row["status"] == "done" and row["gid"] == "gid-old"
+    assert row["total_bytes"] == 100 and row["completed_bytes"] == 100
+    assert row["files"] == "[]"
 
 
 def test_jobs_partial_unique_index(tmp_path):
     db.init_db(tmp_path / "archive.db")
+    url = "https://example.org/a.zip"
     with db.session_scope() as conn:
         conn.execute(
-            "INSERT INTO jobs (url, status, created_at) VALUES ('https://example.org/a.zip', 'queued', 'x')"
+            "INSERT INTO jobs (url, status, created_at) VALUES (?, 'queued', 'x')", (url,)
         )
     with pytest.raises(sqlite3.IntegrityError):
         with db.session_scope() as conn:
             conn.execute(
-                "INSERT INTO jobs (url, status, created_at) "
-                "VALUES ('https://example.org/a.zip', 'running', 'x')"
+                "INSERT INTO jobs (url, status, created_at) VALUES (?, 'running', 'x')", (url,)
             )
     with db.session_scope() as conn:
         conn.execute("UPDATE jobs SET status = 'failed' WHERE id = 1")
     with db.session_scope() as conn:
         conn.execute(
-            "INSERT INTO jobs (url, status, created_at) VALUES ('https://example.org/a.zip', 'queued', 'x')"
+            "INSERT INTO jobs (url, status, created_at) VALUES (?, 'queued', 'x')", (url,)
         )
     with db.session_scope() as conn:
         conn.execute("UPDATE jobs SET status = 'done' WHERE id = 2")
-    with pytest.raises(sqlite3.IntegrityError):
-        with db.session_scope() as conn:
-            conn.execute(
-                "INSERT INTO jobs (url, status, created_at) "
-                "VALUES ('https://example.org/a.zip', 'queued', 'x')"
-            )
+    with db.session_scope() as conn:
+        conn.execute(
+            "INSERT INTO jobs (url, status, created_at) VALUES (?, 'queued', 'x')", (url,)
+        )
+        count = conn.execute("SELECT COUNT(*) FROM jobs WHERE url = ?", (url,)).fetchone()[0]
+    assert count == 3

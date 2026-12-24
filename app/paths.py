@@ -28,6 +28,29 @@ def safe_child(root: Path, relative: str) -> Path:
     return root.joinpath(*parts)
 
 
+def relative_inbound_path(inbound_dir: Path, aria2_dir: str, file_path: str) -> str:
+    """Convert an aria2-reported file path to a safe path relative to inbound_dir."""
+    if not file_path or "\x00" in file_path or "\\" in file_path:
+        raise ValueError("invalid file path")
+    path = PurePosixPath(file_path)
+    root = PurePosixPath(inbound_dir.as_posix())
+    if path.is_absolute():
+        if path.is_relative_to(root):
+            rel = path.relative_to(root)
+        else:
+            aria_root = PurePosixPath(aria2_dir) if aria2_dir else None
+            if aria_root is None or not aria_root.is_absolute():
+                raise ValueError("file is outside the inbound directory")
+            if not path.is_relative_to(aria_root):
+                raise ValueError("file is outside the inbound directory")
+            rel = path.relative_to(aria_root)
+        relative = rel.as_posix()
+    else:
+        relative = path.as_posix()
+    safe_child(inbound_dir, relative)
+    return relative
+
+
 def sanitize_name(name: str, max_bytes: int = 150) -> str:
     """Build a single safe folder name from user input."""
     cleaned = _BAD_CHARS.sub(" ", name or "")

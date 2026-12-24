@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 MIGRATIONS: dict[int, tuple[str, ...]] = {
     2: (
@@ -34,6 +34,15 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         CREATE UNIQUE INDEX uq_jobs_active_url
             ON jobs(url)
             WHERE status IN ('queued', 'running', 'done')
+        """,
+    ),
+    3: (
+        "ALTER TABLE jobs ADD COLUMN files TEXT NOT NULL DEFAULT '[]'",
+        "DROP INDEX IF EXISTS uq_jobs_active_url",
+        """
+        CREATE UNIQUE INDEX uq_jobs_active_url
+            ON jobs(url)
+            WHERE status IN ('queued', 'running')
         """,
     ),
 }

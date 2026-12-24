@@ -2,9 +2,11 @@
 # Licensed under the MIT License. See LICENSE file in project root for details.
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
-from app.paths import is_ignored, safe_child, sanitize_name
+from app.paths import is_ignored, relative_inbound_path, safe_child, sanitize_name
 
 
 @pytest.mark.parametrize(
@@ -37,6 +39,34 @@ def test_safe_child_joins_relative(tmp_path):
 def test_safe_child_rejects_bad_paths(tmp_path, relative):
     with pytest.raises(ValueError):
         safe_child(tmp_path, relative)
+
+
+def test_relative_inbound_path_accepts_safe_paths(tmp_path):
+    inbound = tmp_path / "archive" / "_inbound"
+    assert relative_inbound_path(inbound, str(inbound), str(inbound / "file.zip")) == "file.zip"
+    assert relative_inbound_path(inbound, "", "sub/file.zip") == "sub/file.zip"
+    assert (
+        relative_inbound_path(inbound, "/aria2/inbound", "/aria2/inbound/x/y.7z")
+        == "x/y.7z"
+    )
+
+
+@pytest.mark.parametrize(
+    "file_path",
+    [
+        "",
+        "/etc/passwd",
+        "../escape.zip",
+        "sub/../../escape.zip",
+        "a\\b.zip",
+        "a\x00b.zip",
+        str(Path("/other/inbound/../escape.zip")),
+    ],
+)
+def test_relative_inbound_path_rejects_unsafe(tmp_path, file_path):
+    inbound = tmp_path / "archive" / "_inbound"
+    with pytest.raises(ValueError):
+        relative_inbound_path(inbound, "/other/inbound", file_path)
 
 
 def test_sanitize_name_cleans():
