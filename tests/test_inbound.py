@@ -220,6 +220,23 @@ def test_categorize_folder_uses_job_metadata_and_indexes(
     assert found["items"][0]["folder_name"] == "Pack Folder"
 
 
+def test_categorize_metadata_group_and_kind(tmp_path, sample_archive, fake_aria2):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    result = asyncio.run(
+        _categorize(
+            cfg, fake_aria2, "Pack Folder", "Atari ST", "metadata", "07_Metadata"
+        )
+    )
+    target = sample_archive / "07_Metadata" / "Atari ST" / "Pack Folder"
+    assert result["path"] == "07_Metadata/Atari ST/Pack Folder"
+    meta = sidecar.read_meta(target)
+    assert meta["kind"] == "metadata" and meta["platform"] == "Atari ST"
+    found = search.search_entries("Pack Folder")
+    assert found["total"] == 1
+    assert found["items"][0]["path"] == "07_Metadata/Atari ST/Pack Folder"
+
+
 def test_categorize_folder_preserves_unknown_meta_keys(
     tmp_path, sample_archive, fake_aria2
 ):

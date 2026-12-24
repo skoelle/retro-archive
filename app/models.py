@@ -18,6 +18,7 @@ ENTRY_KINDS = (
     "device_image",
     "emulator",
     "magazine",
+    "metadata",
     "tool",
     "other",
 )
@@ -25,6 +26,7 @@ TAXONOMY_GROUPS = (
     "01_Collections",
     "02_Games",
     "04_RomsDirs",
+    "07_Metadata",
     "11_Device_Images",
     "81_Misc_Emulators",
 )

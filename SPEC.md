@@ -38,6 +38,7 @@ The numeric prefixes are real folder names (on the NAS and on the USB disk). Gap
   01_Collections/      large curated packs, grouped by computer/system
   02_Games/            games, grouped by console
   04_RomsDirs/         raw ROM directories
+  07_Metadata/         databases, dumps and metadata about games
   11_Device_Images/    images and packs per target device
   81_Misc_Emulators/   emulators and misc tools
 ```
@@ -55,7 +56,7 @@ Rules:
 ```yaml
 schema: 1
 title: "Example Collection 2024.10"
-kind: collection        # collection | game | roms | device_image | emulator | magazine | tool | other
+kind: collection        # collection | game | roms | device_image | emulator | magazine | metadata | tool | other
 platform: Amiga         # computer or console
 target_device: null     # e.g. MiSTer, Batocera
 packaging: archive      # folder | archive | image | file
@@ -103,7 +104,7 @@ notes: ""
 
 1. An item lands directly in `_inbound/` (download or import). `/inbound` lists direct children with size, modification age (UTC mtime) and source. `.aria2` control files, symlinks, names ignored by the scanner and files reported by active aria2 jobs are hidden and cannot be categorized.
 2. For a download, the newest `done` job whose `files` contains the item path or a path below it supplies `source.url`, and its `title` and `note` provide the initial values when non-empty. Imports have `source.url: null`, a title from the entry name and empty notes.
-3. The user picks `platform`, `kind` and the target group. `platform` is a single safe folder segment (no separators, traversal or reserved names); `kind` is one of collection, game, roms, device_image, emulator, magazine, tool, other; the group is one of the fixed taxonomy groups.
+3. The user picks `platform`, `kind` and the target group. `platform` is a single safe folder segment (no separators, traversal or reserved names); `kind` is one of collection, game, roms, device_image, emulator, magazine, metadata, tool, other; the group is one of the fixed taxonomy groups.
 4. Target path is `<group>/<platform>/<entry name>`. A folder is moved as-is; a single file is wrapped into a folder named after its stem and keeps its original filename. Moves never overwrite an existing target: a conflict is reported and nothing is moved.
 5. The app writes `meta.yaml` (schema 1) atomically in the entry folder. Defaults: `title` from the matched job or the entry name; `platform`, `kind`; `target_device: null`; `packaging` is `folder` for folders, `archive` for `.zip`, `.7z` or `.rar`, `image` for `.iso` or `.img`, otherwise `file`; `needs_extract: false`; `size_bytes` from the item; `source.url` and `source.added` (current UTC date); `tags: []`; `usb: false`; `duplicate_of: null`; `notes`. Unknown keys in an existing valid `meta.yaml` are preserved; an invalid `meta.yaml` aborts before any move.
 6. After the move the index is updated for that entry. If writing `meta.yaml` fails, the move is rolled back where possible and the failure is reported. Index update failures are logged; the next startup rebuild recovers the index.
@@ -155,6 +156,7 @@ notes: ""
 ## 14. Changelog
 
 - v0.10: index rebuild preserves existing entries when `ARCHIVE_ROOT` is missing or unreadable (rescan reports `archive root not available, index kept`); Phase 3 Windows USB mirror with PowerShell/robocopy script, dry-run default, marker/source checks, `-Apply`, `-Delete` preview and second confirmation, `-UsbOnly`.
+- v0.11: new top-level group `07_Metadata` and entry kind `metadata` for databases, dumps and metadata about games.
 - v0.9: archive overview page `/archive` grouped by top-level group/platform with entry counts and accumulated sizes, paginated entries, navigation/start-page link, and background Rescan with HTMX polling and indexed count.
 - v0.8: Phase 2 categorize and search: schema v4 `entries`/`entries_fts` index, `sidecar.py` with atomic `meta.yaml` reads/writes preserving unknown keys, startup rebuild and incremental indexing, inbound listing/categorization with conflict-safe moves and metadata/source defaults, FTS5 prefix search with filters and pagination, HTMX pages `/inbound` and `/search`; `packaging: file` for other single files.
 - v0.7: schema v3 stores per-job result `files` as safe paths relative to `_inbound/`; `force` allows re-downloading `done` URLs while active duplicates still return `409`; human-readable byte sizes in the job list; pinned aria2 compose image tracked by Renovate.
