@@ -1,0 +1,72 @@
+# Copyright (c) 2026 Stefan Koelle (https://stefankoelle.de)
+# Licensed under the MIT License. See LICENSE file in project root for details.
+from __future__ import annotations
+
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+from pydantic import ValidationError
+
+from app.config import Settings, ensure_dirs
+
+
+def test_defaults(clean_env):
+    cfg = Settings()
+    assert cfg.archive_root == Path("/archive")
+    assert cfg.config_dir == Path("/config")
+    assert cfg.inbox_token == ""
+    assert cfg.aria2_rpc_url == "http://aria2:6800/jsonrpc"
+    assert cfg.aria2_secret == ""
+    assert cfg.healthcheck_url == ""
+    assert cfg.puid == 1000
+    assert cfg.pgid == 1000
+    assert cfg.tz == "Europe/Berlin"
+    assert cfg.log_level == "INFO"
+
+
+def test_env_overrides(tmp_path, clean_env):
+    clean_env.setenv("ARCHIVE_ROOT", str(tmp_path / "archive"))
+    clean_env.setenv("CONFIG_DIR", str(tmp_path / "config"))
+    clean_env.setenv("INBOX_TOKEN", "example-token")
+    clean_env.setenv("PUID", "1234")
+    clean_env.setenv("PGID", "1235")
+    clean_env.setenv("TZ", "UTC")
+    cfg = Settings()
+    assert cfg.archive_root == tmp_path / "archive"
+    assert cfg.config_dir == tmp_path / "config"
+    assert cfg.inbox_token == "example-token"
+    assert cfg.puid == 1234
+    assert cfg.pgid == 1235
+    assert cfg.tz == "UTC"
+
+
+@pytest.mark.parametrize("kwargs", [{"tz": "Not/AZone"}, {"puid": -1}, {"pgid": -1}])
+def test_invalid_values(clean_env, kwargs):
+    with pytest.raises(ValidationError):
+        Settings(**kwargs)
+
+
+def test_derived_paths(tmp_path, clean_env):
+    cfg = Settings(archive_root=tmp_path / "archive", config_dir=tmp_path / "config")
+    assert cfg.db_path == tmp_path / "config" / "archive.db"
+    assert cfg.logs_dir == tmp_path / "config" / "logs"
+    assert cfg.inbound_dir == tmp_path / "archive" / "_inbound"
+    assert cfg.tzinfo == ZoneInfo("Europe/Berlin")
+
+
+def test_ensure_dirs_and_writable(tmp_path, clean_env):
+    cfg = Settings(archive_root=tmp_path / "archive", config_dir=tmp_path / "config")
+    ensure_dirs(cfg)
+    assert cfg.config_dir.is_dir()
+    assert cfg.logs_dir.is_dir()
+    assert cfg.archive_root.is_dir()
+    assert cfg.inbound_dir.is_dir()
+    assert cfg.archive_writable() is True
+
+
+def test_archive_not_writable(tmp_path, clean_env):
+    blocked = tmp_path / "blocked"
+    blocked.write_text("file", encoding="utf-8")
+    cfg = Settings(archive_root=blocked, config_dir=tmp_path / "config")
+    assert cfg.archive_writable() is False
