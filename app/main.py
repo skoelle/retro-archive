@@ -7,16 +7,18 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import api, scanner
+from . import api, scanner, search
 from .aria2 import Aria2Client
 from .config import Settings, ensure_dirs, get_settings
 from .db import init_db, session_scope
+from .inbound import InboundError, categorize_item, human_age, list_inbound
 from .jobqueue import JobQueue
+from .models import ENTRY_KINDS, TAXONOMY_GROUPS
 
 log = logging.getLogger("retro-archive")
 STATIC_DIR = Path(__file__).parent / "static"
@@ -43,6 +45,41 @@ def human_bytes(value: object) -> str:
 
 
 templates.env.filters["human_bytes"] = human_bytes
+templates.env.filters["human_age"] = human_age
+
+SEARCH_LIMIT = 50
+
+
+def _inbound_context(
+    items: list[object], message: str | None = None, error: str | None = None
+) -> dict[str, object]:
+    return {
+        "title": "Retro Archive",
+        "items": items,
+        "kinds": ENTRY_KINDS,
+        "groups": TAXONOMY_GROUPS,
+        "platforms": search.list_platforms(),
+        "message": message,
+        "error": error,
+    }
+
+
+def _search_context(
+    q: str, platform: str, kind: str, offset: int
+) -> dict[str, object]:
+    offset = max(offset, 0)
+    result = search.search_entries(q, platform, kind, limit=SEARCH_LIMIT, offset=offset)
+    return {
+        "title": "Retro Archive",
+        "q": q,
+        "platform": platform,
+        "kind": kind,
+        "result": result,
+        "platforms": search.list_platforms(),
+        "kinds": search.list_kinds(),
+        "offset": offset,
+        "limit": SEARCH_LIMIT,
+    }
 
 
 def _landing_status(cfg: Settings) -> dict[str, str]:
@@ -119,6 +156,75 @@ def create_app(
         jobs = request.app.state.queue.list_jobs()
         return templates.TemplateResponse(
             request, "partials/jobs.html", {"title": "Retro Archive", "jobs": jobs}
+        )
+
+    @app.get("/inbound", response_class=HTMLResponse)
+    async def inbound_page(request: Request) -> HTMLResponse:
+        st = request.app.state
+        items = await list_inbound(st.settings, st.aria2)
+        return templates.TemplateResponse(
+            request, "inbound.html", _inbound_context(items)
+        )
+
+    @app.get("/partials/inbound", response_class=HTMLResponse)
+    async def inbound_partial(request: Request) -> HTMLResponse:
+        st = request.app.state
+        items = await list_inbound(st.settings, st.aria2)
+        return templates.TemplateResponse(
+            request, "partials/inbound.html", _inbound_context(items)
+        )
+
+    @app.post("/inbound/categorize", response_class=HTMLResponse)
+    async def categorize_inbound(
+        request: Request,
+        item: str = Form(...),
+        platform: str = Form(""),
+        kind: str = Form(""),
+        group: str = Form(""),
+    ) -> HTMLResponse:
+        st = request.app.state
+        message: str | None = None
+        error: str | None = None
+        try:
+            result = await categorize_item(
+                st.settings, st.aria2, item, platform, kind, group
+            )
+        except InboundError as exc:
+            error = str(exc)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("categorize failed: %s", exc)
+            error = "Categorization failed; nothing was moved."
+        else:
+            message = f"Categorized {result['entry_name']} into {result['path']}."
+        items = await list_inbound(st.settings, st.aria2)
+        return templates.TemplateResponse(
+            request,
+            "partials/inbound.html",
+            _inbound_context(items, message, error),
+        )
+
+    @app.get("/search", response_class=HTMLResponse)
+    async def search_page(
+        request: Request,
+        q: str = "",
+        platform: str = "",
+        kind: str = "",
+        offset: int = 0,
+    ) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request, "search.html", _search_context(q, platform, kind, offset)
+        )
+
+    @app.get("/partials/search", response_class=HTMLResponse)
+    async def search_partial(
+        request: Request,
+        q: str = "",
+        platform: str = "",
+        kind: str = "",
+        offset: int = 0,
+    ) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request, "partials/search.html", _search_context(q, platform, kind, offset)
         )
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

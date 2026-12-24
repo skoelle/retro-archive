@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="intro">
+  <h1>Search</h1>
+  <p>Search titles, platforms, kinds, tags, notes and folder names.</p>
+</section>
+
+<form id="search-form" class="search-form" action="/search" method="get">
+  <label class="search-query">
+    Search the archive
+    <input
+      type="search"
+      name="q"
+      value="{{ q }}"
+      maxlength="200"
+      placeholder="e.g. Amiga, demo, MiSTer"
+      autocomplete="off"
+      hx-get="/partials/search"
+      hx-trigger="input changed delay:300ms, search"
+      hx-target="#search-results"
+      hx-include="#search-form"
+    >
+  </label>
+  <label>
+    Platform
+    <select
+      name="platform"
+      hx-get="/partials/search"
+      hx-trigger="change"
+      hx-target="#search-results"
+      hx-include="#search-form"
+    >
+      <option value="">All platforms</option>
+      {% for name in platforms %}
+      <option value="{{ name }}" {% if name == platform %}selected{% endif %}>{{ name }}</option>
+      {% endfor %}
+      {% if platform and platform not in platforms %}
+      <option value="{{ platform }}" selected>{{ platform }}</option>
+      {% endif %}
+    </select>
+  </label>
+  <label>
+    Kind
+    <select
+      name="kind"
+      hx-get="/partials/search"
+      hx-trigger="change"
+      hx-target="#search-results"
+      hx-include="#search-form"
+    >
+      <option value="">All kinds</option>
+      {% for name in kinds %}
+      <option value="{{ name }}" {% if name == kind %}selected{% endif %}>{{ name }}</option>
+      {% endfor %}
+      {% if kind and kind not in kinds %}
+      <option value="{{ kind }}" selected>{{ kind }}</option>
+      {% endif %}
+    </select>
+  </label>
+  <button type="submit" class="button">Search</button>
+</form>
+
+<div id="search-results">
+  {% include "partials/search.html" %}
+</div>
+{% endblock %}

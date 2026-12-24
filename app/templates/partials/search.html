@@ -1,0 +1,53 @@
+{% if result["items"] %}
+<p class="result-count">{{ result.total }} result{{ '' if result.total == 1 else 's' }} found.</p>
+<ul class="entry-list">
+  {% for entry in result["items"] %}
+  <li class="entry">
+    <div class="entry-head">
+      <span class="badge entry-kind">{{ entry.kind or "entry" }}</span>
+      <span class="entry-title">{{ entry.title }}</span>
+    </div>
+    <p class="entry-meta">
+      {% if entry.platform %}<span>{{ entry.platform }}</span>{% endif %}
+      <span>{{ entry.path }}</span>
+      {% if entry.size_bytes %}<span>{{ entry.size_bytes | human_bytes }}</span>{% endif %}
+    </p>
+    {% if entry.tags %}
+    <p class="entry-tags">tags: {{ entry.tags | join(", ") }}</p>
+    {% endif %}
+    {% if entry.notes %}
+    <p class="entry-notes">{{ entry.notes }}</p>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+
+{% set prev_offset = [offset - limit, 0]|max %}
+{% set next_offset = offset + limit %}
+{% if offset > 0 or offset + result["items"]|length < result.total %}
+<nav class="pager" aria-label="Search result pages">
+  {% if offset > 0 %}
+  <a
+    class="button secondary"
+    href="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;offset={{ prev_offset }}"
+    hx-get="/partials/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;offset={{ prev_offset }}"
+    hx-target="#search-results"
+    hx-swap="innerHTML"
+  >Previous</a>
+  {% endif %}
+  {% if offset + result["items"]|length < result.total %}
+  <a
+    class="button secondary"
+    href="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;offset={{ next_offset }}"
+    hx-get="/partials/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;offset={{ next_offset }}"
+    hx-target="#search-results"
+    hx-swap="innerHTML"
+  >Next</a>
+  {% endif %}
+</nav>
+{% endif %}
+{% else %}
+<p class="empty">
+  {% if q or platform or kind %}No entries match this search.{% else %}No entries indexed yet.{% endif %}
+</p>
+{% endif %}
