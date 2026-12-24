@@ -9,7 +9,34 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+
+MIGRATIONS: dict[int, tuple[str, ...]] = {
+    2: (
+        """
+        CREATE TABLE jobs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            url TEXT NOT NULL,
+            title TEXT NOT NULL DEFAULT '',
+            note TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'queued'
+                CHECK (status IN ('queued', 'running', 'done', 'failed', 'cancelled')),
+            gid TEXT UNIQUE,
+            total_bytes INTEGER NOT NULL DEFAULT 0,
+            completed_bytes INTEGER NOT NULL DEFAULT 0,
+            error TEXT,
+            created_at TEXT NOT NULL,
+            started_at TEXT,
+            finished_at TEXT
+        )
+        """,
+        """
+        CREATE UNIQUE INDEX uq_jobs_active_url
+            ON jobs(url)
+            WHERE status IN ('queued', 'running', 'done')
+        """,
+    ),
+}
 
 _db_path: Path | None = None
 
@@ -17,6 +44,12 @@ _db_path: Path | None = None
 def utcnow() -> datetime:
     """Naive UTC timestamp (stored as UTC everywhere)."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def utc_iso(now: datetime | None = None) -> str:
+    """Format a UTC timestamp as an ISO string with a trailing Z."""
+    value = now or utcnow()
+    return value.replace(microsecond=0).isoformat() + "Z"
 
 
 def iso(dt: datetime | None) -> str | None:
@@ -34,20 +67,36 @@ def connect(path: Path) -> sqlite3.Connection:
     return conn
 
 
+def _migrate(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+    )
+    row = conn.execute("SELECT value FROM schema_meta WHERE key = 'schema_version'").fetchone()
+    current = int(row["value"]) if row else 1
+    if current > SCHEMA_VERSION:
+        raise RuntimeError(f"database schema {current} is newer than supported {SCHEMA_VERSION}")
+    for version in sorted(MIGRATIONS):
+        if version > current:
+            for statement in MIGRATIONS[version]:
+                conn.execute(statement)
+            current = version
+    conn.execute(
+        "INSERT INTO schema_meta (key, value) VALUES ('schema_version', ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (str(current),),
+    )
+
+
 def init_db(path: Path) -> None:
-    """Create the schema metadata table if missing and remember the DB path."""
+    """Create or migrate the schema and remember the DB path."""
     global _db_path
     conn = connect(path)
     try:
-        conn.execute(
-            "CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
-        )
-        conn.execute(
-            "INSERT INTO schema_meta (key, value) VALUES ('schema_version', ?) "
-            "ON CONFLICT(key) DO NOTHING",
-            (str(SCHEMA_VERSION),),
-        )
+        _migrate(conn)
         conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
     _db_path = path

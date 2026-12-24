@@ -13,8 +13,10 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from . import api
+from .aria2 import Aria2Client
 from .config import Settings, ensure_dirs, get_settings
 from .db import init_db, session_scope
+from .jobqueue import JobQueue
 
 log = logging.getLogger("retro-archive")
 STATIC_DIR = Path(__file__).parent / "static"
@@ -40,7 +42,11 @@ def _landing_status(cfg: Settings) -> dict[str, str]:
     return {"state": "ok", "reason": ""}
 
 
-def create_app(settings: Settings | None = None, start_background: bool = True) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    start_background: bool = True,
+    aria2: Aria2Client | None = None,
+) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         cfg = settings or get_settings()
@@ -51,9 +57,20 @@ def create_app(settings: Settings | None = None, start_background: bool = True) 
         init_db(cfg.db_path)
         if not cfg.archive_writable():
             log.error("ARCHIVE_ROOT %s is not writable, downloads and moves will fail", cfg.archive_root)
+        client = aria2 or Aria2Client(cfg.aria2_rpc_url, cfg.aria2_secret)
+        queue = JobQueue(cfg, client)
         app.state.settings = cfg
+        app.state.aria2 = client
+        app.state.queue = queue
+        if start_background:
+            await queue.start()
         log.info("started (archive=%s, config=%s)", cfg.archive_root, cfg.config_dir)
-        yield
+        try:
+            yield
+        finally:
+            if start_background:
+                await queue.stop()
+            await client.aclose()
 
     app = FastAPI(title="retro-archive", lifespan=lifespan)
     app.include_router(api.router)
