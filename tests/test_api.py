@@ -17,6 +17,14 @@ def test_index_page(client):
     assert "text/html" in r.headers["content-type"]
     assert "Retro Archive" in r.text
     assert "/static/style.css" in r.text
+    assert 'rel="icon"' in r.text and "/static/favicon.svg" in r.text
+
+
+def test_favicon(client):
+    r = client.get("/static/favicon.svg")
+    assert r.status_code == 200
+    assert "image/svg+xml" in r.headers["content-type"]
+    assert "<svg" in r.text
 
 
 def test_static_assets(client):
