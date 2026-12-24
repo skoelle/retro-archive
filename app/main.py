@@ -7,8 +7,10 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
 
 from . import api
 from .config import Settings, ensure_dirs, get_settings
@@ -16,6 +18,8 @@ from .db import init_db
 
 log = logging.getLogger("retro-archive")
 STATIC_DIR = Path(__file__).parent / "static"
+TEMPLATES_DIR = Path(__file__).parent / "templates"
+templates = Jinja2Templates(directory=TEMPLATES_DIR)
 
 
 def create_app(settings: Settings | None = None, start_background: bool = True) -> FastAPI:
@@ -40,7 +44,11 @@ def create_app(settings: Settings | None = None, start_background: bool = True) 
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
-    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True, check_dir=False), name="static")
+    @app.get("/", response_class=HTMLResponse)
+    async def index(request: Request) -> HTMLResponse:
+        return templates.TemplateResponse(request, "index.html", {"title": "Retro Archive"})
+
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app
 
 

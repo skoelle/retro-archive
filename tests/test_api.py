@@ -11,6 +11,21 @@ def test_healthz(client):
     assert r.json() == {"status": "ok"}
 
 
+def test_index_page(client):
+    r = client.get("/")
+    assert r.status_code == 200
+    assert "text/html" in r.headers["content-type"]
+    assert "Retro Archive" in r.text
+    assert "/static/style.css" in r.text
+
+
+def test_static_assets(client):
+    r = client.get("/static/style.css")
+    assert r.status_code == 200
+    assert "text/css" in r.headers["content-type"]
+    assert client.get("/static/missing.css").status_code == 404
+
+
 def test_startup_prepares_dirs_and_db(client, cfg):
     assert cfg.config_dir.is_dir()
     assert cfg.logs_dir.is_dir()
