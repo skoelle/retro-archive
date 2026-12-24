@@ -58,7 +58,7 @@ title: "Example Collection 2024.10"
 kind: collection        # collection | game | roms | device_image | emulator | magazine | tool | other
 platform: Amiga         # computer or console
 target_device: null     # e.g. MiSTer, Batocera
-packaging: archive      # folder | archive | image
+packaging: archive      # folder | archive | image | file
 needs_extract: false
 size_bytes: 4294967296
 source:
@@ -76,11 +76,12 @@ notes: ""
 
 ## 6. Components
 
-- **API:** FastAPI. **UI:** Jinja2 + HTMX, mobile-first, no build step.
+- **API/UI:** FastAPI. Jinja2 + HTMX, mobile-first, no build step. Pages: `/` (status and downloads), `/inbound` (categorization), `/search` (catalog search); HTMX fragments live under `/partials/`.
 - **Downloader:** aria2 via JSON-RPC (HTTP and FTP; archive.org via direct links). Downloads land directly in `_inbound/`; aria2 runs with `allow-overwrite=false` and `auto-file-renaming=true`, so existing files are never overwritten.
 - **Queue/worker:** DB-backed `jobs` table (schema v3), statuses `queued`, `running`, `done`, `failed`, `cancelled`, exactly one worker. Each row stores URL, title, note, aria2 GID, byte counters, error, timestamps and `files`, a JSON list of paths relative to `_inbound/` populated on `done`. Aria2-reported paths are converted to relative paths and validated under `_inbound/`; absolute paths outside or unsafe paths are discarded. The unique index covers only active statuses (`queued`, `running`); finished duplicates are handled by the enqueue logic. On startup, `running` jobs are requeued; a stored aria2 GID is reattached when still known.
 - **Status UI:** the landing page lists the latest jobs with status, progress, age and error, polling `/partials/jobs` every 5 seconds with locally vendored HTMX (no CDN, no `location.reload`).
-- **Index:** SQLite with FTS5 on a local volume (never on NFS). Rebuilt by `scanner.py`.
+- **Inbound/metadata:** `sidecar.py` reads and writes `meta.yaml` with a safe YAML loader, preserves unknown keys and replaces the file atomically. `inbound.py` lists `_inbound/` and performs categorization moves under a process lock.
+- **Index:** SQLite schema v4 on a local volume (never on NFS) with `entries` and `entries_fts` (FTS5 over title, platform, kind, tags, notes and folder name). Rebuilt from `meta.yaml` on startup by `scanner.py` and updated incrementally after categorization. The filesystem remains the source of truth.
 - **Deployment:** Docker Compose, volumes `/config`, `/archive`, optional `/usb`; aria2 runs as a sidecar sharing `/archive`.
 
 ## 7. Ingest
@@ -100,16 +101,19 @@ notes: ""
 
 ## 8. Inbound workflow
 
-1. An item lands in `_inbound/` (download, or import from a PC).
-2. The UI lists inbound items with size, source and age.
-3. The user picks `platform`, `kind` and the target group. The app wraps single files in a folder, moves it into the taxonomy and writes `meta.yaml`.
-4. The index is updated.
-
-Moves never overwrite an existing target. A conflict is reported and nothing is moved.
+1. An item lands directly in `_inbound/` (download or import). `/inbound` lists direct children with size, modification age (UTC mtime) and source. `.aria2` control files, symlinks, names ignored by the scanner and files reported by active aria2 jobs are hidden and cannot be categorized.
+2. For a download, the newest `done` job whose `files` contains the item path or a path below it supplies `source.url`, and its `title` and `note` provide the initial values when non-empty. Imports have `source.url: null`, a title from the entry name and empty notes.
+3. The user picks `platform`, `kind` and the target group. `platform` is a single safe folder segment (no separators, traversal or reserved names); `kind` is one of collection, game, roms, device_image, emulator, magazine, tool, other; the group is one of the fixed taxonomy groups.
+4. Target path is `<group>/<platform>/<entry name>`. A folder is moved as-is; a single file is wrapped into a folder named after its stem and keeps its original filename. Moves never overwrite an existing target: a conflict is reported and nothing is moved.
+5. The app writes `meta.yaml` (schema 1) atomically in the entry folder. Defaults: `title` from the matched job or the entry name; `platform`, `kind`; `target_device: null`; `packaging` is `folder` for folders, `archive` for `.zip`, `.7z` or `.rar`, `image` for `.iso` or `.img`, otherwise `file`; `needs_extract: false`; `size_bytes` from the item; `source.url` and `source.added` (current UTC date); `tags: []`; `usb: false`; `duplicate_of: null`; `notes`. Unknown keys in an existing valid `meta.yaml` are preserved; an invalid `meta.yaml` aborts before any move.
+6. After the move the index is updated for that entry. If writing `meta.yaml` fails, the move is rolled back where possible and the failure is reported. Index update failures are logged; the next startup rebuild recovers the index.
 
 ## 9. Search
 
-FTS5 over title, platform, kind, tags, notes and folder name. Prefix search, filters for platform and kind. Target: instant results for tens of thousands of entries.
+- FTS5 over title, platform, kind, tags, notes and folder name. Prefix search: each word token becomes a quoted prefix term and all terms are ANDed.
+- An empty query lists all indexed entries. Optional exact filters for platform and kind.
+- Results include title, platform, kind, tags, notes, folder name and path; ordered by BM25 relevance for queries or by title for browsing, with limit (default 50, max 200), offset and total.
+- The `/search` page updates results through `/partials/search` without reload and offers Previous/Next pagination.
 
 ## 10. USB mirror
 
@@ -146,6 +150,7 @@ FTS5 over title, platform, kind, tags, notes and folder name. Prefix search, fil
 
 ## 14. Changelog
 
+- v0.8: Phase 2 categorize and search: schema v4 `entries`/`entries_fts` index, `sidecar.py` with atomic `meta.yaml` reads/writes preserving unknown keys, startup rebuild and incremental indexing, inbound listing/categorization with conflict-safe moves and metadata/source defaults, FTS5 prefix search with filters and pagination, HTMX pages `/inbound` and `/search`; `packaging: file` for other single files.
 - v0.7: schema v3 stores per-job result `files` as safe paths relative to `_inbound/`; `force` allows re-downloading `done` URLs while active duplicates still return `409`; human-readable byte sizes in the job list; pinned aria2 compose image tracked by Renovate.
 - v0.6: Phase 1 download MVP: aria2 JSON-RPC client, `jobs` table (schema v2) with single worker and recovery, open `POST /api/inbox` (no token), duplicate `409` with `job_id`, direct downloads into `_inbound/` without overwriting, and job status list with locally vendored HTMX 2.0.11.
 - v0.5: document `LOG_LEVEL` in the ENV table.

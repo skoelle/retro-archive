@@ -4,7 +4,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 
 ## Status
 
-- **Done:** SPEC v0.7, repository created. Phase 0 skeleton: infrastructure, app
+- **Done:** SPEC v0.8, repository created. Phase 0 skeleton: infrastructure, app
   skeleton with plain `sqlite3` index layer, `/healthz`, tests, README, MIT license.
   Phase 0b minimal UI: landing page on `/`, retro joystick favicon, and a live status
   badge (`ok`/`degraded`) derived from the database and archive folder checks.
@@ -15,7 +15,12 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   Follow-up before Phase 2: per-job result `files` stored as safe relative paths
   (schema v3), `force` re-download for `done` URLs, human-readable byte sizes in the
   job list, pinned aria2 image with Renovate tracking the compose example.
-- **Next:** Phase 2 categorize and search.
+  Phase 2 categorize and search: schema v4 `entries`/`entries_fts` index rebuilt from
+  `meta.yaml` on startup and updated after categorization, PyYAML sidecar with atomic
+  writes and unknown-key preservation, FTS5 prefix search with platform/kind filters and
+  pagination, inbound listing/categorization with safe moves and conflict handling,
+  HTMX pages `/inbound` and `/search`.
+- **Next:** Phase 3 USB mirror.
 
 ## Phases
 
@@ -57,6 +62,11 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **aria2 sidecar in the compose example.** Reason: shares the `/archive` volume with the app and authenticates RPC with `ARIA2_SECRET`; the actual deployment uses the same mount layout.
 - **Job results are stored as relative file paths (schema v3).** Reason: Phase 2 needs the source URL for meta.yaml.
 - **Duplicate check ignores finished jobs when force=true.** Reason: files may be deleted or moved later.
+- **Archive index schema v4 is disposable.** Reason: `entries` and `entries_fts` are rebuilt from `meta.yaml` on startup and refreshed incrementally after categorization; the filesystem remains the single source of truth.
+- **Sidecar uses PyYAML and atomic writes.** Reason: safe parsing/dumping preserves unknown keys, and a temp file plus replace avoids truncated `meta.yaml` files.
+- **Inbound categorization writes metadata defaults and keeps source linkage.** Reason: matched finished jobs supply URL/title/note, single files are wrapped by stem, `packaging` includes `file` for other single files, and conflicts roll back without touching existing targets.
+- **Inbound and search UI uses HTMX fragments only.** Reason: no extra JSON endpoints are needed in Phase 2; `python-multipart` is added for HTML form submission, and all updates stay in place without `location.reload`.
+- **Active aria2 downloads are protected.** Reason: `.aria2` files are ignored and the files reported by running aria2 jobs are hidden from `/inbound` and rejected for categorization.
 
 ## Open points
 

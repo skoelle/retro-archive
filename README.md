@@ -123,6 +123,37 @@ Example request body:
 HTMX 2.0.11 is vendored locally under `app/static/vendor/` (Zero-Clause BSD, no CDN);
 version and license are documented in `app/static/vendor/README.md`.
 
+## Inbound and archive
+
+Open `/inbound` to categorize items in `_inbound/`:
+
+- Direct children (files and folders) are listed with size, modification age and source.
+  `.aria2` control files, symlinks and files reported by running aria2 jobs are hidden.
+- Pick a platform (suggestions come from indexed entries), a kind and a target group,
+  then **Categorize**.
+- A single file is wrapped into a new folder named after its stem and keeps its original
+  filename; a folder is moved as-is.
+- The target is `<group>/<platform>/<entry folder>`. If it already exists, the app reports
+  a conflict and nothing is moved.
+- `meta.yaml` is written in the entry folder. Defaults for missing optional keys:
+  `packaging` is `folder`, `archive` (`.zip`, `.7z`, `.rar`), `image` (`.iso`, `.img`) or
+  `file`; `size_bytes` is measured; `source.url`, `title` and `notes` come from the newest
+  matching finished download job when present; `source.added` is the current UTC date;
+  `tags` is empty, `usb` false and `duplicate_of` null. Unknown keys in an existing
+  `meta.yaml` are preserved; an invalid `meta.yaml` stops categorization before any move.
+- After a successful move the entry is added to the SQLite index immediately.
+
+The index is rebuilt from all `meta.yaml` files on startup. Folders starting with `_` or
+`.` and `@eaDir` are skipped. Invalid `meta.yaml` files are logged and skipped.
+
+## Search
+
+Open `/search` to search titles, platforms, kinds, tags, notes and folder names. Each
+word is a prefix term and all words must match. Platform and kind filters can be combined;
+an empty query lists all indexed entries. Results are paginated (50 per page) with
+Previous/Next controls. Typing and filter changes use HTMX fragments and update only the
+result list.
+
 ## Troubleshooting
 
 If aria2 is unreachable while a queued job is being started, the worker marks the job

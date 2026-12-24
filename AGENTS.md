@@ -18,6 +18,7 @@ FastAPI (app/main.py, lifespan)
 |-- Job queue (app/jobqueue.py): DB-backed, one worker
 |     `-- Runner (app/runner.py) -> aria2.py (JSON-RPC client, pure helpers)
 |-- Inbox (app/inbox.py): open POST /api/inbox, optional mailpoll.py
+|-- Inbound (app/inbound.py): lists _inbound/, categorizes moves, meta defaults
 |-- Sidecar (app/sidecar.py): read/write meta.yaml
 |-- Scanner (app/scanner.py): rebuilds the index from meta.yaml
 |-- Search (app/search.py): FTS5 queries
@@ -26,7 +27,7 @@ FastAPI (app/main.py, lifespan)
 `-- DB (app/db.py + app/models.py): SQLite on a local volume
 ```
 
-Data flow rule: `aria2.py` and `sidecar.py` have no DB access. DB logic lives in `jobqueue.py`, `scanner.py`, `search.py` and `api.py`.
+Data flow rule: `aria2.py` and `sidecar.py` have no DB access. DB logic lives in `jobqueue.py`, `scanner.py`, `search.py`, `inbound.py` and `api.py`.
 
 ## Commands
 
@@ -50,7 +51,7 @@ Use `vim` in all examples, never `nano`.
 - Use a fake aria2 (`tests/fixtures/fake_aria2.py`), never the real network.
 - All paths go through `tmp_path`, no fixed directories.
 - API tests: `TestClient(create_app(cfg, start_background=False))`.
-- Test fixtures build small sample archive trees (including a lone zip, a folder with many files and an image).
+- Test fixtures build small sample archive trees (including a lone zip, a folder with many files and an image); search and index tests use the FTS5 schema.
 
 ## Hard rules
 
