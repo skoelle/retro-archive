@@ -27,4 +27,16 @@
     <p>Full-text search over titles, platforms, tags and notes.</p>
   </article>
 </section>
+
+<section class="jobs" aria-labelledby="downloads-heading">
+  <h2 id="downloads-heading">Downloads</h2>
+  <div
+    id="job-list"
+    hx-get="/partials/jobs"
+    hx-trigger="every 5s"
+    hx-swap="innerHTML"
+  >
+    {% include "partials/jobs.html" %}
+  </div>
+</section>
 {% endblock %}

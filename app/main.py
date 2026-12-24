@@ -82,8 +82,18 @@ def create_app(
     @app.get("/", response_class=HTMLResponse)
     async def index(request: Request) -> HTMLResponse:
         cfg = request.app.state.settings
+        jobs = request.app.state.queue.list_jobs()
         return templates.TemplateResponse(
-            request, "index.html", {"title": "Retro Archive", "status": _landing_status(cfg)}
+            request,
+            "index.html",
+            {"title": "Retro Archive", "status": _landing_status(cfg), "jobs": jobs},
+        )
+
+    @app.get("/partials/jobs", response_class=HTMLResponse)
+    async def jobs_partial(request: Request) -> HTMLResponse:
+        jobs = request.app.state.queue.list_jobs()
+        return templates.TemplateResponse(
+            request, "partials/jobs.html", {"title": "Retro Archive", "jobs": jobs}
         )
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

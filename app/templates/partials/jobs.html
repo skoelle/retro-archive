@@ -1,0 +1,28 @@
+{% if jobs %}
+<ul class="job-list">
+  {% for job in jobs %}
+  <li class="job">
+    <div class="job-head">
+      <span class="badge job-status {{ job.status }}">{{ job.status }}</span>
+      <span class="job-title">{{ job.title or job.url }}</span>
+    </div>
+    {% if job.title %}
+    <p class="job-url">{{ job.url }}</p>
+    {% endif %}
+    <p class="job-meta">
+      {% if job.total_bytes > 0 %}
+      <span>{{ job.completed_bytes }} / {{ job.total_bytes }} bytes ({{ 100 * job.completed_bytes // job.total_bytes }}%)</span>
+      {% elif job.completed_bytes > 0 %}
+      <span>{{ job.completed_bytes }} bytes</span>
+      {% endif %}
+      <span>added {{ job.created_at }}</span>
+    </p>
+    {% if job.error %}
+    <p class="job-error">{{ job.error }}</p>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="empty">No downloads yet. Send a link to <code>POST /api/inbox</code> to queue one.</p>
+{% endif %}

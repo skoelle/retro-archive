@@ -10,6 +10,10 @@
   --ok-fg: #1f6b39;
   --warn-bg: #f8e1dd;
   --warn-fg: #8a2c1f;
+  --info-bg: #dde9f7;
+  --info-fg: #1d4e89;
+  --neutral-bg: #e9e4d8;
+  --neutral-fg: #5f5b52;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -24,6 +28,10 @@
     --ok-fg: #8fe0a8;
     --warn-bg: #3b1f1b;
     --warn-fg: #ffb4a8;
+    --info-bg: #1d2f45;
+    --info-fg: #93c5fd;
+    --neutral-bg: #2e2a23;
+    --neutral-fg: #c9c1b0;
   }
 }
 
@@ -110,6 +118,95 @@ main {
 }
 
 .badge.degraded {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+}
+
+.jobs {
+  margin-top: 1.75rem;
+}
+
+.jobs h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.1rem;
+}
+
+.job-list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.job {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  padding: 0.85rem 1rem;
+}
+
+.job-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.job-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.job-url,
+.job-meta {
+  margin: 0.35rem 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.job-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.85rem;
+}
+
+.job-error {
+  margin: 0.45rem 0 0;
+  color: var(--warn-fg);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.empty {
+  margin: 0;
+  color: var(--muted);
+}
+
+.job-status {
+  margin-right: 0;
+  background: var(--neutral-bg);
+  color: var(--neutral-fg);
+}
+
+.job-status.queued,
+.job-status.cancelled {
+  background: var(--neutral-bg);
+  color: var(--neutral-fg);
+}
+
+.job-status.running {
+  background: var(--info-bg);
+  color: var(--info-fg);
+}
+
+.job-status.done {
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+}
+
+.job-status.failed {
   background: var(--warn-bg);
   color: var(--warn-fg);
 }

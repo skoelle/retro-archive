@@ -8,12 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from app import main
+from app import db, main
 from app.config import Settings
 
 UI_ROOT = Path(__file__).resolve().parent.parent / "app"
 TEMPLATES_DIR = UI_ROOT / "templates"
 STATIC_DIR = UI_ROOT / "static"
+VENDOR_DIR = STATIC_DIR / "vendor"
 GERMAN_WORDS = (
     "der", "die", "das", "und", "nicht", "mit", "für", "oder",
     "werden", "wird", "sind", "ist", "archiv", "suche", "eingang",
@@ -23,7 +24,9 @@ UMLAUTS = set("äöüÄÖÜß")
 
 def _ui_files() -> list[Path]:
     files = [*TEMPLATES_DIR.rglob("*"), *STATIC_DIR.rglob("*")]
-    return sorted(p for p in files if p.is_file())
+    return sorted(
+        p for p in files if p.is_file() and VENDOR_DIR not in p.parents
+    )
 
 
 def test_index_page(client):
@@ -33,6 +36,67 @@ def test_index_page(client):
     assert "Retro Archive" in r.text
     assert '<html lang="en">' in r.text
     assert 'rel="icon"' in r.text and "/static/favicon.svg" in r.text
+    assert "Downloads" in r.text
+    assert "No downloads yet" in r.text
+    assert "/static/vendor/htmx.min.js" in r.text
+    assert 'hx-get="/partials/jobs"' in r.text
+    assert 'hx-trigger="every 5s"' in r.text
+    assert "cdn.jsdelivr" not in r.text and "unpkg.com" not in r.text
+
+
+def test_vendored_htmx_and_license_are_local(client):
+    js = client.get("/static/vendor/htmx.min.js")
+    assert js.status_code == 200
+    assert "javascript" in js.headers["content-type"]
+    assert "htmx" in js.text
+    lic = client.get("/static/vendor/HTMX-LICENSE.txt")
+    assert lic.status_code == 200
+    assert "Zero-Clause BSD" in lic.text
+
+
+def test_jobs_partial_renders_statuses_and_progress(client):
+    queue = client.app.state.queue
+    entries = [
+        ("https://example.org/queued.zip", "Queued File", "queued", 0, 0, None),
+        ("https://example.org/running.zip", "Running File", "running", 100, 40, None),
+        ("https://example.org/done.zip", "Done File", "done", 100, 100, None),
+        (
+            "https://example.org/failed.zip",
+            "Failed File",
+            "failed",
+            100,
+            40,
+            "aria2 error 13: download aborted",
+        ),
+        ("https://example.org/cancelled.zip", "Cancelled File", "cancelled", 0, 0, "removed from aria2"),
+        ("https://example.org/untitled.zip", "", "queued", 0, 0, None),
+    ]
+    for url, title, status, total, completed, error in entries:
+        job, _ = queue.enqueue(url, title=title)
+        with db.session_scope() as conn:
+            conn.execute(
+                "UPDATE jobs SET status = ?, total_bytes = ?, completed_bytes = ?, error = ?, "
+                "started_at = ?, finished_at = ? WHERE id = ?",
+                (status, total, completed, error, "2026-12-24T12:00:00Z", None, job["id"]),
+            )
+    r = client.get("/partials/jobs")
+    assert r.status_code == 200
+    assert "text/html" in r.headers["content-type"]
+    for status in ("queued", "running", "done", "failed", "cancelled"):
+        assert f'class="badge job-status {status}"' in r.text
+    assert "Done File" in r.text
+    assert "40 / 100 bytes (40%)" in r.text
+    assert "aria2 error 13: download aborted" in r.text
+    assert "removed from aria2" in r.text
+    assert "https://example.org/untitled.zip" in r.text
+    assert "No downloads yet" not in r.text
+
+
+def test_job_title_is_escaped(client):
+    client.app.state.queue.enqueue("https://example.org/x.zip", title="<script>alert(1)</script>")
+    r = client.get("/partials/jobs")
+    assert "<script>alert(1)</script>" not in r.text
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in r.text
 
 
 @pytest.mark.parametrize(
