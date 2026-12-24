@@ -26,6 +26,28 @@ part of the repository. The example includes an `aria2` sidecar that shares the
 The app has no login. Put it behind a reverse proxy (for example nginx with Authelia)
 or keep it on the LAN/VPN; `POST /api/inbox` is open inside that boundary.
 
+## Access and security
+
+The app deliberately has no authentication of its own. Run it behind a reverse proxy
+with Authelia, or inside your LAN/VPN; never expose it directly to the internet.
+
+Anyone who can reach the API can make the server download arbitrary `http`, `https`
+or `ftp` URLs, including targets on the local network (SSRF). This is acceptable in a
+protected home network, but keep it in mind when exposing the port.
+
+The iPhone Shortcut must pass through Authelia as well:
+
+- **Access rule for the inbox only:** add a reverse proxy access rule that matches only
+  `POST /api/inbox`, using `bypass` or `one_factor` with HTTP Basic authentication. With
+  `one_factor`, add an `Authorization: Basic ...` header to the Shortcut's
+  "Get Contents of URL" action (use placeholder credentials; never commit real ones).
+  All other routes stay protected as before.
+- **VPN in the LAN:** alternatively, connect the iPhone through VPN and use the Shortcut
+  inside the LAN without a special Authelia rule.
+
+Examples use placeholders such as `https://retro.example.org`; keep real hostnames,
+addresses and credentials out of the repository.
+
 ## Configuration (ENV)
 
 | Variable | Default | Meaning |
@@ -74,8 +96,39 @@ Example request body:
 {"url": "https://example.org/file.7z", "title": "optional", "note": "optional"}
 ```
 
+### API
+
+`POST /api/inbox` accepts a JSON body:
+
+| Field | Required | Meaning |
+|---|---|---|
+| `url` | yes | download URL; only `http`, `https` and `ftp` with a host are accepted |
+| `title` | no | display title (default empty) |
+| `note` | no | free-form note (default empty) |
+| `force` | no | boolean, default `false`; with `true`, a URL with an existing `done` job is queued again |
+
+- A valid request queues a job and returns `202` with the job object.
+- The job object contains `id`, `url`, `title`, `note`, `status`, `gid`,
+  `total_bytes`, `completed_bytes`, `error`, `created_at`, `started_at`,
+  `finished_at` and `files`.
+- `files` is a list of paths relative to `_inbound/`. It is populated when the job
+  reaches `done`; it is empty before that and for failed or cancelled jobs. Paths that
+  resolve outside `_inbound/` are discarded.
+- Duplicate URLs return `409` with `{"detail": "duplicate url", "job_id": <id>}`:
+  - `queued` and `running` jobs always block a duplicate, even with `force: true`;
+  - a `done` job blocks a duplicate unless `force: true`, which queues a new job and
+    leaves the old job untouched;
+  - after `failed` or `cancelled`, the URL can be submitted again without `force`.
+
 HTMX 2.0.11 is vendored locally under `app/static/vendor/` (Zero-Clause BSD, no CDN);
 version and license are documented in `app/static/vendor/README.md`.
+
+## Troubleshooting
+
+If aria2 is unreachable while a queued job is being started, the worker marks the job
+`failed` with the error text. The same URL can be submitted again afterwards, because
+failed jobs do not count as duplicates. A manual retry button is planned for later and
+does not exist yet.
 
 ## Run locally
 
