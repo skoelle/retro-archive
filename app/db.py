@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 MIGRATIONS: dict[int, tuple[str, ...]] = {
     2: (
@@ -43,6 +43,43 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         CREATE UNIQUE INDEX uq_jobs_active_url
             ON jobs(url)
             WHERE status IN ('queued', 'running')
+        """,
+    ),
+    4: (
+        """
+        CREATE TABLE entries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            path TEXT NOT NULL UNIQUE,
+            folder_name TEXT NOT NULL,
+            title TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT '',
+            platform TEXT NOT NULL DEFAULT '',
+            target_device TEXT,
+            packaging TEXT NOT NULL DEFAULT '',
+            needs_extract INTEGER NOT NULL DEFAULT 0
+                CHECK (needs_extract IN (0, 1)),
+            size_bytes INTEGER NOT NULL DEFAULT 0,
+            source_url TEXT,
+            source_added TEXT,
+            tags TEXT NOT NULL DEFAULT '[]',
+            usb INTEGER NOT NULL DEFAULT 0
+                CHECK (usb IN (0, 1)),
+            duplicate_of TEXT,
+            notes TEXT NOT NULL DEFAULT ''
+        )
+        """,
+        "CREATE INDEX idx_entries_platform ON entries(platform)",
+        "CREATE INDEX idx_entries_kind ON entries(kind)",
+        """
+        CREATE VIRTUAL TABLE entries_fts USING fts5(
+            title,
+            platform,
+            kind,
+            tags,
+            notes,
+            folder_name,
+            tokenize = 'unicode61 remove_diacritics 2'
+        )
         """,
     ),
 }

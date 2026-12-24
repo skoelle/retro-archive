@@ -38,7 +38,7 @@ def test_init_db_is_idempotent(tmp_path):
         rows = conn.execute("SELECT key, value FROM schema_meta").fetchall()
     finally:
         conn.close()
-    assert rows == [("schema_version", "3")]
+    assert rows == [("schema_version", "4")]
 
 
 def test_migrates_v1_database(tmp_path):
@@ -56,7 +56,7 @@ def test_migrates_v1_database(tmp_path):
         table = conn.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'jobs'"
         ).fetchone()
-    assert version["value"] == "3"
+    assert version["value"] == "4"
     assert table is not None
 
 
@@ -80,7 +80,7 @@ def test_migrates_v2_to_v3_and_keeps_jobs(tmp_path):
         version = conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'schema_version'"
         ).fetchone()
-    assert version["value"] == "3"
+    assert version["value"] == "4"
     assert row is not None
     assert row["title"] == "Old" and row["note"] == "Keep"
     assert row["status"] == "done" and row["gid"] == "gid-old"
@@ -114,3 +114,37 @@ def test_jobs_partial_unique_index(tmp_path):
         )
         count = conn.execute("SELECT COUNT(*) FROM jobs WHERE url = ?", (url,)).fetchone()[0]
     assert count == 3
+
+
+def test_v4_creates_entries_and_fts5_tables(tmp_path):
+    path = tmp_path / "archive.db"
+    db.init_db(path)
+    with db.session_scope() as conn:
+        tables = {
+            row["name"]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type IN ('table', 'view')"
+            ).fetchall()
+        }
+        fts_sql = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE name = 'entries_fts'"
+        ).fetchone()["sql"]
+        conn.execute(
+            "INSERT INTO entries (path, folder_name, title, platform, kind, tags, notes) "
+            "VALUES ('01_Collections/Amiga/Test', 'Test', 'Amiga Vision', 'Amiga', "
+            "'collection', '[\"aga\"]', 'demo pack')"
+        )
+        entry_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        conn.execute(
+            "INSERT INTO entries_fts (rowid, title, platform, kind, tags, notes, folder_name) "
+            "VALUES (?, 'Amiga Vision', 'Amiga', 'collection', 'aga', 'demo pack', 'Test')",
+            (entry_id,),
+        )
+    assert {"entries", "entries_fts", "jobs"} <= tables
+    assert "USING fts5" in fts_sql
+    with db.session_scope() as conn:
+        rows = conn.execute(
+            "SELECT e.title FROM entries_fts f JOIN entries e ON e.id = f.rowid "
+            "WHERE entries_fts MATCH 'Ami*'"
+        ).fetchall()
+    assert [row["title"] for row in rows] == ["Amiga Vision"]
