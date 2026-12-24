@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from app import db, inbound, search, sidecar
+from app import db, inbound, scanner, search, sidecar
 from app.config import Settings
 from app.inbound import (
     InboundConflict,
@@ -235,6 +235,39 @@ def test_categorize_metadata_group_and_kind(tmp_path, sample_archive, fake_aria2
     found = search.search_entries("Pack Folder")
     assert found["total"] == 1
     assert found["items"][0]["path"] == "07_Metadata/Atari ST/Pack Folder"
+
+
+def test_categorize_reuses_existing_platform_spelling(tmp_path, sample_archive, fake_aria2):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    assert scanner.rebuild_index(sample_archive) == 4
+    result = asyncio.run(
+        _categorize(
+            cfg, fake_aria2, "Pack Folder", "  amiga  ", "collection", "01_Collections"
+        )
+    )
+    target = sample_archive / "01_Collections" / "Amiga" / "Pack Folder"
+    assert result["platform"] == "Amiga"
+    assert result["path"] == "01_Collections/Amiga/Pack Folder"
+    assert sidecar.read_meta(target)["platform"] == "Amiga"
+    assert search.list_platforms() == ["Amiga", "DOS_WIN", "Dreamcast", "MiSTer"]
+
+
+def test_categorize_keeps_new_platform_spelling_trimmed(
+    tmp_path, sample_archive, fake_aria2
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    assert scanner.rebuild_index(sample_archive) == 4
+    result = asyncio.run(
+        _categorize(
+            cfg, fake_aria2, "boot.img", "  New Platform  ", "device_image", "07_Metadata"
+        )
+    )
+    target = sample_archive / "07_Metadata" / "New Platform" / "boot"
+    assert result["platform"] == "New Platform"
+    assert result["path"] == "07_Metadata/New Platform/boot"
+    assert sidecar.read_meta(target)["platform"] == "New Platform"
 
 
 def test_categorize_folder_preserves_unknown_meta_keys(

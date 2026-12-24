@@ -250,6 +250,24 @@ def _validate_segment(
     return cleaned
 
 
+def _canonical_platform(platform: str) -> str:
+    """Reuse the existing spelling of a platform when it matches case-insensitively."""
+    try:
+        with session_scope() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT platform FROM entries WHERE platform != '' ORDER BY platform"
+            ).fetchall()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("could not load existing platforms: %s", exc)
+        return platform
+    folded = platform.casefold()
+    for row in rows:
+        existing = str(row["platform"])
+        if existing.casefold() == folded:
+            return existing
+    return platform
+
+
 def _packaging(is_dir: bool, name: str) -> str:
     if is_dir:
         return "folder"
@@ -402,7 +420,7 @@ async def categorize_item(
         raise InboundValidationError("invalid kind")
     if group not in TAXONOMY_GROUPS:
         raise InboundValidationError("invalid target group")
-    platform_name = _validate_segment(platform, "platform")
+    platform_name = _canonical_platform(_validate_segment(platform, "platform"))
     item_name = _validate_segment(item, "item", strip=False, max_length=255)
     active = await active_inbound_paths(settings, client)
     if _is_active(item_name, active):
