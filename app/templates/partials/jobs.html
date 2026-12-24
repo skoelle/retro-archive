@@ -11,9 +11,9 @@
     {% endif %}
     <p class="job-meta">
       {% if job.total_bytes > 0 %}
-      <span>{{ job.completed_bytes }} / {{ job.total_bytes }} bytes ({{ 100 * job.completed_bytes // job.total_bytes }}%)</span>
+      <span>{{ job.completed_bytes | human_bytes }} / {{ job.total_bytes | human_bytes }} ({{ 100 * job.completed_bytes // job.total_bytes }}%)</span>
       {% elif job.completed_bytes > 0 %}
-      <span>{{ job.completed_bytes }} bytes</span>
+      <span>{{ job.completed_bytes | human_bytes }}</span>
       {% endif %}
       <span>added {{ job.created_at }}</span>
     </p>

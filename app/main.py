@@ -23,6 +23,27 @@ STATIC_DIR = Path(__file__).parent / "static"
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
 
+_SIZE_UNITS = ("B", "KB", "MB", "GB", "TB")
+
+
+def human_bytes(value: object) -> str:
+    """Format a byte count as B, KB, MB, GB or TB."""
+    try:
+        size = max(int(value or 0), 0)
+    except (TypeError, ValueError):
+        size = 0
+    if size < 1024:
+        return f"{size} B"
+    amount = float(size)
+    for unit in _SIZE_UNITS[1:]:
+        amount /= 1024
+        if amount < 1024 or unit == _SIZE_UNITS[-1]:
+            return f"{amount:.1f} {unit}"
+    return f"{amount:.1f} TB"
+
+
+templates.env.filters["human_bytes"] = human_bytes
+
 
 def _landing_status(cfg: Settings) -> dict[str, str]:
     """Compute the landing page status without letting errors escape."""

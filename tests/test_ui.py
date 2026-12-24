@@ -10,6 +10,7 @@ import pytest
 
 from app import db, main
 from app.config import Settings
+from app.main import human_bytes
 
 UI_ROOT = Path(__file__).resolve().parent.parent / "app"
 TEMPLATES_DIR = UI_ROOT / "templates"
@@ -54,12 +55,23 @@ def test_vendored_htmx_and_license_are_local(client):
     assert "Zero-Clause BSD" in lic.text
 
 
+def test_human_bytes_filter():
+    assert human_bytes(0) == "0 B"
+    assert human_bytes(1023) == "1023 B"
+    assert human_bytes(1024) == "1.0 KB"
+    assert human_bytes(5 * 1024**3) == "5.0 GB"
+    assert human_bytes(1024**4) == "1.0 TB"
+    assert human_bytes(None) == "0 B"
+    assert human_bytes(-5) == "0 B"
+
+
 def test_jobs_partial_renders_statuses_and_progress(client):
     queue = client.app.state.queue
     entries = [
         ("https://example.org/queued.zip", "Queued File", "queued", 0, 0, None),
         ("https://example.org/running.zip", "Running File", "running", 100, 40, None),
         ("https://example.org/done.zip", "Done File", "done", 100, 100, None),
+        ("https://example.org/big.zip", "Big File", "done", 5 * 1024**3, 5 * 1024**3, None),
         (
             "https://example.org/failed.zip",
             "Failed File",
@@ -85,7 +97,9 @@ def test_jobs_partial_renders_statuses_and_progress(client):
     for status in ("queued", "running", "done", "failed", "cancelled"):
         assert f'class="badge job-status {status}"' in r.text
     assert "Done File" in r.text
-    assert "40 / 100 bytes (40%)" in r.text
+    assert "40 B / 100 B (40%)" in r.text
+    assert "5.0 GB / 5.0 GB (100%)" in r.text
+    assert "GB" in r.text
     assert "aria2 error 13: download aborted" in r.text
     assert "removed from aria2" in r.text
     assert "https://example.org/untitled.zip" in r.text
