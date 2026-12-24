@@ -4,7 +4,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 
 ## Status
 
-- **Done:** SPEC v0.8, repository created. Phase 0 skeleton: infrastructure, app
+- **Done:** SPEC v0.12, repository created. Phase 0 skeleton: infrastructure, app
   skeleton with plain `sqlite3` index layer, `/healthz`, tests, README, MIT license.
   Phase 0b minimal UI: landing page on `/`, retro joystick favicon, and a live status
   badge (`ok`/`degraded`) derived from the database and archive folder checks.
@@ -28,7 +28,10 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   Phase 3 USB mirror: Windows PowerShell script with `.cmd` starter under `scripts/`,
   robocopy `/E` or `/MIR` with exFAT options, dry-run default, marker/source/drive
   checks, `-Apply`, `-Delete` preview plus second confirmation, and `-UsbOnly`.
-- **Next:** Phase 4 migration.
+  Follow-ups: favicon in the header before the brand name; `/archive/edit` metadata
+  editing with index refresh, preserved unknown keys and read-only taxonomy path/source;
+  case-insensitive reuse of existing platform spellings during categorization.
+- **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
 
@@ -81,7 +84,9 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Index rebuild preserves the existing index when `ARCHIVE_ROOT` is missing or unreadable.** Reason: a temporarily unavailable mount or scan failure must not empty a good catalog; rescan reports `archive root not available, index kept`.
 - **USB mirror is a PowerShell/robocopy script running directly on Windows.** Reason: the exFAT disk is handled from a Windows PC; no WSL, Bash or rsync dependency. Default is a `/L` dry-run with an Apply? prompt, write checks verify drive, marker and populated source, `-Delete` requires `/MIR` with preview and second confirmation, and the marker is protected with `/XF`.
 - **`-UsbOnly` uses a simple top-level text match for `usb: true`.** Reason: no YAML module or additional dependency is needed on stock Windows PowerShell; no matching entries changes or deletes nothing.
+- **Meta editing only changes editable metadata fields and refreshes the index.** Reason: platform/group folder paths remain the filesystem taxonomy, unknown keys/source/schema/size stay untouched, invalid input leaves `meta.yaml` unchanged, and a valid save updates SQLite/FTS5 immediately.
+- **Categorization reuses existing platform spelling case-insensitively.** Reason: prevents case-only duplicate level-2 folders without renaming existing archive folders; canonical renames remain a migration task.
 
 ## Open points
 
-1. Normalization of level-2 platform names.
+1. Normalization of level-2 platform names (case-insensitive reuse is implemented; canonical renames wait for migration).

@@ -74,14 +74,15 @@ notes: ""
 - Unknown keys are preserved on write.
 - Optional keys may be missing.
 - The app only writes `meta.yaml` on explicit user action (categorize, edit).
+- Editing (`/archive/edit`) updates `title`, `kind`, `packaging`, `target_device`, `needs_extract`, `tags`, `usb`, `duplicate_of` and `notes`. `platform`, `schema`, `size_bytes`, `source` and unknown keys are preserved/read-only. Invalid paths, invalid values or invalid YAML leave the file untouched; successful writes are atomic and refresh the index immediately.
 
 ## 6. Components
 
-- **API/UI:** FastAPI. Jinja2 + HTMX, mobile-first, no build step. Pages: `/` (status and downloads), `/archive` (catalog overview and rescan), `/inbound` (categorization), `/search` (catalog search); HTMX fragments live under `/partials/`.
+- **API/UI:** FastAPI. Jinja2 + HTMX, mobile-first, no build step. Pages: `/` (status and downloads), `/archive` (catalog overview and rescan), `/archive/edit` (metadata editing), `/inbound` (categorization), `/search` (catalog search); HTMX fragments live under `/partials/`.
 - **Downloader:** aria2 via JSON-RPC (HTTP and FTP; archive.org via direct links). Downloads land directly in `_inbound/`; aria2 runs with `allow-overwrite=false` and `auto-file-renaming=true`, so existing files are never overwritten.
 - **Queue/worker:** DB-backed `jobs` table (schema v3), statuses `queued`, `running`, `done`, `failed`, `cancelled`, exactly one worker. Each row stores URL, title, note, aria2 GID, byte counters, error, timestamps and `files`, a JSON list of paths relative to `_inbound/` populated on `done`. Aria2-reported paths are converted to relative paths and validated under `_inbound/`; absolute paths outside or unsafe paths are discarded. The unique index covers only active statuses (`queued`, `running`); finished duplicates are handled by the enqueue logic. On startup, `running` jobs are requeued; a stored aria2 GID is reattached when still known.
 - **Status UI:** the landing page lists the latest jobs with status, progress, age and error, polling `/partials/jobs` every 5 seconds with locally vendored HTMX (no CDN, no `location.reload`).
-- **Inbound/metadata:** `sidecar.py` reads and writes `meta.yaml` with a safe YAML loader, preserves unknown keys and replaces the file atomically. `inbound.py` lists `_inbound/` and performs categorization moves under a process lock.
+- **Inbound/metadata:** `sidecar.py` reads and writes `meta.yaml` with a safe YAML loader, preserves unknown keys and replaces the file atomically. `inbound.py` lists `_inbound/` and performs categorization moves under a process lock. `entries.py` loads/updates existing entries and refreshes their index rows.
 - **Index:** SQLite schema v4 on a local volume (never on NFS) with `entries` and `entries_fts` (FTS5 over title, platform, kind, tags, notes and folder name). Rebuilt from `meta.yaml` on startup by `scanner.py` and updated incrementally after categorization. The filesystem remains the source of truth.
 - **Deployment:** Docker Compose, volumes `/config`, `/archive`, optional `/usb`; aria2 runs as a sidecar sharing `/archive`.
 
@@ -104,7 +105,7 @@ notes: ""
 
 1. An item lands directly in `_inbound/` (download or import). `/inbound` lists direct children with size, modification age (UTC mtime) and source. `.aria2` control files, symlinks, names ignored by the scanner and files reported by active aria2 jobs are hidden and cannot be categorized.
 2. For a download, the newest `done` job whose `files` contains the item path or a path below it supplies `source.url`, and its `title` and `note` provide the initial values when non-empty. Imports have `source.url: null`, a title from the entry name and empty notes.
-3. The user picks `platform`, `kind` and the target group. `platform` is a single safe folder segment (no separators, traversal or reserved names); `kind` is one of collection, game, roms, device_image, emulator, magazine, metadata, tool, other; the group is one of the fixed taxonomy groups.
+3. The user picks `platform`, `kind` and the target group. `platform` is a single safe folder segment (no separators, traversal or reserved names); if it matches an existing indexed platform case-insensitively, the existing spelling is reused, otherwise the trimmed input is kept. `kind` is one of collection, game, roms, device_image, emulator, magazine, metadata, tool, other; the group is one of the fixed taxonomy groups.
 4. Target path is `<group>/<platform>/<entry name>`. A folder is moved as-is; a single file is wrapped into a folder named after its stem and keeps its original filename. Moves never overwrite an existing target: a conflict is reported and nothing is moved.
 5. The app writes `meta.yaml` (schema 1) atomically in the entry folder. Defaults: `title` from the matched job or the entry name; `platform`, `kind`; `target_device: null`; `packaging` is `folder` for folders, `archive` for `.zip`, `.7z` or `.rar`, `image` for `.iso` or `.img`, otherwise `file`; `needs_extract: false`; `size_bytes` from the item; `source.url` and `source.added` (current UTC date); `tags: []`; `usb: false`; `duplicate_of: null`; `notes`. Unknown keys in an existing valid `meta.yaml` are preserved; an invalid `meta.yaml` aborts before any move.
 6. After the move the index is updated for that entry. If writing `meta.yaml` fails, the move is rolled back where possible and the failure is reported. Index update failures are logged; the next startup rebuild recovers the index.
@@ -149,14 +150,14 @@ notes: ""
 
 ## 13. Open points
 
-- Where the USB disk is attached.
-- Normalization of level-2 names (e.g. `DOS_WIN`).
+- Final canonicalization/renaming of level-2 platform names (e.g. `DOS_WIN`, `Atari ST`); categorization currently only reuses existing spellings case-insensitively.
 - Later: file-level metadata, ROM dedup, MiSTer-specific views.
 
 ## 14. Changelog
 
-- v0.10: index rebuild preserves existing entries when `ARCHIVE_ROOT` is missing or unreadable (rescan reports `archive root not available, index kept`); Phase 3 Windows USB mirror with PowerShell/robocopy script, dry-run default, marker/source checks, `-Apply`, `-Delete` preview and second confirmation, `-UsbOnly`.
+- v0.12: favicon in the header brand; `/archive/edit` metadata editing with read-only taxonomy path/source and preserved unknown keys; case-insensitive reuse of existing platform spellings during categorization; open-point docs refreshed.
 - v0.11: new top-level group `07_Metadata` and entry kind `metadata` for databases, dumps and metadata about games.
+- v0.10: index rebuild preserves existing entries when `ARCHIVE_ROOT` is missing or unreadable (rescan reports `archive root not available, index kept`); Phase 3 Windows USB mirror with PowerShell/robocopy script, dry-run default, marker/source checks, `-Apply`, `-Delete` preview and second confirmation, `-UsbOnly`.
 - v0.9: archive overview page `/archive` grouped by top-level group/platform with entry counts and accumulated sizes, paginated entries, navigation/start-page link, and background Rescan with HTMX polling and indexed count.
 - v0.8: Phase 2 categorize and search: schema v4 `entries`/`entries_fts` index, `sidecar.py` with atomic `meta.yaml` reads/writes preserving unknown keys, startup rebuild and incremental indexing, inbound listing/categorization with conflict-safe moves and metadata/source defaults, FTS5 prefix search with filters and pagination, HTMX pages `/inbound` and `/search`; `packaging: file` for other single files.
 - v0.7: schema v3 stores per-job result `files` as safe paths relative to `_inbound/`; `force` allows re-downloading `done` URLs while active duplicates still return `409`; human-readable byte sizes in the job list; pinned aria2 compose image tracked by Renovate.

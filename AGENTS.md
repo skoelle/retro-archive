@@ -19,6 +19,7 @@ FastAPI (app/main.py, lifespan)
 |     `-- Runner (app/runner.py) -> aria2.py (JSON-RPC client, pure helpers)
 |-- Inbox (app/inbox.py): open POST /api/inbox, optional mailpoll.py
 |-- Inbound (app/inbound.py): lists _inbound/, categorizes moves, meta defaults
+|-- Entries (app/entries.py): loads/updates meta.yaml, refreshes index rows
 |-- Sidecar (app/sidecar.py): read/write meta.yaml
 |-- Scanner (app/scanner.py): rebuilds the index from meta.yaml
 |-- Search (app/search.py): FTS5 queries
@@ -27,7 +28,7 @@ FastAPI (app/main.py, lifespan)
 `-- DB (app/db.py + app/models.py): SQLite on a local volume
 ```
 
-Data flow rule: `aria2.py` and `sidecar.py` have no DB access. DB logic lives in `jobqueue.py`, `scanner.py`, `search.py`, `inbound.py` and `api.py`.
+Data flow rule: `aria2.py` and `sidecar.py` have no DB access. DB logic lives in `jobqueue.py`, `scanner.py`, `search.py`, `inbound.py`, `entries.py` and `api.py`.
 
 ## Commands
 

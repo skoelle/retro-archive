@@ -164,6 +164,19 @@ The **Rescan** button rebuilds the index from `meta.yaml` files in the backgroun
 (`scanner.rebuild_index`). While it runs, the panel polls `/partials/archive` via HTMX
 and then shows the updated indexed count. No JSON endpoints are involved.
 
+## Edit metadata
+
+Each entry in `/archive` has an **Edit metadata** link to `/archive/edit?path=...`.
+The form edits `title`, `kind`, `packaging`, `target_device`, `tags` (comma separated),
+`notes`, `duplicate_of`, `usb` and `needs_extract`. The `platform`, folder path, size,
+source and `schema` are read-only, and unknown keys in `meta.yaml` are preserved.
+
+Invalid values or invalid existing `meta.yaml` files leave the file unchanged. A valid
+save writes `meta.yaml` atomically, refreshes the SQLite/FTS5 index immediately and
+returns to `/archive` with a confirmation. Categorizing new items reuses an existing
+platform's spelling case-insensitively; renaming existing platform folders remains a
+migration task.
+
 ## USB mirror (Windows)
 
 The archive is mirrored manually to an exFAT USB drive on a Windows PC with
