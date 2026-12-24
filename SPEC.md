@@ -78,7 +78,7 @@ notes: ""
 
 - **API:** FastAPI. **UI:** Jinja2 + HTMX, mobile-first, no build step.
 - **Downloader:** aria2 via JSON-RPC (HTTP and FTP; archive.org via direct links). Downloads land directly in `_inbound/`; aria2 runs with `allow-overwrite=false` and `auto-file-renaming=true`, so existing files are never overwritten.
-- **Queue/worker:** DB-backed `jobs` table, statuses `queued`, `running`, `done`, `failed`, `cancelled`, exactly one worker. On startup, `running` jobs are requeued; a stored aria2 GID is reattached when still known.
+- **Queue/worker:** DB-backed `jobs` table (schema v3), statuses `queued`, `running`, `done`, `failed`, `cancelled`, exactly one worker. Each row stores URL, title, note, aria2 GID, byte counters, error, timestamps and `files`, a JSON list of paths relative to `_inbound/` populated on `done`. Aria2-reported paths are converted to relative paths and validated under `_inbound/`; absolute paths outside or unsafe paths are discarded. The unique index covers only active statuses (`queued`, `running`); finished duplicates are handled by the enqueue logic. On startup, `running` jobs are requeued; a stored aria2 GID is reattached when still known.
 - **Status UI:** the landing page lists the latest jobs with status, progress, age and error, polling `/partials/jobs` every 5 seconds with locally vendored HTMX (no CDN, no `location.reload`).
 - **Index:** SQLite with FTS5 on a local volume (never on NFS). Rebuilt by `scanner.py`.
 - **Deployment:** Docker Compose, volumes `/config`, `/archive`, optional `/usb`; aria2 runs as a sidecar sharing `/archive`.
@@ -88,15 +88,15 @@ notes: ""
 `POST /api/inbox` with JSON body:
 
 ```json
-{"url": "https://example.org/file.7z", "title": "optional", "note": "optional"}
+{"url": "https://example.org/file.7z", "title": "optional", "note": "optional", "force": false}
 ```
 
 - No login and no API token; access is controlled by the reverse proxy or LAN/VPN.
-- `url` must use `http`, `https` or `ftp` and include a host; invalid payloads return `422`.
-- A valid request queues one download job and returns `202` with the job object.
+- `url` must use `http`, `https` or `ftp` and include a host; invalid payloads return `422`. `force` is an optional boolean defaulting to `false`.
+- A valid request queues one download job and returns `202` with the job object. The object includes `files`, a list of paths relative to `_inbound/`; it is populated when the job reaches `done` and empty otherwise.
 - **iPhone:** a Shortcut in the share sheet ("Get Contents of URL", method POST, JSON body).
 - **Optional mail fallback:** IMAP poller. Every body line starting with `http://`, `https://` or `ftp://` is a link. The subject is an optional title.
-- Duplicate URLs already `queued`, `running` or `done` are answered with `409` and the existing job id: `{"detail": "duplicate url", "job_id": <id>}`. After `failed` or `cancelled`, the URL may be submitted again.
+- Duplicate URLs return `409` with the existing job id: `{"detail": "duplicate url", "job_id": <id>}`. `queued` and `running` jobs always block, even with `force: true`. A `done` job blocks unless `force: true`, which queues a new job and leaves the finished job untouched. After `failed` or `cancelled`, the URL may be submitted again.
 
 ## 8. Inbound workflow
 
@@ -142,10 +142,11 @@ FTS5 over title, platform, kind, tags, notes and folder name. Prefix search, fil
 
 - Where the USB disk is attached.
 - Normalization of level-2 names (e.g. `DOS_WIN`).
-- Phase 2: file-level metadata, ROM dedup, MiSTer-specific views.
+- Later: file-level metadata, ROM dedup, MiSTer-specific views.
 
 ## 14. Changelog
 
+- v0.7: schema v3 stores per-job result `files` as safe paths relative to `_inbound/`; `force` allows re-downloading `done` URLs while active duplicates still return `409`; human-readable byte sizes in the job list; pinned aria2 compose image tracked by Renovate.
 - v0.6: Phase 1 download MVP: aria2 JSON-RPC client, `jobs` table (schema v2) with single worker and recovery, open `POST /api/inbox` (no token), duplicate `409` with `job_id`, direct downloads into `_inbound/` without overwriting, and job status list with locally vendored HTMX 2.0.11.
 - v0.5: document `LOG_LEVEL` in the ENV table.
 - v0.4: landing page badge reflects live state (database reachable, archive folder present and writable) as `ok` or `degraded`.

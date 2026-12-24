@@ -4,14 +4,17 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 
 ## Status
 
-- **Done:** SPEC v0.6, repository created. Phase 0 skeleton: infrastructure, app
+- **Done:** SPEC v0.7, repository created. Phase 0 skeleton: infrastructure, app
   skeleton with plain `sqlite3` index layer, `/healthz`, tests, README, MIT license.
   Phase 0b minimal UI: landing page on `/`, retro joystick favicon, and a live status
   badge (`ok`/`degraded`) derived from the database and archive folder checks.
-  Phase 1 download MVP: aria2 JSON-RPC client, `jobs` table (schema v2), single-worker
+  Phase 1 download MVP: aria2 JSON-RPC client, `jobs` table (schema v3), single-worker
   queue with recovery, open `POST /api/inbox` with duplicate `409` and `job_id`,
   downloads directly into `_inbound/`, job status list with vendored HTMX 2.0.11,
   iPhone Shortcut docs, aria2 sidecar in the compose example.
+  Follow-up before Phase 2: per-job result `files` stored as safe relative paths
+  (schema v3), `force` re-download for `done` URLs, human-readable byte sizes in the
+  job list, pinned aria2 image with Renovate tracking the compose example.
 - **Next:** Phase 2 categorize and search.
 
 ## Phases
@@ -52,6 +55,8 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Downloads land directly in `_inbound/`.** Reason: matches the inbound workflow; aria2 runs with `allow-overwrite=false` and `auto-file-renaming=true`, so files are never overwritten. Lone files are wrapped when categorized.
 - **HTMX is vendored locally (2.0.11, 0BSD).** Reason: no CDN or network dependency for the LAN UI; status polling uses `/partials/jobs` every 5 s without `location.reload`.
 - **aria2 sidecar in the compose example.** Reason: shares the `/archive` volume with the app and authenticates RPC with `ARIA2_SECRET`; the actual deployment uses the same mount layout.
+- **Job results are stored as relative file paths (schema v3).** Reason: Phase 2 needs the source URL for meta.yaml.
+- **Duplicate check ignores finished jobs when force=true.** Reason: files may be deleted or moved later.
 
 ## Open points
 
