@@ -6,8 +6,9 @@ from __future__ import annotations
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
-from fastapi import FastAPI, Form, Request
+from fastapi import BackgroundTasks, FastAPI, Form, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -48,6 +49,36 @@ templates.env.filters["human_bytes"] = human_bytes
 templates.env.filters["human_age"] = human_age
 
 SEARCH_LIMIT = 50
+ARCHIVE_LIMIT = 50
+
+
+def _run_rescan(app_state: Any) -> None:
+    """Rebuild the archive index in a worker thread and record the result."""
+    rescan = app_state.rescan
+    try:
+        count = scanner.rebuild_index(app_state.settings.archive_root)
+    except Exception as exc:  # noqa: BLE001
+        log.exception("archive rescan failed: %s", exc)
+        rescan["error"] = True
+        rescan["message"] = "Rescan failed; see logs."
+    else:
+        rescan["error"] = False
+        rescan["message"] = f"Rescan finished: {count} entries indexed."
+    finally:
+        rescan["running"] = False
+
+
+def _archive_context(request: Request, offset: int) -> dict[str, object]:
+    offset = max(offset, 0)
+    result = search.archive_entries(limit=ARCHIVE_LIMIT, offset=offset)
+    return {
+        "title": "Retro Archive",
+        "groups": search.archive_groups(),
+        "result": result,
+        "offset": offset,
+        "limit": ARCHIVE_LIMIT,
+        "rescan": request.app.state.rescan,
+    }
 
 
 def _inbound_context(
@@ -124,6 +155,7 @@ def create_app(
         app.state.settings = cfg
         app.state.aria2 = client
         app.state.queue = queue
+        app.state.rescan = {"running": False, "message": "", "error": False}
         if start_background:
             await queue.start()
         log.info("started (archive=%s, config=%s)", cfg.archive_root, cfg.config_dir)
@@ -225,6 +257,34 @@ def create_app(
     ) -> HTMLResponse:
         return templates.TemplateResponse(
             request, "partials/search.html", _search_context(q, platform, kind, offset)
+        )
+
+    @app.get("/archive", response_class=HTMLResponse)
+    async def archive_page(request: Request, offset: int = 0) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request, "archive.html", _archive_context(request, offset)
+        )
+
+    @app.get("/partials/archive", response_class=HTMLResponse)
+    async def archive_partial(request: Request, offset: int = 0) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request, "partials/archive.html", _archive_context(request, offset)
+        )
+
+    @app.post("/archive/rescan", response_class=HTMLResponse)
+    async def archive_rescan(
+        request: Request, background_tasks: BackgroundTasks
+    ) -> HTMLResponse:
+        rescan = request.app.state.rescan
+        if rescan["running"]:
+            rescan["message"] = "Rescan is already running."
+        else:
+            rescan["running"] = True
+            rescan["error"] = False
+            rescan["message"] = "Rescan started."
+            background_tasks.add_task(_run_rescan, request.app.state)
+        return templates.TemplateResponse(
+            request, "partials/archive.html", _archive_context(request, 0)
         )
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

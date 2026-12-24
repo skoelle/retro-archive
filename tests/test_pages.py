@@ -2,6 +2,8 @@
 # Licensed under the MIT License. See LICENSE file in project root for details.
 from __future__ import annotations
 
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -173,9 +175,143 @@ def test_pages_escape_html(sample_archive, tmp_path, clean_env, fake_aria2):
         search = client.get("/search?q=alert")
         assert "<script>alert" not in search.text
         assert "&lt;script&gt;alert(&#34;x&#34;)&lt;/script&gt;" in search.text
+        archive = client.get("/archive")
+        assert "<script>alert" not in archive.text
+        assert "&lt;script&gt;alert(&#34;x&#34;)&lt;/script&gt;" in archive.text
         inbound = client.get("/inbound")
         assert "<img src=x" not in inbound.text
         assert "&lt;img src=x onerror=alert(1)&gt;.zip" in inbound.text
+
+
+def test_archive_page_groups_entries_nav_and_htmx(sample_client):
+    client, _cfg, _fake = sample_client
+    r = client.get("/archive")
+    assert r.status_code == 200
+    assert "text/html" in r.headers["content-type"]
+    assert '<html lang="en">' in r.text
+    assert "location.reload" not in r.text
+    assert "4 entries indexed." in r.text
+    assert '<div id="archive-panel">' in r.text
+    assert 'hx-post="/archive/rescan"' in r.text
+    assert 'hx-target="#archive-panel"' in r.text
+    assert "01_Collections / Amiga" in r.text
+    assert "1 entry" in r.text and "117.7 MB" in r.text
+    assert "02_Games / Dreamcast" in r.text
+    assert "11_Device_Images / MiSTer" in r.text
+    assert "81_Misc_Emulators / DOS_WIN" in r.text
+    for text in (
+        "AmigaVision 2024",
+        "01_Collections/Amiga/AmigaVision",
+        "ReDream",
+        "MiSTer Image Pack",
+        "DOSBox Staging",
+    ):
+        assert text in r.text
+    home = client.get("/")
+    assert '<a href="/archive">Archive</a>' in home.text
+    assert '<a href="/archive">Browse the archive</a>' in home.text
+
+
+def test_archive_partial_returns_fragment(sample_client):
+    client, _cfg, _fake = sample_client
+    r = client.get("/partials/archive")
+    assert r.status_code == 200
+    assert '<div id="archive-panel">' in r.text
+    assert "<html" not in r.text
+    assert "4 entries indexed." in r.text
+    assert "AmigaVision 2024" in r.text
+    assert 'hx-post="/archive/rescan"' in r.text
+
+
+def test_archive_pagination(sample_client):
+    client, _cfg, _fake = sample_client
+    with db.session_scope() as conn:
+        conn.executemany(
+            "INSERT INTO entries (path, folder_name, title, kind, platform, size_bytes) "
+            "VALUES (?, ?, ?, 'other', 'Platform', 1024)",
+            [
+                (
+                    f"99_Extra/Platform/Entry{index:02d}",
+                    f"Entry{index:02d}",
+                    f"Extra {index:02d}",
+                )
+                for index in range(51)
+            ],
+        )
+    first = client.get("/partials/archive")
+    assert first.status_code == 200
+    assert "55 entries indexed." in first.text
+    assert "99_Extra / Platform" in first.text
+    assert "51 entries" in first.text and "51.0 KB" in first.text
+    assert "offset=50" in first.text and ">Next<" in first.text
+    assert ">Previous<" not in first.text
+    second = client.get("/partials/archive?offset=50")
+    assert "55 entries indexed." in second.text
+    assert "Extra 50" in second.text
+    assert ">Previous<" in second.text
+    assert ">Next<" not in second.text
+    empty = client.get("/partials/archive?offset=100")
+    assert "55 entries indexed." in empty.text
+    assert "No entries on this page." in empty.text
+
+
+def test_archive_rescan_runs_in_background_and_updates_counters(
+    sample_client, sample_archive
+):
+    client, _cfg, _fake = sample_client
+    initial = client.get("/archive")
+    assert "4 entries indexed." in initial.text
+    assert "New After Rescan" not in initial.text
+
+    folder = sample_archive / "01_Collections" / "Amiga" / "NewEntry"
+    folder.mkdir()
+    (folder / "meta.yaml").write_text(
+        "schema: 1\ntitle: \"New After Rescan\"\nkind: tool\nplatform: Amiga\n"
+        "size_bytes: 2048\n",
+        encoding="utf-8",
+    )
+    stale = client.get("/partials/archive")
+    assert "4 entries indexed." in stale.text
+    assert "New After Rescan" not in stale.text
+
+    started = client.post("/archive/rescan")
+    assert started.status_code == 200
+    assert "Rescan started." in started.text
+    assert 'hx-get="/partials/archive?offset=0"' in started.text
+    assert 'hx-trigger="load delay:500ms"' in started.text
+
+    updated = started
+    for _ in range(100):
+        updated = client.get("/partials/archive")
+        if "Rescan finished: 5 entries indexed." in updated.text:
+            break
+        time.sleep(0.01)
+    assert "Rescan finished: 5 entries indexed." in updated.text
+    assert "5 entries indexed." in updated.text
+    assert "New After Rescan" in updated.text
+    assert "2 entries" in updated.text
+    assert 'class="flash success"' in updated.text
+
+
+def test_archive_rescan_failure_reports_message(sample_client, monkeypatch):
+    client, _cfg, _fake = sample_client
+
+    def fail_rebuild(archive_root):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("app.scanner.rebuild_index", fail_rebuild)
+    started = client.post("/archive/rescan")
+    assert started.status_code == 200
+    assert "Rescan started." in started.text
+    updated = started
+    for _ in range(100):
+        updated = client.get("/partials/archive")
+        if "Rescan failed" in updated.text:
+            break
+        time.sleep(0.01)
+    assert "Rescan failed; see logs." in updated.text
+    assert 'class="flash error"' in updated.text
+    assert 'hx-trigger="load delay:500ms"' not in updated.text
 
 
 def test_pages_show_pagination(sample_client):
