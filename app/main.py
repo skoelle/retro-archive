@@ -62,8 +62,12 @@ def _run_rescan(app_state: Any) -> None:
         rescan["error"] = True
         rescan["message"] = "Rescan failed; see logs."
     else:
-        rescan["error"] = False
-        rescan["message"] = f"Rescan finished: {count} entries indexed."
+        if count is None:
+            rescan["error"] = True
+            rescan["message"] = "Rescan failed: archive root not available, index kept."
+        else:
+            rescan["error"] = False
+            rescan["message"] = f"Rescan finished: {count} entries indexed."
     finally:
         rescan["running"] = False
 

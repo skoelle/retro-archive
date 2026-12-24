@@ -2,8 +2,10 @@
 # Licensed under the MIT License. See LICENSE file in project root for details.
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app import db, scanner
@@ -91,12 +93,44 @@ def test_rebuild_index_skips_symlinked_dirs_and_meta(tmp_path, sample_archive):
     assert "Outside" not in titles
 
 
-def test_rebuild_index_missing_root(tmp_path):
-    cfg = _cfg(tmp_path, tmp_path / "missing")
+def test_rebuild_index_missing_root_keeps_index(tmp_path, sample_archive):
+    cfg = _cfg(tmp_path, sample_archive)
     db.init_db(cfg.db_path)
-    assert scanner.rebuild_index(tmp_path / "missing") == 0
+    assert scanner.rebuild_index(sample_archive) == 4
+    assert scanner.rebuild_index(tmp_path / "missing") is None
     with db.session_scope() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM entries").fetchone()[0] == 0
+        entries = conn.execute("SELECT COUNT(*) FROM entries").fetchone()[0]
+        fts_count = conn.execute("SELECT COUNT(*) FROM entries_fts").fetchone()[0]
+    assert entries == 4 and fts_count == 4
+
+
+def test_rebuild_index_empty_available_root_clears_index(tmp_path, sample_archive):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    assert scanner.rebuild_index(sample_archive) == 4
+    empty = tmp_path / "empty-archive"
+    empty.mkdir()
+    assert scanner.rebuild_index(empty) == 0
+    with db.session_scope() as conn:
+        entries = conn.execute("SELECT COUNT(*) FROM entries").fetchone()[0]
+        fts_count = conn.execute("SELECT COUNT(*) FROM entries_fts").fetchone()[0]
+    assert entries == 0 and fts_count == 0
+
+
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root ignores chmod")
+def test_rebuild_index_unreadable_root_keeps_index(tmp_path, sample_archive):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    assert scanner.rebuild_index(sample_archive) == 4
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0)
+    try:
+        assert scanner.rebuild_index(locked) is None
+    finally:
+        locked.chmod(0o755)
+    with db.session_scope() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM entries").fetchone()[0] == 4
 
 
 def test_index_entry_inserts_and_updates_single_entry(tmp_path, sample_archive):

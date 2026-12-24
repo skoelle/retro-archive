@@ -37,6 +37,7 @@ def test_inbound_page_lists_items_and_htmx_forms(sample_client):
     assert 'list="platform-options"' in r.text
     assert 'name="kind"' in r.text and 'name="group"' in r.text
     assert 'value="collection"' in r.text and 'value="01_Collections"' in r.text
+    assert 'value="metadata"' in r.text and 'value="07_Metadata"' in r.text
     assert 'hx-get="/partials/inbound"' in r.text
     assert "/static/vendor/htmx.min.js" in r.text
 
@@ -311,6 +312,29 @@ def test_archive_rescan_failure_reports_message(sample_client, monkeypatch):
         time.sleep(0.01)
     assert "Rescan failed; see logs." in updated.text
     assert 'class="flash error"' in updated.text
+    assert 'hx-trigger="load delay:500ms"' not in updated.text
+
+
+def test_archive_rescan_missing_root_keeps_index(sample_client, tmp_path):
+    client, cfg, _fake = sample_client
+    initial = client.get("/archive")
+    assert "4 entries indexed." in initial.text
+
+    cfg.archive_root = tmp_path / "missing-archive"
+    started = client.post("/archive/rescan")
+    assert started.status_code == 200
+    assert "Rescan started." in started.text
+    updated = started
+    for _ in range(100):
+        updated = client.get("/partials/archive")
+        if "Rescan failed" in updated.text:
+            break
+        time.sleep(0.01)
+    assert "Rescan failed: archive root not available, index kept." in updated.text
+    assert "0 entries indexed" not in updated.text
+    assert 'class="flash error"' in updated.text
+    assert "4 entries indexed." in updated.text
+    assert "AmigaVision 2024" in updated.text
     assert 'hx-trigger="load delay:500ms"' not in updated.text
 
 

@@ -151,8 +151,23 @@ def _insert_entry(conn: sqlite3.Connection, row: dict[str, Any]) -> int:
     return int(entry_id)
 
 
-def rebuild_index(archive_root: Path) -> int:
-    """Rebuild the disposable entries index from meta.yaml files. Returns the entry count."""
+def _archive_root_available(archive_root: Path) -> bool:
+    if not archive_root.is_dir():
+        log.warning("archive root %s is missing or not a directory, keeping index", archive_root)
+        return False
+    try:
+        with os.scandir(archive_root):
+            pass
+    except OSError as exc:
+        log.warning("archive root %s is not readable, keeping index: %s", archive_root, exc)
+        return False
+    return True
+
+
+def rebuild_index(archive_root: Path) -> int | None:
+    """Rebuild the index from meta.yaml files; None when the archive root is unavailable."""
+    if not _archive_root_available(archive_root):
+        return None
     rows: list[dict[str, Any]] = []
     try:
         for entry_dir in _iter_entry_dirs(archive_root):
