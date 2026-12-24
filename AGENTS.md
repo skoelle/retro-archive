@@ -7,7 +7,7 @@
 - The filesystem is the single source of truth. Every entry is a folder with a `meta.yaml`.
 - SQLite (FTS5) is a disposable index, rebuilt by scanning the archive.
 - Archives are never extracted. User files are never deleted or overwritten.
-- No login in the app. Inbox API uses a static token.
+- No login in the app. Access is controlled outside the app by a reverse proxy (e.g. nginx/Authelia) or LAN/VPN; `POST /api/inbox` is open inside that boundary.
 
 **Language rule:** code, comments, tests, README, SPEC, PLAN, AGENTS and UI texts are English.
 
@@ -17,7 +17,7 @@
 FastAPI (app/main.py, lifespan)
 |-- Job queue (app/jobqueue.py): DB-backed, one worker
 |     `-- Runner (app/runner.py) -> aria2.py (JSON-RPC client, pure helpers)
-|-- Inbox (app/inbox.py): POST /api/inbox, optional mailpoll.py
+|-- Inbox (app/inbox.py): open POST /api/inbox, optional mailpoll.py
 |-- Sidecar (app/sidecar.py): read/write meta.yaml
 |-- Scanner (app/scanner.py): rebuilds the index from meta.yaml
 |-- Search (app/search.py): FTS5 queries
@@ -62,7 +62,7 @@ Use `vim` in all examples, never `nano`.
 6. **One download worker.** No parallel download logic beyond what aria2 does itself.
 7. **No root in the container.** Respect `PUID`/`PGID` (`gosu`). Sanitize every path built from user input and reject path traversal.
 8. **Tests without network.**
-9. **No UI build step.** Jinja2, HTMX and vanilla JS. No `location.reload`.
+9. **No UI build step.** Jinja2, HTMX and vanilla JS. No `location.reload`. Third-party JS is vendored under `app/static/vendor/` with version and license; no CDN.
 10. **SQLite stays on a local volume**, never on NFS.
 
 ## Code conventions

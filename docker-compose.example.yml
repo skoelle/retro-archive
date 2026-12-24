@@ -5,6 +5,8 @@ services:
     image: ghcr.io/skoelle/retro-archive:latest
     container_name: retro-archive
     restart: unless-stopped
+    depends_on:
+      - aria2
     environment:
       TZ: Europe/Berlin
       PUID: "1000"
@@ -12,7 +14,7 @@ services:
       ARCHIVE_ROOT: /archive
       CONFIG_DIR: /config
       ARIA2_RPC_URL: "${ARIA2_RPC_URL:-http://aria2:6800/jsonrpc}"
-      ARIA2_SECRET: "${ARIA2_SECRET:-}"
+      ARIA2_SECRET: "${ARIA2_SECRET:?set ARIA2_SECRET in .env}"
       HEALTHCHECK_URL: "${HEALTHCHECK_URL:-}"
     volumes:
       - /srv/docker/retro-archive/config:/config   # local disk, NOT NFS (SQLite index)
@@ -22,3 +24,18 @@ services:
       - "8049:8049"
     labels:
       - com.centurylinklabs.watchtower.enable=true
+
+  aria2:
+    image: p3terx/aria2-pro:latest
+    container_name: retro-archive-aria2
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Berlin
+      PUID: "1000"
+      PGID: "1000"
+      UMASK_SET: "022"
+      RPC_SECRET: "${ARIA2_SECRET:?set ARIA2_SECRET in .env}"
+      RPC_PORT: "6800"
+    volumes:
+      - /srv/docker/retro-archive/aria2:/config    # aria2 state and logs (local disk)
+      - /mnt/share/retro-archive:/archive         # same archive mount as the app

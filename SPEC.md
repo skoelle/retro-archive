@@ -19,7 +19,7 @@ Retro content only. Movies, music and other media are out of scope.
 2. **Never extract archives.** zip, 7z, rar, iso and img stay as they are.
 3. **Never delete user data.** Duplicates are flagged, not removed.
 4. **Folder level first.** Metadata is per entry folder, not per file.
-5. **No login in the app.** Access is limited to the LAN/VPN; the inbox API uses a static token.
+5. **No login in the app.** Access is controlled outside the app (reverse proxy such as nginx/Authelia, or LAN/VPN); `POST /api/inbox` is open inside that boundary and uses no token.
 
 ## 3. Non-goals (phase 1)
 
@@ -77,22 +77,26 @@ notes: ""
 ## 6. Components
 
 - **API:** FastAPI. **UI:** Jinja2 + HTMX, mobile-first, no build step.
-- **Downloader:** aria2 via JSON-RPC (HTTP and FTP; archive.org via direct links).
-- **Queue/worker:** DB-backed queue, statuses `queued`, `running`, `done`, `failed`, `cancelled`.
+- **Downloader:** aria2 via JSON-RPC (HTTP and FTP; archive.org via direct links). Downloads land directly in `_inbound/`; aria2 runs with `allow-overwrite=false` and `auto-file-renaming=true`, so existing files are never overwritten.
+- **Queue/worker:** DB-backed `jobs` table, statuses `queued`, `running`, `done`, `failed`, `cancelled`, exactly one worker. On startup, `running` jobs are requeued; a stored aria2 GID is reattached when still known.
+- **Status UI:** the landing page lists the latest jobs with status, progress, age and error, polling `/partials/jobs` every 5 seconds with locally vendored HTMX (no CDN, no `location.reload`).
 - **Index:** SQLite with FTS5 on a local volume (never on NFS). Rebuilt by `scanner.py`.
-- **Deployment:** Docker Compose, volumes `/config`, `/archive`, optional `/usb`.
+- **Deployment:** Docker Compose, volumes `/config`, `/archive`, optional `/usb`; aria2 runs as a sidecar sharing `/archive`.
 
 ## 7. Ingest
 
-`POST /api/inbox` with header `X-Token`:
+`POST /api/inbox` with JSON body:
 
 ```json
 {"url": "https://example.org/file.7z", "title": "optional", "note": "optional"}
 ```
 
+- No login and no API token; access is controlled by the reverse proxy or LAN/VPN.
+- `url` must use `http`, `https` or `ftp` and include a host; invalid payloads return `422`.
+- A valid request queues one download job and returns `202` with the job object.
 - **iPhone:** a Shortcut in the share sheet ("Get Contents of URL", method POST, JSON body).
 - **Optional mail fallback:** IMAP poller. Every body line starting with `http://`, `https://` or `ftp://` is a link. The subject is an optional title.
-- Duplicate URLs already queued or done are answered with `409` and the existing job id.
+- Duplicate URLs already `queued`, `running` or `done` are answered with `409` and the existing job id: `{"detail": "duplicate url", "job_id": <id>}`. After `failed` or `cancelled`, the URL may be submitted again.
 
 ## 8. Inbound workflow
 
@@ -120,7 +124,6 @@ FTS5 over title, platform, kind, tags, notes and folder name. Prefix search, fil
 |---|---|---|
 | `ARCHIVE_ROOT` | `/archive` | archive root inside the container |
 | `CONFIG_DIR` | `/config` | index DB, logs, backups |
-| `INBOX_TOKEN` | empty | static token for `/api/inbox` |
 | `ARIA2_RPC_URL` | `http://aria2:6800/jsonrpc` | aria2 endpoint |
 | `ARIA2_SECRET` | empty | aria2 RPC secret |
 | `HEALTHCHECK_URL` | empty | optional ping URL |
@@ -128,7 +131,7 @@ FTS5 over title, platform, kind, tags, notes and folder name. Prefix search, fil
 | `TZ` | `Europe/Berlin` | timezone |
 | `LOG_LEVEL` | `INFO` | log level |
 
-## 12. Migration (phase 1)
+## 12. Migration
 
 - Existing collections are listed in a spreadsheet kept outside the repo and converted to `migration-plan.csv` (source path, target path, platform, kind).
 - Step 1: copy from the source machines into `_inbound/` (rsync/robocopy, nothing is deleted at the source).
@@ -143,6 +146,7 @@ FTS5 over title, platform, kind, tags, notes and folder name. Prefix search, fil
 
 ## 14. Changelog
 
+- v0.6: Phase 1 download MVP: aria2 JSON-RPC client, `jobs` table (schema v2) with single worker and recovery, open `POST /api/inbox` (no token), duplicate `409` with `job_id`, direct downloads into `_inbound/` without overwriting, and job status list with locally vendored HTMX 2.0.11.
 - v0.5: document `LOG_LEVEL` in the ENV table.
 - v0.4: landing page badge reflects live state (database reachable, archive folder present and writable) as `ok` or `degraded`.
 - v0.3: minimal landing page at `GET /`; static files served under `/static`.

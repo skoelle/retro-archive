@@ -4,21 +4,25 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 
 ## Status
 
-- **Done:** SPEC v0.5, repository created. Phase 0 skeleton: infrastructure, app
+- **Done:** SPEC v0.6, repository created. Phase 0 skeleton: infrastructure, app
   skeleton with plain `sqlite3` index layer, `/healthz`, tests, README, MIT license.
   Phase 0b minimal UI: landing page on `/`, retro joystick favicon, and a live status
   badge (`ok`/`degraded`) derived from the database and archive folder checks.
-- **Next:** Phase 1 download MVP. Migration is last.
+  Phase 1 download MVP: aria2 JSON-RPC client, `jobs` table (schema v2), single-worker
+  queue with recovery, open `POST /api/inbox` with duplicate `409` and `job_id`,
+  downloads directly into `_inbound/`, job status list with vendored HTMX 2.0.11,
+  iPhone Shortcut docs, aria2 sidecar in the compose example.
+- **Next:** Phase 2 categorize and search.
 
 ## Phases
 
 - **Phase 0, skeleton:** mirror the layout of `yt-playlist-sync` (Dockerfile with `tini` and `gosu`, `docker-entrypoint.sh`, `docker-compose.example.yml`, `.env.example`, `pyproject.toml` with ruff, `requirements*.txt`, `renovate.json`, `start-dev.sh`, `.moonweb.yml`, `.github/workflows/test.yml` and `build.yml`, `tests/`). Flat `app/` package with `main.py`, `config.py`, `paths.py`, `db.py`, `models.py`, `api.py`, `healthchecks.py`. `/healthz` endpoint. Port 8049.
 - **Phase 0b, minimal UI:** Jinja2 base template and landing page on `/`, static files mounted under `/static`, mobile-first CSS, no build step.
-- **Phase 1, download MVP:** `aria2.py` (RPC client), `jobqueue.py`, `runner.py`, `inbox.py` (`POST /api/inbox`), iPhone Shortcut docs, status list in the UI. Optional `mailpoll.py` afterwards.
+- **Phase 1, download MVP:** `aria2.py` (RPC client), `jobqueue.py`, `runner.py`, `inbox.py` (`POST /api/inbox`), iPhone Shortcut docs, status list in the UI. Mail poller (`mailpoll.py`) and cancel/retry come later.
 - **Phase 2, categorize and search:** inbound view, `sidecar.py` (read/write `meta.yaml`), `scanner.py`, `search.py` (FTS5).
 - **Phase 3, USB mirror:** script with marker file and mount check, UI button later.
 - **Phase 4, migration:** copy existing collections from the PCs into `_inbound/`, then `importer.py` driven by `migration-plan.csv`, large collections first, dry-run by default.
-- **Later:** file-level metadata, ROM dedup, MiSTer views, backups.
+- **Later:** mail poller, cancel/retry, file-level metadata, ROM dedup, MiSTer views, backups.
 
 ## Rules for the agent
 
@@ -44,6 +48,10 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Plain `sqlite3` instead of SQLAlchemy + Alembic.** Reason: the index is small and disposable; no ORM or migration tooling needed. Schema version is tracked in `schema_meta` and the index is rebuilt by the scanner.
 - **Scanner ignores `_*` and `@eaDir`.** Reason: `_inbound` and `_workbench` are working folders, `@eaDir` is Synology metadata.
 - **Migration last.** Reason: the app structure and core workflows (download, categorize, search) come first; copying the old collections and `importer.py` follow afterwards.
+- **Inbox API has no token or login.** Reason: access goes through the reverse proxy (nginx/Authelia) or LAN/VPN; the app stays simple.
+- **Downloads land directly in `_inbound/`.** Reason: matches the inbound workflow; aria2 runs with `allow-overwrite=false` and `auto-file-renaming=true`, so files are never overwritten. Lone files are wrapped when categorized.
+- **HTMX is vendored locally (2.0.11, 0BSD).** Reason: no CDN or network dependency for the LAN UI; status polling uses `/partials/jobs` every 5 s without `location.reload`.
+- **aria2 sidecar in the compose example.** Reason: shares the `/archive` volume with the app and authenticates RPC with `ARIA2_SECRET`; the actual deployment uses the same mount layout.
 
 ## Open points
 
