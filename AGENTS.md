@@ -1,0 +1,99 @@
+# AGENTS.md
+
+## Project
+
+`retro-archive`: self-hosted service (one container, one Python process) that downloads retro files via aria2 into `_inbound/`, lets the user categorize them into a fixed folder taxonomy, and keeps a searchable index of the archive.
+
+- The filesystem is the single source of truth. Every entry is a folder with a `meta.yaml`.
+- SQLite (FTS5) is a disposable index, rebuilt by scanning the archive.
+- Archives are never extracted. User files are never deleted or overwritten.
+- No login in the app. Inbox API uses a static token.
+
+**Language rule:** code, comments, tests, README, SPEC, PLAN, AGENTS and UI texts are English.
+
+## Architecture
+
+```
+FastAPI (app/main.py, lifespan)
+|-- Job queue (app/jobqueue.py): DB-backed, one worker
+|     `-- Runner (app/runner.py) -> aria2.py (JSON-RPC client, pure helpers)
+|-- Inbox (app/inbox.py): POST /api/inbox, optional mailpoll.py
+|-- Sidecar (app/sidecar.py): read/write meta.yaml
+|-- Scanner (app/scanner.py): rebuilds the index from meta.yaml
+|-- Search (app/search.py): FTS5 queries
+|-- Importer (app/importer.py): migration-plan.csv, dry-run by default
+|-- REST API (app/api.py) + UI (Jinja2 templates, HTMX, app/static/)
+`-- DB (app/db.py + app/models.py): SQLite on a local volume
+```
+
+Data flow rule: `aria2.py` and `sidecar.py` have no DB access. DB logic lives in `jobqueue.py`, `scanner.py`, `search.py` and `api.py`.
+
+## Commands
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+
+.venv/bin/pytest -q
+.venv/bin/ruff check .
+
+ARCHIVE_ROOT=./.dev/archive CONFIG_DIR=./.dev/config \
+  .venv/bin/uvicorn app.main:app --reload --port 8049
+
+docker build -t retro-archive .
+```
+
+Use `vim` in all examples, never `nano`.
+
+## Tests
+
+- Use a fake aria2 (`tests/fixtures/fake_aria2.py`), never the real network.
+- All paths go through `tmp_path`, no fixed directories.
+- API tests: `TestClient(create_app(cfg, start_background=False))`.
+- Test fixtures build small sample archive trees (including a lone zip, a folder with many files and an image).
+
+## Hard rules
+
+1. **Never delete or overwrite user files.** Moves fail on conflict. Duplicates are only flagged.
+2. **Never extract archives.**
+3. **meta.yaml is only written on explicit user action.** Unknown keys are preserved.
+4. **The index must be rebuildable** from the filesystem alone. Do not store state only in the DB.
+5. **No private data in the repo.** No real hostnames, IPs, tokens, share names or personal paths. `.env` stays in `.gitignore`.
+6. **One download worker.** No parallel download logic beyond what aria2 does itself.
+7. **No root in the container.** Respect `PUID`/`PGID` (`gosu`). Sanitize every path built from user input and reject path traversal.
+8. **Tests without network.**
+9. **No UI build step.** Jinja2, HTMX and vanilla JS. No `location.reload`.
+10. **SQLite stays on a local volume**, never on NFS.
+
+## Code conventions
+
+- Python 3.12, `from __future__ import annotations`.
+- Ruff: `line-length = 110`, rules `E, F, W, I`, target `py312`.
+- A docstring in every module (first line), English names and log messages.
+- Logging via `logging.getLogger(__name__)`.
+- DB access always via `with session_scope() as s:`.
+- Timestamps are UTC, ISO strings with `Z` in API responses.
+- Do not let runtime exceptions escape where availability matters (healthchecks, scanner): catch and log.
+- No new dependencies without need. Runtime in `requirements.txt`, dev tools in `requirements-dev.txt`.
+
+## CI/CD
+
+- `.github/workflows/test.yml`: `ruff check .` and `pytest -q` on Python 3.12.
+- `.github/workflows/build.yml`: runs tests, builds `linux/amd64`, pushes to GHCR.
+- `renovate.json`: weekly updates, minor/patch automerge.
+- After every change run `ruff check .` and `pytest -q` before reporting it as done.
+
+## Documentation map
+
+| File | Purpose | Put here | Never here |
+|---|---|---|---|
+| `SPEC.md` | Normative behavior: taxonomy, `meta.yaml`, API, ENV, workflows | every behavior change plus changelog entry | how-to, rationale, status |
+| `README.md` | Users and operators: quick start, configuration, volumes, USB mirror | how-to, ENV table, deployment | internal decisions, TODOs |
+| `AGENTS.md` | Rules and orientation for work on the code | what must hold before the first change | status, changelog, user guide |
+| `PLAN.md` | Status, phases, decision log (append-only), open points | new decisions and open points | behavior, how-to |
+
+Not in the repo: personal migration logs, real paths, share names or titles from the owner's data.
+
+## License
+
+MIT. Full text in `LICENSE`.
