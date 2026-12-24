@@ -79,6 +79,7 @@ Use `vim` in all examples, never `nano`.
 
 ## CI/CD
 
+- After every phase: commit in small steps and `git push` to `origin`.
 - `.github/workflows/test.yml`: `ruff check .` and `pytest -q` on Python 3.12.
 - `.github/workflows/build.yml`: runs tests, builds `linux/amd64`, pushes to GHCR.
 - `renovate.json`: weekly updates, minor/patch automerge.
