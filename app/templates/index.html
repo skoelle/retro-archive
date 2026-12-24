@@ -9,7 +9,10 @@
 <section class="cards">
   <article class="card">
     <h2>Status</h2>
-    <p><span class="badge">running</span> The service is up and the index database is ready.</p>
+    <p>
+      <span class="badge {{ status.state }}">{{ status.state }}</span>
+      {% if status.reason %}{{ status.reason }}{% else %}The service is up and the index database is ready.{% endif %}
+    </p>
   </article>
   <article class="card">
     <h2>Inbox</h2>

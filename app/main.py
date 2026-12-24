@@ -14,12 +14,30 @@ from fastapi.templating import Jinja2Templates
 
 from . import api
 from .config import Settings, ensure_dirs, get_settings
-from .db import init_db
+from .db import init_db, session_scope
 
 log = logging.getLogger("retro-archive")
 STATIC_DIR = Path(__file__).parent / "static"
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
+
+
+def _landing_status(cfg: Settings) -> dict[str, str]:
+    """Compute the landing page status without letting errors escape."""
+    problems: list[str] = []
+    try:
+        with session_scope() as conn:
+            conn.execute("SELECT 1").fetchone()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("status check: index database unavailable: %s", exc)
+        problems.append("index database unavailable")
+    if not cfg.archive_root.is_dir():
+        problems.append("archive folder missing")
+    elif not cfg.archive_writable():
+        problems.append("archive folder not writable")
+    if problems:
+        return {"state": "degraded", "reason": "; ".join(problems)}
+    return {"state": "ok", "reason": ""}
 
 
 def create_app(settings: Settings | None = None, start_background: bool = True) -> FastAPI:
@@ -46,7 +64,10 @@ def create_app(settings: Settings | None = None, start_background: bool = True) 
 
     @app.get("/", response_class=HTMLResponse)
     async def index(request: Request) -> HTMLResponse:
-        return templates.TemplateResponse(request, "index.html", {"title": "Retro Archive"})
+        cfg = request.app.state.settings
+        return templates.TemplateResponse(
+            request, "index.html", {"title": "Retro Archive", "status": _landing_status(cfg)}
+        )
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app

@@ -8,6 +8,8 @@
   --accent: #8a4b1f;
   --ok-bg: #dff3e4;
   --ok-fg: #1f6b39;
+  --warn-bg: #f8e1dd;
+  --warn-fg: #8a2c1f;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -20,6 +22,8 @@
     --accent: #e0a46b;
     --ok-bg: #1e3a27;
     --ok-fg: #8fe0a8;
+    --warn-bg: #3b1f1b;
+    --warn-fg: #ffb4a8;
   }
 }
 
@@ -103,6 +107,11 @@ main {
   color: var(--ok-fg);
   font-size: 0.8rem;
   font-weight: 600;
+}
+
+.badge.degraded {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
 }
 
 footer {

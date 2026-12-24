@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import re
+import shutil
 from pathlib import Path
 
 import pytest
+
+from app import main
+from app.config import Settings
 
 UI_ROOT = Path(__file__).resolve().parent.parent / "app"
 TEMPLATES_DIR = UI_ROOT / "templates"
@@ -44,6 +48,40 @@ def test_static_assets(client, path, content_type):
 
 def test_missing_static_asset_is_404(client):
     assert client.get("/static/missing.css").status_code == 404
+
+
+def test_status_badge_ok(client):
+    r = client.get("/")
+    assert 'class="badge ok"' in r.text
+    assert ">ok<" in r.text
+    assert "degraded" not in r.text
+
+
+def test_status_badge_degraded_when_archive_missing(client, cfg):
+    shutil.rmtree(cfg.archive_root)
+    r = client.get("/")
+    assert r.status_code == 200
+    assert 'class="badge degraded"' in r.text
+    assert "archive folder missing" in r.text
+
+
+def test_status_badge_degraded_when_archive_not_writable(client, monkeypatch):
+    monkeypatch.setattr(Settings, "archive_writable", lambda self: False)
+    r = client.get("/")
+    assert r.status_code == 200
+    assert 'class="badge degraded"' in r.text
+    assert "archive folder not writable" in r.text
+
+
+def test_status_badge_degraded_when_db_unavailable(client, monkeypatch):
+    def broken_session_scope():
+        raise RuntimeError("database down")
+
+    monkeypatch.setattr(main, "session_scope", broken_session_scope)
+    r = client.get("/")
+    assert r.status_code == 200
+    assert 'class="badge degraded"' in r.text
+    assert "index database unavailable" in r.text
 
 
 def test_ui_is_english():

@@ -142,6 +142,7 @@ FTS5 over title, platform, kind, tags, notes and folder name. Prefix search, fil
 
 ## 14. Changelog
 
+- v0.4: landing page badge reflects live state (database reachable, archive folder present and writable) as `ok` or `degraded`.
 - v0.3: minimal landing page at `GET /`; static files served under `/static`.
 - v0.2: plain `sqlite3` index layer instead of SQLAlchemy/Alembic (schema version in `schema_meta`); scanner skips `_*` and `@eaDir`.
 - v0.1: initial draft.
