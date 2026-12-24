@@ -1,0 +1,92 @@
+# Copyright (c) 2026 Stefan Koelle (https://stefankoelle.de)
+# Licensed under the MIT License. See LICENSE file in project root for details.
+from __future__ import annotations
+
+from app import db, scanner, search
+from app.config import Settings
+
+
+def _indexed(tmp_path, sample_archive):
+    cfg = Settings(archive_root=sample_archive, config_dir=tmp_path / "config")
+    db.init_db(cfg.db_path)
+    assert scanner.rebuild_index(sample_archive) == 4
+    return cfg
+
+
+def test_empty_query_lists_all_sorted(tmp_path, sample_archive):
+    _indexed(tmp_path, sample_archive)
+    result = search.search_entries()
+    assert result["total"] == 4
+    assert [item["title"] for item in result["items"]] == [
+        "AmigaVision 2024",
+        "DOSBox Staging",
+        "MiSTer Image Pack",
+        "ReDream",
+    ]
+    amiga = next(item for item in result["items"] if item["title"] == "AmigaVision 2024")
+    assert amiga["tags"] == ["amiga", "aga"]
+    assert amiga["usb"] is True and amiga["needs_extract"] is False
+
+
+def test_prefix_and_multi_token_search(tmp_path, sample_archive):
+    _indexed(tmp_path, sample_archive)
+    result = search.search_entries("Ami")
+    assert result["total"] == 1 and result["items"][0]["title"] == "AmigaVision 2024"
+    result = search.search_entries("ami")
+    assert result["total"] == 1
+    result = search.search_entries("Amiga 2024")
+    assert result["total"] == 1
+    result = search.search_entries("aga demo")
+    assert result["total"] == 1 and result["items"][0]["title"] == "AmigaVision 2024"
+    result = search.search_entries("amiga dreamcast")
+    assert result["total"] == 0
+
+
+def test_search_covers_indexed_fields(tmp_path, sample_archive):
+    _indexed(tmp_path, sample_archive)
+    assert search.search_entries("firmware")["items"][0]["title"] == "MiSTer Image Pack"
+    assert search.search_entries("mister")["items"][0]["title"] == "MiSTer Image Pack"
+    assert search.search_entries("ReDr")["items"][0]["title"] == "ReDream"
+    assert search.search_entries("emulator")["items"][0]["title"] == "DOSBox Staging"
+    assert search.search_entries("Visual")["total"] == 0
+
+
+def test_filters_platform_and_kind(tmp_path, sample_archive):
+    _indexed(tmp_path, sample_archive)
+    assert [item["title"] for item in search.search_entries(platform="Amiga")["items"]] == [
+        "AmigaVision 2024"
+    ]
+    assert [item["title"] for item in search.search_entries(kind="game")["items"]] == ["ReDream"]
+    assert search.search_entries(platform="Amiga", kind="game")["total"] == 0
+    assert search.search_entries("ami", platform="MiSTer")["total"] == 0
+    assert search.search_entries(platform="DOS_WIN")["total"] == 1
+    assert search.search_entries(platform=" Amiga ")["total"] == 1
+
+
+def test_pagination_and_bounds(tmp_path, sample_archive):
+    _indexed(tmp_path, sample_archive)
+    first = search.search_entries(limit=2)
+    second = search.search_entries(limit=2, offset=2)
+    assert first["total"] == 4 and len(first["items"]) == 2
+    assert second["total"] == 4 and len(second["items"]) == 2
+    titles = [item["title"] for item in first["items"] + second["items"]]
+    assert len(set(titles)) == 4
+    assert search.search_entries(limit=2, offset=4)["items"] == []
+    assert len(search.search_entries(limit=0)["items"]) == 1
+    assert len(search.search_entries(limit=1000)["items"]) == 4
+    assert search.search_entries(offset=-5)["items"][0]["title"] == "AmigaVision 2024"
+
+
+def test_special_characters_do_not_break_fts(tmp_path, sample_archive):
+    _indexed(tmp_path, sample_archive)
+    for query in ['" OR 1=1 --', "()*: AND NOT", "...", "a/b-c", "Amiga*"]:
+        result = search.search_entries(query)
+        assert isinstance(result["total"], int)
+        assert isinstance(result["items"], list)
+    assert search.search_entries("...")["total"] == 4
+
+
+def test_list_platforms_and_kinds(tmp_path, sample_archive):
+    _indexed(tmp_path, sample_archive)
+    assert search.list_platforms() == ["Amiga", "DOS_WIN", "Dreamcast", "MiSTer"]
+    assert search.list_kinds() == ["collection", "device_image", "emulator", "game"]
