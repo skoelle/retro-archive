@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import api
+from . import api, scanner
 from .aria2 import Aria2Client
 from .config import Settings, ensure_dirs, get_settings
 from .db import init_db, session_scope
@@ -76,6 +76,10 @@ def create_app(
         )
         ensure_dirs(cfg)
         init_db(cfg.db_path)
+        try:
+            scanner.rebuild_index(cfg.archive_root)
+        except Exception:  # noqa: BLE001
+            log.exception("archive index rebuild failed")
         if not cfg.archive_writable():
             log.error("ARCHIVE_ROOT %s is not writable, downloads and moves will fail", cfg.archive_root)
         client = aria2 or Aria2Client(cfg.aria2_rpc_url, cfg.aria2_secret)
