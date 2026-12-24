@@ -2,3 +2,134 @@
 # Licensed under the MIT License. See LICENSE file in project root for details.
 """aria2 JSON-RPC client and pure helper functions."""
 from __future__ import annotations
+
+import itertools
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+DEFAULT_TIMEOUT = 10.0
+
+
+class Aria2Error(RuntimeError):
+    """aria2 transport, protocol or JSON-RPC error."""
+
+
+@dataclass(frozen=True)
+class Aria2Status:
+    gid: str
+    status: str
+    total_bytes: int = 0
+    completed_bytes: int = 0
+    directory: str = ""
+    files: tuple[str, ...] = ()
+    error_code: str = ""
+    error_message: str = ""
+
+
+def build_request(
+    method: str, params: list[Any], secret: str = "", request_id: int = 1
+) -> dict[str, Any]:
+    """Build a JSON-RPC 2.0 request, prepending the aria2 token when configured."""
+    rpc_params = list(params)
+    if secret:
+        rpc_params.insert(0, f"token:{secret}")
+    return {"jsonrpc": "2.0", "id": request_id, "method": method, "params": rpc_params}
+
+
+def download_options(directory: Path | str) -> dict[str, str]:
+    """aria2 options that never overwrite an existing file."""
+    return {
+        "dir": str(directory),
+        "allow-overwrite": "false",
+        "auto-file-renaming": "true",
+    }
+
+
+def parse_response(payload: Any) -> Any:
+    """Return the JSON-RPC result or raise Aria2Error."""
+    if not isinstance(payload, dict):
+        raise Aria2Error("aria2 returned a malformed response")
+    error = payload.get("error")
+    if error is not None:
+        if isinstance(error, dict):
+            code = error.get("code", "unknown")
+            message = error.get("message", "unknown error")
+            raise Aria2Error(f"aria2 error {code}: {message}")
+        raise Aria2Error(f"aria2 error: {error}")
+    if "result" not in payload:
+        raise Aria2Error("aria2 response has no result")
+    return payload["result"]
+
+
+def _to_int(value: Any) -> int:
+    try:
+        return max(int(value), 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def parse_status(result: Any) -> Aria2Status:
+    """Convert a tellStatus result into an Aria2Status."""
+    if not isinstance(result, dict) or not result.get("gid") or not result.get("status"):
+        raise Aria2Error("aria2 returned an invalid status")
+    files: list[str] = []
+    for item in result.get("files") or []:
+        if isinstance(item, dict) and item.get("path"):
+            files.append(str(item["path"]))
+    return Aria2Status(
+        gid=str(result["gid"]),
+        status=str(result["status"]),
+        total_bytes=_to_int(result.get("totalLength")),
+        completed_bytes=_to_int(result.get("completedLength")),
+        directory=str(result.get("dir") or ""),
+        files=tuple(files),
+        error_code=str(result.get("errorCode") or ""),
+        error_message=str(result.get("errorMessage") or ""),
+    )
+
+
+class Aria2Client:
+    """Async JSON-RPC client for aria2."""
+
+    def __init__(
+        self,
+        rpc_url: str,
+        secret: str = "",
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        timeout: float = DEFAULT_TIMEOUT,
+    ) -> None:
+        self.rpc_url = rpc_url
+        self.secret = secret
+        self._ids = itertools.count(1)
+        self._client = httpx.AsyncClient(transport=transport, timeout=timeout)
+
+    async def aclose(self) -> None:
+        await self._client.aclose()
+
+    async def _call(self, method: str, params: list[Any]) -> Any:
+        body = build_request(method, params, self.secret, next(self._ids))
+        try:
+            response = await self._client.post(self.rpc_url, json=body)
+            response.raise_for_status()
+            payload = response.json()
+        except httpx.HTTPError as exc:
+            raise Aria2Error(f"aria2 request failed: {exc}") from exc
+        except ValueError as exc:
+            raise Aria2Error(f"aria2 returned invalid JSON: {exc}") from exc
+        return parse_response(payload)
+
+    async def add_uri(self, url: str, directory: Path | str) -> str:
+        """Queue one URI in aria2 and return its GID."""
+        result = await self._call("aria2.addUri", [[url], download_options(directory)])
+        if not isinstance(result, str) or not result:
+            raise Aria2Error("aria2 returned no GID")
+        return result
+
+    async def tell_status(self, gid: str) -> Aria2Status:
+        """Fetch the current status for a GID."""
+        result = await self._call("aria2.tellStatus", [gid])
+        return parse_status(result)

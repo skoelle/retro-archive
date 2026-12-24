@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
+from tests.fixtures.fake_aria2 import FakeAria2
 
 ENV_VARS = (
     "ARCHIVE_ROOT",
@@ -38,3 +39,8 @@ def cfg(tmp_path, clean_env) -> Settings:
 def client(cfg):
     with TestClient(create_app(cfg, start_background=False)) as c:
         yield c
+
+
+@pytest.fixture
+def fake_aria2() -> FakeAria2:
+    return FakeAria2()

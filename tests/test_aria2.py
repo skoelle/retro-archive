@@ -1,0 +1,198 @@
+# Copyright (c) 2026 Stefan Koelle (https://stefankoelle.de)
+# Licensed under the MIT License. See LICENSE file in project root for details.
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import httpx
+import pytest
+
+from app.aria2 import (
+    Aria2Client,
+    Aria2Error,
+    Aria2Status,
+    build_request,
+    download_options,
+    parse_response,
+    parse_status,
+)
+from tests.fixtures.fake_aria2 import FakeAria2
+
+
+def test_build_request_without_secret_keeps_params():
+    params = [["https://example.org/file.zip"], {"dir": "/archive/_inbound"}]
+    body = build_request("aria2.addUri", params, request_id=7)
+    assert body == {
+        "jsonrpc": "2.0",
+        "id": 7,
+        "method": "aria2.addUri",
+        "params": [["https://example.org/file.zip"], {"dir": "/archive/_inbound"}],
+    }
+    assert params[0] == ["https://example.org/file.zip"]
+
+
+def test_build_request_prepends_token_without_mutating():
+    params = ["gid-1"]
+    body = build_request("aria2.tellStatus", params, secret="topsecret")
+    assert body["params"] == ["token:topsecret", "gid-1"]
+    assert params == ["gid-1"]
+
+
+def test_download_options_use_aria2_strings(tmp_path):
+    opts = download_options(tmp_path / "_inbound")
+    assert opts == {
+        "dir": str(tmp_path / "_inbound"),
+        "allow-overwrite": "false",
+        "auto-file-renaming": "true",
+    }
+
+
+def test_parse_response():
+    assert parse_response({"result": "gid-1"}) == "gid-1"
+    with pytest.raises(Aria2Error, match="aria2 error 1: boom"):
+        parse_response({"error": {"code": 1, "message": "boom"}})
+    with pytest.raises(Aria2Error, match="aria2 error: weird"):
+        parse_response({"error": "weird"})
+    with pytest.raises(Aria2Error, match="no result"):
+        parse_response({})
+    with pytest.raises(Aria2Error, match="malformed"):
+        parse_response([])
+
+
+def test_parse_status_with_files_and_ints():
+    st = parse_status(
+        {
+            "gid": "gid-1",
+            "status": "active",
+            "totalLength": "100",
+            "completedLength": "40",
+            "dir": "/archive/_inbound",
+            "files": [{"path": "/archive/_inbound/a.zip"}, {"path": ""}],
+        }
+    )
+    assert st == Aria2Status(
+        gid="gid-1",
+        status="active",
+        total_bytes=100,
+        completed_bytes=40,
+        directory="/archive/_inbound",
+        files=("/archive/_inbound/a.zip",),
+    )
+
+
+def test_parse_status_tolerates_missing_fields():
+    st = parse_status({"gid": "gid-1", "status": "waiting"})
+    assert st.total_bytes == 0 and st.completed_bytes == 0 and st.files == ()
+    with pytest.raises(Aria2Error, match="invalid status"):
+        parse_status({"gid": "gid-1"})
+
+
+def test_add_uri_and_tell_status_with_fake(fake_aria2: FakeAria2, tmp_path: Path):
+    async def scenario():
+        client = fake_aria2.client(secret="token-value")
+        try:
+            gid = await client.add_uri("https://example.org/file.zip", tmp_path / "_inbound")
+            status = await client.tell_status(gid)
+            return gid, status
+        finally:
+            await client.aclose()
+
+    gid, status = asyncio.run(scenario())
+    assert gid == "gid-1"
+    assert status.gid == gid and status.status == "active"
+    assert status.total_bytes == 100 and status.completed_bytes == 0
+    assert status.files == (f"{tmp_path / '_inbound'}/download.zip",)
+    add_call, status_call = fake_aria2.calls
+    assert add_call["method"] == "aria2.addUri"
+    assert add_call["params"][0] == "token:token-value"
+    assert add_call["params"][1] == ["https://example.org/file.zip"]
+    assert add_call["params"][2] == download_options(tmp_path / "_inbound")
+    assert status_call["params"] == ["token:token-value", gid]
+
+
+def test_tell_status_follows_scripted_transitions(fake_aria2: FakeAria2, tmp_path: Path):
+    async def scenario():
+        client = fake_aria2.client()
+        try:
+            gid = await client.add_uri("https://example.org/file.zip", tmp_path)
+            cur = fake_aria2.statuses[gid]
+            fake_aria2.script(
+                gid,
+                {**cur, "completedLength": "40"},
+                {**cur, "status": "complete", "completedLength": "100"},
+            )
+            first = await client.tell_status(gid)
+            second = await client.tell_status(gid)
+            return first, second
+        finally:
+            await client.aclose()
+
+    first, second = asyncio.run(scenario())
+    assert first.status == "active" and first.completed_bytes == 40
+    assert second.status == "complete" and second.completed_bytes == 100
+
+
+def test_rpc_error_raises(fake_aria2: FakeAria2):
+    fake_aria2.method_errors["aria2.addUri"] = {"code": 1, "message": "download failed"}
+
+    async def scenario():
+        client = fake_aria2.client()
+        try:
+            await client.add_uri("https://example.org/file.zip", "/tmp")
+        finally:
+            await client.aclose()
+
+    with pytest.raises(Aria2Error, match="download failed"):
+        asyncio.run(scenario())
+
+
+def test_unknown_gid_raises(fake_aria2: FakeAria2):
+    async def scenario():
+        client = fake_aria2.client()
+        try:
+            await client.tell_status("missing")
+        finally:
+            await client.aclose()
+
+    with pytest.raises(Aria2Error, match="not found"):
+        asyncio.run(scenario())
+
+
+def test_http_and_transport_errors_raise(fake_aria2: FakeAria2):
+    async def scenario():
+        fake_aria2.http_status = 502
+        client = fake_aria2.client()
+        try:
+            await client.tell_status("gid-1")
+        finally:
+            await client.aclose()
+
+    with pytest.raises(Aria2Error, match="request failed"):
+        asyncio.run(scenario())
+
+    async def scenario_connect():
+        fake_aria2.http_status = None
+        fake_aria2.transport_error = httpx.ConnectError("connection refused")
+        client = fake_aria2.client()
+        try:
+            await client.tell_status("gid-1")
+        finally:
+            await client.aclose()
+
+    with pytest.raises(Aria2Error, match="request failed"):
+        asyncio.run(scenario_connect())
+
+
+def test_invalid_json_raises():
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, text="not json"))
+
+    async def scenario():
+        client = Aria2Client("http://aria2.test/jsonrpc", transport=transport)
+        try:
+            await client.tell_status("gid-1")
+        finally:
+            await client.aclose()
+
+    with pytest.raises(Aria2Error, match="invalid JSON"):
+        asyncio.run(scenario())
