@@ -1,0 +1,25 @@
+# Example only. Replace the placeholders with your own values and keep real
+# values (paths, tokens, URLs) out of the public repository (.env is git-ignored).
+services:
+  retro-archive:
+    image: ghcr.io/skoelle/retro-archive:latest
+    container_name: retro-archive
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Berlin
+      PUID: "1000"
+      PGID: "1000"
+      ARCHIVE_ROOT: /archive
+      CONFIG_DIR: /config
+      INBOX_TOKEN: "${INBOX_TOKEN:-}"
+      ARIA2_RPC_URL: "${ARIA2_RPC_URL:-http://aria2:6800/jsonrpc}"
+      ARIA2_SECRET: "${ARIA2_SECRET:-}"
+      HEALTHCHECK_URL: "${HEALTHCHECK_URL:-}"
+    volumes:
+      - /srv/docker/retro-archive/config:/config   # local disk, NOT NFS (SQLite index)
+      - /mnt/share/retro-archive:/archive         # archive root (local or NFS, never the DB)
+      # - /mnt/usb:/usb                           # optional USB disk for the exFAT mirror
+    ports:
+      - "8049:8049"
+    labels:
+      - com.centurylinklabs.watchtower.enable=true
