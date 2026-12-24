@@ -11,7 +11,6 @@ services:
       PGID: "1000"
       ARCHIVE_ROOT: /archive
       CONFIG_DIR: /config
-      INBOX_TOKEN: "${INBOX_TOKEN:-}"
       ARIA2_RPC_URL: "${ARIA2_RPC_URL:-http://aria2:6800/jsonrpc}"
       ARIA2_SECRET: "${ARIA2_SECRET:-}"
       HEALTHCHECK_URL: "${HEALTHCHECK_URL:-}"

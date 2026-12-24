@@ -12,7 +12,6 @@ from tests.fixtures.fake_aria2 import FakeAria2
 ENV_VARS = (
     "ARCHIVE_ROOT",
     "CONFIG_DIR",
-    "INBOX_TOKEN",
     "ARIA2_RPC_URL",
     "ARIA2_SECRET",
     "HEALTHCHECK_URL",

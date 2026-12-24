@@ -15,7 +15,6 @@ def test_defaults(clean_env):
     cfg = Settings()
     assert cfg.archive_root == Path("/archive")
     assert cfg.config_dir == Path("/config")
-    assert cfg.inbox_token == ""
     assert cfg.aria2_rpc_url == "http://aria2:6800/jsonrpc"
     assert cfg.aria2_secret == ""
     assert cfg.healthcheck_url == ""
@@ -28,14 +27,12 @@ def test_defaults(clean_env):
 def test_env_overrides(tmp_path, clean_env):
     clean_env.setenv("ARCHIVE_ROOT", str(tmp_path / "archive"))
     clean_env.setenv("CONFIG_DIR", str(tmp_path / "config"))
-    clean_env.setenv("INBOX_TOKEN", "example-token")
     clean_env.setenv("PUID", "1234")
     clean_env.setenv("PGID", "1235")
     clean_env.setenv("TZ", "UTC")
     cfg = Settings()
     assert cfg.archive_root == tmp_path / "archive"
     assert cfg.config_dir == tmp_path / "config"
-    assert cfg.inbox_token == "example-token"
     assert cfg.puid == 1234
     assert cfg.pgid == 1235
     assert cfg.tz == "UTC"

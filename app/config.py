@@ -17,7 +17,6 @@ class Settings(BaseSettings):
 
     archive_root: Path = Path("/archive")
     config_dir: Path = Path("/config")
-    inbox_token: str = ""
     aria2_rpc_url: str = "http://aria2:6800/jsonrpc"
     aria2_secret: str = ""
     healthcheck_url: str = ""
