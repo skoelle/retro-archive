@@ -46,6 +46,7 @@ Rules:
 
 - Level 2 is the platform or device (e.g. `Atari ST`, `Amiga`, `DOS_WIN`, `Dreamcast`, `MiSTer`).
 - An **entry** is a folder that contains `meta.yaml`. Everything below it is opaque: a folder with thousands of files is one index row.
+- Folders starting with `_` (for example `_inbound`, `_workbench`) and metadata folders such as `@eaDir` are not entries and are skipped by the scanner.
 - A lone archive or image is wrapped into a folder of the same base name when it is categorized.
 - Original names are kept. The app never renames user files.
 
@@ -141,4 +142,5 @@ FTS5 over title, platform, kind, tags, notes and folder name. Prefix search, fil
 
 ## 14. Changelog
 
+- v0.2: plain `sqlite3` index layer instead of SQLAlchemy/Alembic (schema version in `schema_meta`); scanner skips `_*` and `@eaDir`.
 - v0.1: initial draft.

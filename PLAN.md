@@ -4,8 +4,9 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 
 ## Status
 
-- **Done:** SPEC v0.1, repository created.
-- **Next:** Phase 0.
+- **Done:** SPEC v0.1, repository created. Phase 0 skeleton: infrastructure, app
+  skeleton with plain `sqlite3` index layer, `/healthz`, tests, README, MIT license.
+- **Next:** Phase 1 proposal (migration copy script, dry-run first), then Phase 2.
 
 ## Phases
 
@@ -38,9 +39,10 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **SQLite on a local volume, not NFS.** Reason: locking problems over NFS; the index is disposable anyway.
 - **exFAT USB disk, manual one-shot mirror.** Reason: the disk is used from a Windows PC for flashing large images.
 - **Jinja2 + HTMX instead of an SPA.** Reason: no build step, same simplicity as the reference project.
+- **Plain `sqlite3` instead of SQLAlchemy + Alembic.** Reason: the index is small and disposable; no ORM or migration tooling needed. Schema version is tracked in `schema_meta` and the index is rebuilt by the scanner.
+- **Scanner ignores `_*` and `@eaDir`.** Reason: `_inbound` and `_workbench` are working folders, `@eaDir` is Synology metadata.
 
 ## Open points
 
 1. USB attachment point for the mirror.
 2. Normalization of level-2 platform names.
-3. Whether to keep SQLAlchemy and Alembic (same code shape as the reference project) or use plain `sqlite3`.

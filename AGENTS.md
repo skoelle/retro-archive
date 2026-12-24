@@ -71,7 +71,8 @@ Use `vim` in all examples, never `nano`.
 - Ruff: `line-length = 110`, rules `E, F, W, I`, target `py312`.
 - A docstring in every module (first line), English names and log messages.
 - Logging via `logging.getLogger(__name__)`.
-- DB access always via `with session_scope() as s:`.
+- DB access always via `with session_scope() as s:` (plain `sqlite3`, no ORM).
+- Scanner and path helpers ignore names starting with `_` or `.` and `@eaDir`.
 - Timestamps are UTC, ISO strings with `Z` in API responses.
 - Do not let runtime exceptions escape where availability matters (healthchecks, scanner): catch and log.
 - No new dependencies without need. Runtime in `requirements.txt`, dev tools in `requirements-dev.txt`.
