@@ -26,7 +26,7 @@ services:
       - com.centurylinklabs.watchtower.enable=true
 
   aria2:
-    image: p3terx/aria2-pro:latest
+    image: p3terx/aria2-pro:202209060423
     container_name: retro-archive-aria2
     restart: unless-stopped
     environment:
