@@ -1,0 +1,119 @@
+# Copyright (c) 2026 Stefan Koelle (https://stefankoelle.de)
+# Licensed under the MIT License. See LICENSE file in project root for details.
+from __future__ import annotations
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PS1 = (ROOT / "scripts" / "usb-mirror.ps1").read_text(encoding="utf-8")
+CMD = (ROOT / "scripts" / "usb-mirror.cmd").read_text(encoding="utf-8")
+
+
+def test_powershell_script_header_and_parameters():
+    assert "# Copyright (c) 2026 Stefan Koelle" in PS1
+    assert "# Licensed under the MIT License" in PS1
+    for parameter in (
+        "[string]$Source = ''",
+        "[string]$Drive = ''",
+        "[string]$Marker = '.retro-archive-usb'",
+        "[switch]$Apply",
+        "[switch]$Delete",
+        "[switch]$UsbOnly",
+    ):
+        assert parameter in PS1
+
+
+def test_default_source_and_drive_prompt():
+    assert "$PSScriptRoot" in PS1
+    assert "Split-Path -Parent $scriptFolder" in PS1
+    assert "Read-Host 'USB drive letter (for example E)'" in PS1
+    assert "function Normalize-DriveRoot" in PS1
+    assert "Drive must be a single drive letter" in PS1
+    assert "if ([string]::IsNullOrWhiteSpace($Drive))" in PS1
+
+
+def test_safety_checks_before_writes():
+    assert "function Assert-SafeToWrite" in PS1
+    assert "Test-SourceLooksPopulated" in PS1
+    assert "_inbound or at least one entry with meta.yaml is required" in PS1
+    assert "USB marker file not found" in PS1
+    assert "USB drive does not exist" in PS1
+    assert "Test-Path -LiteralPath $markerPath -PathType Leaf" in PS1
+    assert "-Delete refused: source looks empty" in PS1
+    assert "Test-DeleteSourceSafe" in PS1
+    assert "Assert-SafeToWrite -SourcePath" in PS1
+
+
+def test_apply_prompt_and_delete_confirmation():
+    assert "$apply" not in PS1.lower() or "if (-not $Apply)" in PS1
+    assert "if (-not $Apply)" in PS1
+    assert "(Read-Host 'Apply? (y/N)')" in PS1
+    assert "Aborted; nothing was written." in PS1
+    assert "Write-Host 'Delete preview (robocopy /MIR /L):'" in PS1
+    assert "(Read-Host 'Delete extraneous files on the USB drive? (y/N)')" in PS1
+    assert "Aborted; nothing was deleted or written." in PS1
+
+
+def test_robocopy_options_and_exclusions():
+    for option in (
+        "/E",
+        "/MIR",
+        "/FFT",
+        "/XJ",
+        "/R:1",
+        "/W:1",
+        "/DCOPY:T",
+        "/COPY:DAT",
+        "/NP",
+        "/XD",
+        "/XF",
+        "/L",
+    ):
+        assert f"'{option}'" in PS1
+    assert "$options.Add('_*')" in PS1
+    assert "$options.Add('@eaDir')" in PS1
+    assert "$options.Add('#recycle')" in PS1
+    assert "$options.Add($MarkerName)" in PS1
+    assert "if ($MirrorMode) {" in PS1
+
+
+def test_mirror_mode_is_wired_to_delete_only():
+    preview = "Invoke-MirrorPreview -Jobs $jobs -DriveRootValue $DriveRoot -MarkerName $Marker"
+    assert f"{preview} -MirrorMode $false" in PS1
+    assert f"{preview} -MirrorMode $true" in PS1
+    assert "-MirrorMode $Delete" in PS1
+    assert "if ($Delete) {" in PS1
+
+
+def test_robocopy_exit_code_handling():
+    assert "function Format-RobocopyResult" in PS1
+    assert "$Code -ge 8" in PS1
+    assert "Robocopy failed (exit code $Code" in PS1
+    assert "$Code -band 1" in PS1
+    assert "$Code -band 2" in PS1
+    assert "$Code -band 4" in PS1
+    assert "$LASTEXITCODE" in PS1
+    assert "exit 1" in PS1
+
+
+def test_usb_only_uses_simple_top_level_text_match():
+    assert "function Test-MetaUsbTrue" in PS1
+    assert "'^usb:\\s*true\\s*(#.*)?$'" in PS1
+    assert "ConvertFrom-Yaml" not in PS1
+    assert "Import-Module" not in PS1
+    assert "Where-Object { $_.Usb -eq $true }" in PS1
+    assert "No entries with usb: true found; nothing to do." in PS1
+    assert "exit 0" in PS1
+
+
+def test_usb_only_builds_separate_jobs_and_keeps_delete_guard():
+    assert "foreach ($entry in $selectedEntries)" in PS1
+    assert "Join-Path $DriveRoot $entry.RelativePath" in PS1
+    assert "Source = $entry.FullName" in PS1
+    assert "if ($MirrorMode -and -not (Test-DeleteSourceSafe -SourcePath $SourceRoot))" in PS1
+
+
+def test_cmd_starter_invokes_powershell():
+    assert "powershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0usb-mirror.ps1\" %*" in CMD
+    assert "exit /b %ERRORLEVEL%" in CMD
+    assert "MIT License" in CMD

@@ -1,0 +1,373 @@
+# Copyright (c) 2026 Stefan Koelle (https://stefankoelle.de)
+# Licensed under the MIT License. See LICENSE file in project root for details.
+<#
+.SYNOPSIS
+Manual one-shot mirror of the retro archive to an exFAT USB drive on Windows.
+
+.DESCRIPTION
+Copy this script and usb-mirror.cmd to <archive-root>\_tools and double-click the .cmd,
+or run this script with parameters. The default source is the parent folder of this
+script. The default mode is a robocopy /L dry-run with an Apply? (y/N) prompt.
+#>
+[CmdletBinding()]
+param(
+    [string]$Source = '',
+    [string]$Drive = '',
+    [string]$Marker = '.retro-archive-usb',
+    [switch]$Apply,
+    [switch]$Delete,
+    [switch]$UsbOnly
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+function Test-IgnoredName {
+    param([string]$Name)
+    return (
+        $Name.StartsWith('_') -or
+        $Name.StartsWith('.') -or
+        $Name -eq '@eaDir' -or
+        $Name -eq '#recycle'
+    )
+}
+
+function Test-IsReparsePoint {
+    param([System.IO.FileSystemInfo]$Item)
+    return (($Item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)
+}
+
+function Get-RelativePath {
+    param([string]$RootPath, [string]$PathValue)
+    $rootFull = [System.IO.Path]::GetFullPath($RootPath)
+    if ($rootFull.Length -gt 3) {
+        $rootFull = $rootFull.TrimEnd('\')
+    }
+    $pathFull = [System.IO.Path]::GetFullPath($PathValue)
+    $prefix = $rootFull.TrimEnd('\') + '\'
+    if (-not $pathFull.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Path is outside the source root: $PathValue"
+    }
+    return $pathFull.Substring($prefix.Length)
+}
+
+function Test-MetaUsbTrue {
+    param([string]$MetaPath)
+    try {
+        foreach ($line in [System.IO.File]::ReadLines($MetaPath)) {
+            $trimmed = $line.TrimEnd()
+            if ($trimmed -match '^usb:\s*true\s*(#.*)?$') {
+                return $true
+            }
+        }
+    } catch {
+        Write-Warning "Cannot read ${MetaPath}: $($_.Exception.Message)"
+    }
+    return $false
+}
+
+function Get-ArchiveEntries {
+    param([string]$RootPath)
+    $results = New-Object System.Collections.Generic.List[object]
+    $pending = New-Object System.Collections.Generic.Stack[string]
+    $pending.Push($RootPath)
+    while ($pending.Count -gt 0) {
+        $current = $pending.Pop()
+        $children = @()
+        try {
+            $children = @([System.IO.Directory]::GetDirectories($current))
+        } catch {
+            Write-Warning "Cannot scan directory ${current}: $($_.Exception.Message)"
+            continue
+        }
+        foreach ($childPath in ($children | Sort-Object)) {
+            $childInfo = New-Object System.IO.DirectoryInfo($childPath)
+            if (Test-IgnoredName $childInfo.Name) {
+                continue
+            }
+            if (Test-IsReparsePoint $childInfo) {
+                continue
+            }
+            $metaPath = Join-Path $childPath 'meta.yaml'
+            $metaItem = Get-Item -LiteralPath $metaPath -ErrorAction SilentlyContinue
+            if ($null -ne $metaItem -and -not $metaItem.PSIsContainer) {
+                if (-not (Test-IsReparsePoint $metaItem)) {
+                    $results.Add([pscustomobject]@{
+                        FullName = $childPath
+                        RelativePath = Get-RelativePath -RootPath $RootPath -PathValue $childPath
+                        Usb = Test-MetaUsbTrue -MetaPath $metaPath
+                    })
+                    continue
+                }
+            }
+            $pending.Push($childPath)
+        }
+    }
+    return $results.ToArray()
+}
+
+function Format-RobocopyResult {
+    param([int]$Code, [bool]$DryRun)
+    $mode = if ($DryRun) { 'dry-run' } else { 'apply' }
+    if ($Code -ge 8) {
+        $reasons = @()
+        if ($Code -band 8) {
+            $reasons += 'some files or directories could not be copied'
+        }
+        if ($Code -band 16) {
+            $reasons += 'serious error'
+        }
+        if ($reasons.Count -eq 0) {
+            $reasons += 'robocopy reported a failure'
+        }
+        return "Robocopy failed (exit code $Code, $mode): $($reasons -join '; ')."
+    }
+    if ($Code -eq 0) {
+        return "Robocopy succeeded (exit code 0, $mode): no files copied or extra files found."
+    }
+    $parts = @()
+    if ($Code -band 1) {
+        $parts += 'files copied (or would be copied)'
+    }
+    if ($Code -band 2) {
+        $parts += 'extra files or directories detected'
+    }
+    if ($Code -band 4) {
+        $parts += 'mismatched files or directories detected'
+    }
+    return "Robocopy succeeded (exit code $Code, $mode): $($parts -join ', ')."
+}
+
+function Test-SourceLooksPopulated {
+    param([string]$SourcePath)
+    if (Test-Path -LiteralPath (Join-Path $SourcePath '_inbound') -PathType Container) {
+        return $true
+    }
+    return (@(Get-ArchiveEntries -RootPath $SourcePath).Count -gt 0)
+}
+
+function Test-DeleteSourceSafe {
+    param([string]$SourcePath)
+    $entries = @(Get-ArchiveEntries -RootPath $SourcePath)
+    if ($entries.Count -gt 0) {
+        return $true
+    }
+    $inboundPath = Join-Path $SourcePath '_inbound'
+    if (-not (Test-Path -LiteralPath $inboundPath -PathType Container)) {
+        return $false
+    }
+    $inboundItems = @(Get-ChildItem -LiteralPath $inboundPath -Force -ErrorAction SilentlyContinue)
+    return ($inboundItems.Count -gt 0)
+}
+
+function Assert-SafeToWrite {
+    param(
+        [string]$SourcePath,
+        [string]$DriveRootValue,
+        [string]$MarkerName
+    )
+    if (-not (Test-Path -LiteralPath $SourcePath -PathType Container)) {
+        throw "Source is not available: $SourcePath"
+    }
+    if (-not (Test-SourceLooksPopulated -SourcePath $SourcePath)) {
+        throw 'Source does not look like an archive root: _inbound or at least one entry with meta.yaml is required.'
+    }
+    if (-not (Test-Path -LiteralPath $DriveRootValue -PathType Container)) {
+        throw "USB drive does not exist: $DriveRootValue"
+    }
+    $markerPath = Join-Path $DriveRootValue $MarkerName
+    if (-not (Test-Path -LiteralPath $markerPath -PathType Leaf)) {
+        throw "USB marker file not found: $markerPath. Refusing to write."
+    }
+}
+
+function Normalize-DriveRoot {
+    param([string]$DriveValue)
+    if ([string]::IsNullOrWhiteSpace($DriveValue)) {
+        throw 'Drive letter must not be empty.'
+    }
+    $value = $DriveValue.Trim().TrimEnd('\')
+    if ($value.EndsWith(':')) {
+        $value = $value.Substring(0, $value.Length - 1)
+    }
+    if ($value -notmatch '^[A-Za-z]$') {
+        throw "Drive must be a single drive letter such as E or E: (got '$DriveValue')."
+    }
+    return ($value.ToUpperInvariant() + ':\')
+}
+
+function Invoke-RobocopyRun {
+    param(
+        [string]$SourcePath,
+        [string]$DestinationPath,
+        [string]$MarkerName,
+        [bool]$MirrorMode,
+        [bool]$ListOnly
+    )
+    $options = New-Object System.Collections.Generic.List[string]
+    if ($MirrorMode) {
+        $options.Add('/MIR')
+    } else {
+        $options.Add('/E')
+    }
+    foreach ($option in @('/FFT', '/XJ', '/R:1', '/W:1', '/DCOPY:T', '/COPY:DAT', '/NP')) {
+        $options.Add($option)
+    }
+    $options.Add('/XD')
+    $options.Add('_*')
+    $options.Add('@eaDir')
+    $options.Add('#recycle')
+    $options.Add('/XF')
+    $options.Add($MarkerName)
+    if ($ListOnly) {
+        $options.Add('/L')
+    }
+    $argumentArray = $options.ToArray()
+    & robocopy.exe $SourcePath $DestinationPath @argumentArray | ForEach-Object { Write-Host $_ }
+    $exitCode = $LASTEXITCODE
+    Write-Host (Format-RobocopyResult -Code $exitCode -DryRun $ListOnly)
+    return [int]$exitCode
+}
+
+function Invoke-MirrorPreview {
+    param(
+        [object[]]$Jobs,
+        [string]$DriveRootValue,
+        [string]$MarkerName,
+        [bool]$MirrorMode
+    )
+    $failed = $false
+    foreach ($job in $Jobs) {
+        Assert-SafeToWrite -SourcePath $job.Source -DriveRootValue $DriveRootValue -MarkerName $MarkerName
+        $code = Invoke-RobocopyRun -SourcePath $job.Source -DestinationPath $job.Destination `
+            -MarkerName $MarkerName -MirrorMode $MirrorMode -ListOnly $true
+        if ($code -ge 8) {
+            $failed = $true
+        }
+    }
+    if ($failed) {
+        throw 'Robocopy preview failed with exit code 8 or higher.'
+    }
+}
+
+function Invoke-MirrorApply {
+    param(
+        [object[]]$Jobs,
+        [string]$SourceRoot,
+        [string]$DriveRootValue,
+        [string]$MarkerName,
+        [bool]$MirrorMode
+    )
+    if ($MirrorMode -and -not (Test-DeleteSourceSafe -SourcePath $SourceRoot)) {
+        throw '-Delete refused: source looks empty (no meta.yaml entries and an empty _inbound folder).'
+    }
+    $failed = $false
+    foreach ($job in $Jobs) {
+        Assert-SafeToWrite -SourcePath $job.Source -DriveRootValue $DriveRootValue -MarkerName $MarkerName
+        if (-not (Test-Path -LiteralPath $job.Destination -PathType Container)) {
+            [System.IO.Directory]::CreateDirectory($job.Destination) | Out-Null
+        }
+        $code = Invoke-RobocopyRun -SourcePath $job.Source -DestinationPath $job.Destination `
+            -MarkerName $MarkerName -MirrorMode $MirrorMode -ListOnly $false
+        if ($code -ge 8) {
+            $failed = $true
+        }
+    }
+    return (-not $failed)
+}
+
+if ([string]::IsNullOrWhiteSpace($Source)) {
+    if ([string]::IsNullOrWhiteSpace($PSScriptRoot)) {
+        throw 'Cannot determine the script folder; pass -Source explicitly.'
+    }
+    $scriptFolder = (Get-Item -LiteralPath $PSScriptRoot).FullName
+    $Source = Split-Path -Parent $scriptFolder
+    if ([string]::IsNullOrWhiteSpace($Source)) {
+        throw 'Cannot determine the archive root; pass -Source explicitly.'
+    }
+}
+if (-not (Test-Path -LiteralPath $Source -PathType Container)) {
+    throw "Source directory does not exist: $Source"
+}
+$Source = [System.IO.Path]::GetFullPath((Get-Item -LiteralPath $Source).FullName)
+if ($Source.Length -gt 3) {
+    $Source = $Source.TrimEnd('\')
+}
+
+if ([string]::IsNullOrWhiteSpace($Marker)) {
+    throw 'Marker name must not be empty.'
+}
+$Marker = $Marker.Trim()
+if ($Marker -notmatch '^[A-Za-z0-9._-]+$' -or $Marker -eq '.' -or $Marker -eq '..') {
+    throw 'Marker must be a simple file name without path separators or wildcards.'
+}
+
+if ([string]::IsNullOrWhiteSpace($Drive)) {
+    $Drive = Read-Host 'USB drive letter (for example E)'
+}
+$DriveRoot = Normalize-DriveRoot -DriveValue $Drive
+if (-not (Test-Path -LiteralPath $DriveRoot -PathType Container)) {
+    throw "USB drive does not exist: $DriveRoot"
+}
+Assert-SafeToWrite -SourcePath $Source -DriveRootValue $DriveRoot -MarkerName $Marker
+
+$allEntries = @(Get-ArchiveEntries -RootPath $Source)
+$inboundPath = Join-Path $Source '_inbound'
+$hasInbound = Test-Path -LiteralPath $inboundPath -PathType Container
+if (-not $hasInbound -and $allEntries.Count -eq 0) {
+    throw 'Source does not look like an archive root: _inbound or at least one entry with meta.yaml is required.'
+}
+if ($Delete -and -not (Test-DeleteSourceSafe -SourcePath $Source)) {
+    throw '-Delete refused: source looks empty (no meta.yaml entries and an empty _inbound folder).'
+}
+
+if ($UsbOnly) {
+    $selectedEntries = @($allEntries | Where-Object { $_.Usb -eq $true })
+    if ($selectedEntries.Count -eq 0) {
+        Write-Host 'No entries with usb: true found; nothing to do.'
+        exit 0
+    }
+    $jobs = @()
+    foreach ($entry in $selectedEntries) {
+        $destination = Join-Path $DriveRoot $entry.RelativePath
+        $jobs += [pscustomobject]@{
+            Source = $entry.FullName
+            Destination = $destination
+        }
+    }
+} else {
+    $jobs = @([pscustomobject]@{
+        Source = $Source
+        Destination = $DriveRoot
+    })
+}
+
+Write-Host 'Dry-run preview (robocopy /L):'
+Invoke-MirrorPreview -Jobs $jobs -DriveRootValue $DriveRoot -MarkerName $Marker -MirrorMode $false
+
+if (-not $Apply) {
+    $answer = (Read-Host 'Apply? (y/N)').Trim().ToLowerInvariant()
+    if ($answer -ne 'y') {
+        Write-Host 'Aborted; nothing was written.'
+        exit 0
+    }
+}
+
+if ($Delete) {
+    Write-Host 'Delete preview (robocopy /MIR /L):'
+    Invoke-MirrorPreview -Jobs $jobs -DriveRootValue $DriveRoot -MarkerName $Marker -MirrorMode $true
+    $answer = (Read-Host 'Delete extraneous files on the USB drive? (y/N)').Trim().ToLowerInvariant()
+    if ($answer -ne 'y') {
+        Write-Host 'Aborted; nothing was deleted or written.'
+        exit 0
+    }
+}
+
+$success = Invoke-MirrorApply -Jobs $jobs -SourceRoot $Source -DriveRootValue $DriveRoot `
+    -MarkerName $Marker -MirrorMode $Delete
+if (-not $success) {
+    Write-Host 'Mirror finished with robocopy errors.'
+    exit 1
+}
+Write-Host 'Mirror finished successfully.'
+exit 0
