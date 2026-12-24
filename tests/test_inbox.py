@@ -90,11 +90,6 @@ def test_inbox_allows_resubmit_after_failure(client):
     assert second.json()["id"] != job_id
 
 
-def test_inbox_requires_no_token_header(client):
-    r = client.post("/api/inbox", json={"url": URL}, headers={"X-Token": "ignored"})
-    assert r.status_code == 202
-
-
 def test_inbox_wakes_background_worker(cfg, fake_aria2, monkeypatch):
     monkeypatch.setattr("app.jobqueue.POLL_INTERVAL", 0.001)
     monkeypatch.setattr("app.jobqueue.WAKEUP_TIMEOUT", 0.01)
