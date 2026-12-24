@@ -68,6 +68,26 @@ def test_enqueue_duplicate_rules_and_listing(tmp_path, clean_env, fake_aria2: Fa
         asyncio.run(client.aclose())
 
 
+def test_enqueue_force_rules(tmp_path, clean_env, fake_aria2: FakeAria2):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    client = fake_aria2.client()
+    queue = JobQueue(cfg, client)
+    try:
+        first, created = queue.enqueue(URL)
+        assert created
+        with db.session_scope() as conn:
+            conn.execute("UPDATE jobs SET status = 'done' WHERE id = ?", (first["id"],))
+        duplicate, created_dup = queue.enqueue(URL)
+        assert not created_dup and duplicate["id"] == first["id"]
+        forced, created_forced = queue.enqueue(URL, force=True)
+        assert created_forced and forced["id"] != first["id"]
+        active_dup, created_active_dup = queue.enqueue(URL, force=True)
+        assert not created_active_dup and active_dup["id"] == forced["id"]
+    finally:
+        asyncio.run(client.aclose())
+
+
 def test_process_one_completes_download(tmp_path, clean_env, fake_aria2: FakeAria2):
     cfg = _settings(tmp_path)
     db.init_db(cfg.db_path)

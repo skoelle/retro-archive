@@ -19,6 +19,7 @@ class InboxRequest(BaseModel):
     url: str = Field(min_length=1, max_length=MAX_URL_LENGTH)
     title: str = Field(default="", max_length=MAX_TITLE_LENGTH)
     note: str = Field(default="", max_length=MAX_NOTE_LENGTH)
+    force: bool = False
 
     @field_validator("url")
     @classmethod

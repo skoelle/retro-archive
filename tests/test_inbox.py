@@ -91,6 +91,41 @@ def test_inbox_allows_resubmit_after_failure(client):
     assert second.json()["id"] != job_id
 
 
+def test_force_allows_redownload_of_done(client):
+    first = client.post("/api/inbox", json={"url": URL})
+    job_id = first.json()["id"]
+    with db.session_scope() as conn:
+        conn.execute(
+            "UPDATE jobs SET status = 'done', files = '[\"old.zip\"]' WHERE id = ?",
+            (job_id,),
+        )
+
+    blocked = client.post("/api/inbox", json={"url": URL, "force": False})
+    assert blocked.status_code == 409
+    assert blocked.json()["job_id"] == job_id
+
+    forced = client.post("/api/inbox", json={"url": URL, "force": True})
+    assert forced.status_code == 202
+    body = forced.json()
+    assert body["id"] != job_id and body["status"] == "queued"
+    assert body["files"] == []
+    with db.session_scope() as conn:
+        old = conn.execute("SELECT status, files FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    assert old["status"] == "done" and old["files"] == '["old.zip"]'
+    assert len(client.app.state.queue.list_jobs()) == 2
+
+
+@pytest.mark.parametrize("status", ["queued", "running"])
+def test_force_does_not_duplicate_active_jobs(client, status):
+    first = client.post("/api/inbox", json={"url": URL})
+    job_id = first.json()["id"]
+    with db.session_scope() as conn:
+        conn.execute("UPDATE jobs SET status = ? WHERE id = ?", (status, job_id))
+    forced = client.post("/api/inbox", json={"url": URL, "force": True})
+    assert forced.status_code == 409
+    assert forced.json() == {"detail": "duplicate url", "job_id": job_id}
+
+
 def test_inbox_wakes_background_worker(cfg, fake_aria2, monkeypatch):
     monkeypatch.setattr("app.jobqueue.POLL_INTERVAL", 0.001)
     monkeypatch.setattr("app.jobqueue.WAKEUP_TIMEOUT", 0.01)

@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api")
 async def post_inbox(payload: InboxRequest, request: Request) -> JSONResponse:
     """Queue a download link; duplicate active URLs return 409 with the job id."""
     queue: JobQueue = request.app.state.queue
-    job, created = queue.enqueue(payload.url, payload.title, payload.note)
+    job, created = queue.enqueue(payload.url, payload.title, payload.note, force=payload.force)
     if not created:
         return JSONResponse(
             status_code=409,

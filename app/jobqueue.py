@@ -12,12 +12,16 @@ from typing import Any
 from .aria2 import Aria2Client
 from .config import Settings
 from .db import session_scope, utc_iso
-from .models import DUPLICATE_JOB_STATUSES, JOB_COLUMNS, job_to_dict
+from .models import (
+    ACTIVE_JOB_STATUSES,
+    DUPLICATE_JOB_STATUSES,
+    JOB_COLUMNS,
+    job_to_dict,
+)
 from .runner import POLL_INTERVAL, TERMINAL_STATUSES, JobProgress, run_job
 
 log = logging.getLogger(__name__)
 WAKEUP_TIMEOUT = 2.0
-_DUP_STATUSES_SQL = ", ".join("?" for _ in DUPLICATE_JOB_STATUSES)
 _JOB_SELECT = f"SELECT {', '.join(JOB_COLUMNS)} FROM jobs"
 
 
@@ -69,12 +73,13 @@ class JobQueue:
         return count
 
     def enqueue(
-        self, url: str, title: str = "", note: str = ""
+        self, url: str, title: str = "", note: str = "", force: bool = False
     ) -> tuple[dict[str, Any], bool]:
-        """Add a job, or return the existing active job for a duplicate URL."""
+        """Add a job, or return the existing duplicate unless force allows a finished URL."""
         created = False
         with session_scope() as conn:
-            row = self._find_duplicate(conn, url)
+            conn.execute("BEGIN IMMEDIATE")
+            row = self._find_duplicate(conn, url, force)
             if row is None:
                 try:
                     cur = conn.execute(
@@ -83,7 +88,7 @@ class JobQueue:
                         (url, title, note, utc_iso()),
                     )
                 except sqlite3.IntegrityError:
-                    row = self._find_duplicate(conn, url)
+                    row = self._find_duplicate(conn, url, force)
                     if row is None:
                         raise
                 else:
@@ -99,11 +104,15 @@ class JobQueue:
         return job, created
 
     @staticmethod
-    def _find_duplicate(conn: sqlite3.Connection, url: str) -> sqlite3.Row | None:
+    def _find_duplicate(
+        conn: sqlite3.Connection, url: str, force: bool
+    ) -> sqlite3.Row | None:
+        statuses = ACTIVE_JOB_STATUSES if force else DUPLICATE_JOB_STATUSES
+        placeholders = ", ".join("?" for _ in statuses)
         return conn.execute(
-            f"{_JOB_SELECT} WHERE url = ? AND status IN ({_DUP_STATUSES_SQL}) "
+            f"{_JOB_SELECT} WHERE url = ? AND status IN ({placeholders}) "
             "ORDER BY id LIMIT 1",
-            (url, *DUPLICATE_JOB_STATUSES),
+            (url, *statuses),
         ).fetchone()
 
     def list_jobs(self, limit: int = 50) -> list[dict[str, Any]]:
