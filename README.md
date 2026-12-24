@@ -46,24 +46,29 @@ part of the repository.
 Folders starting with `_` (for example `_inbound`, `_workbench`) and Synology metadata
 folders (`@eaDir`) are ignored by the scanner.
 
-## Development
+## Run locally
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
 
+ARCHIVE_ROOT=./.dev/archive CONFIG_DIR=./.dev/config \
+  .venv/bin/uvicorn app.main:app --reload --port 8049
+```
+
+Open `http://localhost:8049/` for the landing page and `http://localhost:8049/healthz`
+for the health check. Keep `CONFIG_DIR` on a local volume, never NFS: SQLite locking
+does not work reliably over NFS.
+
+## Development
+
+```bash
 .venv/bin/ruff check .
+
 .venv/bin/pytest -q
 
 ./start-dev.sh          # temp dirs, port 8049
 ./start-dev.sh --fresh  # wipe temp data first
-```
-
-Or run uvicorn directly:
-
-```bash
-ARCHIVE_ROOT=./.dev/archive CONFIG_DIR=./.dev/config \
-  .venv/bin/uvicorn app.main:app --reload --port 8049
 ```
 
 Build the image:

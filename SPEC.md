@@ -126,6 +126,7 @@ FTS5 over title, platform, kind, tags, notes and folder name. Prefix search, fil
 | `HEALTHCHECK_URL` | empty | optional ping URL |
 | `PUID` / `PGID` | `1000` | runtime user |
 | `TZ` | `Europe/Berlin` | timezone |
+| `LOG_LEVEL` | `INFO` | log level |
 
 ## 12. Migration (phase 1)
 
@@ -142,6 +143,7 @@ FTS5 over title, platform, kind, tags, notes and folder name. Prefix search, fil
 
 ## 14. Changelog
 
+- v0.5: document `LOG_LEVEL` in the ENV table.
 - v0.4: landing page badge reflects live state (database reachable, archive folder present and writable) as `ok` or `degraded`.
 - v0.3: minimal landing page at `GET /`; static files served under `/static`.
 - v0.2: plain `sqlite3` index layer instead of SQLAlchemy/Alembic (schema version in `schema_meta`); scanner skips `_*` and `@eaDir`.

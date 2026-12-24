@@ -4,9 +4,11 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 
 ## Status
 
-- **Done:** SPEC v0.2, repository created. Phase 0 skeleton: infrastructure, app
+- **Done:** SPEC v0.5, repository created. Phase 0 skeleton: infrastructure, app
   skeleton with plain `sqlite3` index layer, `/healthz`, tests, README, MIT license.
-- **Next:** Phase 0b minimal UI, then Phase 1 download MVP. Migration is last.
+  Phase 0b minimal UI: landing page on `/`, retro joystick favicon, and a live status
+  badge (`ok`/`degraded`) derived from the database and archive folder checks.
+- **Next:** Phase 1 download MVP. Migration is last.
 
 ## Phases
 
