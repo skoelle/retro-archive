@@ -1,0 +1,80 @@
+# Copyright (c) 2026 Stefan Koelle (https://stefankoelle.de)
+# Licensed under the MIT License. See LICENSE file in project root for details.
+"""Settings loaded from environment variables."""
+from __future__ import annotations
+
+import os
+from functools import lru_cache
+from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(extra="ignore", case_sensitive=False)
+
+    archive_root: Path = Path("/archive")
+    config_dir: Path = Path("/config")
+    inbox_token: str = ""
+    aria2_rpc_url: str = "http://aria2:6800/jsonrpc"
+    aria2_secret: str = ""
+    healthcheck_url: str = ""
+    puid: int = 1000
+    pgid: int = 1000
+    tz: str = "Europe/Berlin"
+    log_level: str = "INFO"
+
+    @field_validator("tz")
+    @classmethod
+    def _check_tz(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError(f"invalid TZ: {value}") from exc
+        return value
+
+    @model_validator(mode="after")
+    def _check_values(self) -> Settings:
+        if self.puid < 0 or self.pgid < 0:
+            raise ValueError("PUID and PGID must be >= 0")
+        if not str(self.archive_root).strip() or not str(self.config_dir).strip():
+            raise ValueError("ARCHIVE_ROOT and CONFIG_DIR must not be empty")
+        return self
+
+    @property
+    def db_path(self) -> Path:
+        return self.config_dir / "archive.db"
+
+    @property
+    def logs_dir(self) -> Path:
+        return self.config_dir / "logs"
+
+    @property
+    def inbound_dir(self) -> Path:
+        return self.archive_root / "_inbound"
+
+    @property
+    def tzinfo(self) -> ZoneInfo:
+        return ZoneInfo(self.tz)
+
+    def archive_writable(self) -> bool:
+        probe = self.archive_root / ".retro-archive-write-test"
+        try:
+            self.archive_root.mkdir(parents=True, exist_ok=True)
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink()
+            return True
+        except OSError:
+            return False
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()  # type: ignore[call-arg]
+
+
+def ensure_dirs(settings: Settings) -> None:
+    for d in (settings.config_dir, settings.logs_dir, settings.archive_root, settings.inbound_dir):
+        os.makedirs(d, exist_ok=True)

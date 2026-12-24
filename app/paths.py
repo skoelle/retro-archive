@@ -1,0 +1,41 @@
+# Copyright (c) 2026 Stefan Koelle (https://stefankoelle.de)
+# Licensed under the MIT License. See LICENSE file in project root for details.
+"""Safe path helpers and ignore rules for the archive tree."""
+from __future__ import annotations
+
+import re
+from pathlib import Path, PurePosixPath
+
+_BAD_CHARS = re.compile(r'[\x00-\x1f\x7f/\\:*?"<>|]')
+IGNORED_NAMES = frozenset({"@eaDir", "#recycle", "#snapshot", ".DS_Store"})
+
+
+def is_ignored(name: str) -> bool:
+    """True for metadata folders and hidden/system names the scanner skips."""
+    return not name or name.startswith(("_", ".")) or name in IGNORED_NAMES
+
+
+def safe_child(root: Path, relative: str) -> Path:
+    """Join a user-supplied relative path under root, rejecting traversal."""
+    if not relative or "\x00" in relative or "\\" in relative:
+        raise ValueError("empty or invalid path")
+    rel = PurePosixPath(relative)
+    if rel.is_absolute():
+        raise ValueError("absolute paths are not allowed")
+    parts = [p for p in rel.parts if p not in ("", ".")]
+    if not parts or any(p == ".." or is_ignored(p) for p in parts):
+        raise ValueError("invalid path")
+    return root.joinpath(*parts)
+
+
+def sanitize_name(name: str, max_bytes: int = 150) -> str:
+    """Build a single safe folder name from user input."""
+    cleaned = _BAD_CHARS.sub(" ", name or "")
+    cleaned = cleaned.replace("..", " ")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" .")
+    encoded = cleaned.encode("utf-8")
+    if len(encoded) > max_bytes:
+        cleaned = encoded[:max_bytes].decode("utf-8", errors="ignore").rstrip(" .")
+    if not cleaned:
+        raise ValueError("empty name")
+    return cleaned
