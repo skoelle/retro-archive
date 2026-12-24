@@ -107,3 +107,67 @@ def list_platforms() -> list[str]:
 def list_kinds() -> list[str]:
     """Return the kinds present in the index for filter selects."""
     return _distinct("kind")
+
+
+_GROUP_EXPR = (
+    "CASE WHEN instr(entries.path, '/') > 0 "
+    "THEN substr(entries.path, 1, instr(entries.path, '/') - 1) ELSE '' END"
+)
+
+
+def archive_groups() -> list[dict[str, Any]]:
+    """Return entry counts and total sizes grouped by top-level group and platform."""
+    try:
+        with session_scope() as conn:
+            rows = conn.execute(
+                f"SELECT {_GROUP_EXPR} AS group_name, entries.platform, "
+                "COUNT(*) AS entry_count, COALESCE(SUM(entries.size_bytes), 0) AS total_bytes "
+                "FROM entries GROUP BY group_name, entries.platform "
+                "ORDER BY group_name COLLATE NOCASE, entries.platform COLLATE NOCASE"
+            ).fetchall()
+    except sqlite3.Error as exc:
+        log.warning("could not list archive groups: %s", exc)
+        return []
+    return [
+        {
+            "group": str(row["group_name"]),
+            "platform": str(row["platform"]),
+            "entry_count": int(row["entry_count"]),
+            "total_bytes": int(row["total_bytes"]),
+        }
+        for row in rows
+    ]
+
+
+def archive_entries(limit: int = DEFAULT_LIMIT, offset: int = 0) -> dict[str, Any]:
+    """List indexed entries ordered by group/platform/title and grouped into sections."""
+    limit = _bounded_int(limit, DEFAULT_LIMIT, 1, MAX_LIMIT)
+    offset = _bounded_int(offset, 0, 0)
+    columns = ", ".join(f"entries.{column}" for column in ENTRY_COLUMNS)
+    try:
+        with session_scope() as conn:
+            total = conn.execute("SELECT COUNT(*) FROM entries").fetchone()[0]
+            rows = conn.execute(
+                f"SELECT {columns} FROM entries "
+                f"ORDER BY {_GROUP_EXPR} COLLATE NOCASE, entries.platform COLLATE NOCASE, "
+                "entries.title COLLATE NOCASE, entries.path LIMIT ? OFFSET ?",
+                (limit, offset),
+            ).fetchall()
+    except sqlite3.Error as exc:
+        log.warning("archive listing failed: %s", exc)
+        return {"total": 0, "items": [], "sections": []}
+    items: list[dict[str, Any]] = []
+    sections: list[dict[str, Any]] = []
+    for row in rows:
+        item = entry_to_dict(row)
+        group = item["path"].split("/", 1)[0] if "/" in item["path"] else ""
+        item["group_name"] = group
+        items.append(item)
+        if (
+            not sections
+            or sections[-1]["group"] != group
+            or sections[-1]["platform"] != item["platform"]
+        ):
+            sections.append({"group": group, "platform": item["platform"], "items": []})
+        sections[-1]["items"].append(item)
+    return {"total": int(total), "items": items, "sections": sections}
