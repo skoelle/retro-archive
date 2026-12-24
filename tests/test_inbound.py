@@ -1,0 +1,377 @@
+# Copyright (c) 2026 Stefan Koelle (https://stefankoelle.de)
+# Licensed under the MIT License. See LICENSE file in project root for details.
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from app import db, inbound, search, sidecar
+from app.config import Settings
+from app.inbound import (
+    InboundConflict,
+    InboundError,
+    InboundNotFound,
+    InboundValidationError,
+    categorize_item,
+    human_age,
+    list_inbound,
+)
+from app.models import entry_to_dict
+from tests.fixtures.fake_aria2 import FakeAria2
+
+
+def _cfg(tmp_path: Path, sample_archive: Path) -> Settings:
+    return Settings(archive_root=sample_archive, config_dir=tmp_path / "config")
+
+
+def _insert_job(
+    cfg: Settings,
+    url: str,
+    *,
+    title: str = "",
+    note: str = "",
+    files: tuple[str, ...] = (),
+    status: str = "done",
+    gid: str | None = None,
+) -> None:
+    with db.session_scope() as conn:
+        conn.execute(
+            "INSERT INTO jobs (url, title, note, status, gid, files, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, '2026-12-24T00:00:00Z')",
+            (url, title, note, status, gid, json.dumps(list(files))),
+        )
+
+
+async def _list(cfg: Settings, fake: FakeAria2):
+    client = fake.client()
+    try:
+        return await list_inbound(cfg, client)
+    finally:
+        await client.aclose()
+
+
+async def _categorize(
+    cfg: Settings, fake: FakeAria2, item: str, platform: str, kind: str, group: str
+):
+    client = fake.client()
+    try:
+        return await categorize_item(cfg, client, item, platform, kind, group)
+    finally:
+        await client.aclose()
+
+
+def test_list_inbound_reports_size_source_and_age(tmp_path, sample_archive, fake_aria2):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    _insert_job(
+        cfg,
+        "https://example.org/lone.zip",
+        title="Lone Title",
+        note="Lone note",
+        files=("lone.zip",),
+    )
+    items = asyncio.run(_list(cfg, fake_aria2))
+    by_name = {item.name: item for item in items}
+    assert list(by_name) == ["boot.img", "lone.zip", "Pack Folder"]
+    assert "lone.zip.aria2" not in by_name
+    lone = by_name["lone.zip"]
+    assert lone.is_dir is False
+    assert lone.size_bytes == (sample_archive / "_inbound" / "lone.zip").stat().st_size
+    assert lone.modified_at.endswith("Z")
+    assert lone.source_url == "https://example.org/lone.zip"
+    assert lone.source_title == "Lone Title"
+    pack = by_name["Pack Folder"]
+    assert pack.is_dir is True and pack.size_bytes == sum(range(1, 26))
+    assert pack.source_url is None and pack.source_title == ""
+    assert by_name["boot.img"].size_bytes == 1000
+
+
+def test_list_inbound_hides_active_downloads(tmp_path, sample_archive, fake_aria2):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    _insert_job(
+        cfg,
+        "https://example.org/boot.img",
+        status="running",
+        gid="gid-active",
+    )
+    fake_aria2.statuses["gid-active"] = {
+        "gid": "gid-active",
+        "status": "active",
+        "totalLength": "100",
+        "completedLength": "10",
+        "dir": str(cfg.inbound_dir),
+        "files": [{"path": str(cfg.inbound_dir / "boot.img")}],
+    }
+    items = asyncio.run(_list(cfg, fake_aria2))
+    assert "boot.img" not in {item.name for item in items}
+    assert "lone.zip" in {item.name for item in items}
+
+
+def test_list_inbound_survives_aria2_error(tmp_path, sample_archive, fake_aria2):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    _insert_job(
+        cfg,
+        "https://example.org/boot.img",
+        status="running",
+        gid="gid-active",
+    )
+    fake_aria2.method_errors["aria2.tellStatus"] = {"code": 1, "message": "rpc down"}
+    items = asyncio.run(_list(cfg, fake_aria2))
+    assert "boot.img" in {item.name for item in items}
+
+
+def test_human_age():
+    now = datetime(2026, 12, 24, 12, 0, 0, tzinfo=timezone.utc)
+    assert human_age("2026-12-24T11:59:30Z", now) == "just now"
+    assert human_age("2026-12-24T11:55:00Z", now) == "5m ago"
+    assert human_age("2026-12-24T09:00:00Z", now) == "3h ago"
+    assert human_age("2026-12-22T12:00:00Z", now) == "2d ago"
+    assert human_age("not-a-date", now) == "not-a-date"
+
+
+def test_categorize_single_file_wraps_and_stores_source(
+    tmp_path, sample_archive, fake_aria2
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    _insert_job(
+        cfg,
+        "https://example.org/lone.zip",
+        title="Lone Title",
+        note="from inbox",
+        files=("lone.zip",),
+    )
+    source = sample_archive / "_inbound" / "lone.zip"
+    original = source.read_bytes()
+    result = asyncio.run(
+        _categorize(cfg, fake_aria2, "lone.zip", "Amiga", "collection", "01_Collections")
+    )
+    target = sample_archive / "01_Collections" / "Amiga" / "lone"
+    assert result["path"] == "01_Collections/Amiga/lone"
+    assert result["title"] == "Lone Title"
+    assert result["packaging"] == "archive"
+    assert result["source_url"] == "https://example.org/lone.zip"
+    assert not source.exists()
+    assert (target / "lone.zip").read_bytes() == original
+    meta = sidecar.read_meta(target)
+    assert meta == {
+        "schema": 1,
+        "title": "Lone Title",
+        "kind": "collection",
+        "platform": "Amiga",
+        "target_device": None,
+        "packaging": "archive",
+        "needs_extract": False,
+        "size_bytes": len(original),
+        "source": {
+            "url": "https://example.org/lone.zip",
+            "added": datetime.now(timezone.utc).date().isoformat(),
+        },
+        "tags": [],
+        "usb": False,
+        "duplicate_of": None,
+        "notes": "from inbox",
+    }
+    with db.session_scope() as conn:
+        row = conn.execute(
+            "SELECT * FROM entries WHERE path = '01_Collections/Amiga/lone'"
+        ).fetchone()
+    assert row is not None
+    entry = entry_to_dict(row)
+    assert entry["title"] == "Lone Title" and entry["platform"] == "Amiga"
+    found = search.search_entries("Lone")
+    assert found["total"] == 1 and found["items"][0]["path"] == "01_Collections/Amiga/lone"
+
+
+def test_categorize_folder_uses_job_metadata_and_indexes(
+    tmp_path, sample_archive, fake_aria2
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    _insert_job(
+        cfg,
+        "https://example.org/pack.zip",
+        title="Pack Title",
+        note="pack note",
+        files=("Pack Folder/part_001.bin",),
+    )
+    result = asyncio.run(
+        _categorize(
+            cfg, fake_aria2, "Pack Folder", "Amiga", "collection", "01_Collections"
+        )
+    )
+    target = sample_archive / "01_Collections" / "Amiga" / "Pack Folder"
+    assert result["path"] == "01_Collections/Amiga/Pack Folder"
+    assert result["packaging"] == "folder" and result["size_bytes"] == 325
+    assert not (sample_archive / "_inbound" / "Pack Folder").exists()
+    assert len([path for path in target.iterdir() if path.name != "meta.yaml"]) == 25
+    meta = sidecar.read_meta(target)
+    assert meta["title"] == "Pack Title" and meta["notes"] == "pack note"
+    assert meta["packaging"] == "folder"
+    assert meta["source"]["url"] == "https://example.org/pack.zip"
+    found = search.search_entries("Pack Title")
+    assert found["total"] == 1
+    assert found["items"][0]["folder_name"] == "Pack Folder"
+
+
+def test_categorize_folder_preserves_unknown_meta_keys(
+    tmp_path, sample_archive, fake_aria2
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    folder = sample_archive / "_inbound" / "Curated"
+    folder.mkdir()
+    (folder / "content.bin").write_bytes(b"data")
+    (folder / "meta.yaml").write_text(
+        "schema: 1\ntitle: Old\ncustom_key: keep me\nnested:\n  a: 1\n",
+        encoding="utf-8",
+    )
+    result = asyncio.run(
+        _categorize(cfg, fake_aria2, "Curated", "Amiga", "roms", "04_RomsDirs")
+    )
+    target = sample_archive / "04_RomsDirs" / "Amiga" / "Curated"
+    assert result["path"] == "04_RomsDirs/Amiga/Curated"
+    meta = sidecar.read_meta(target)
+    assert meta["title"] == "Curated" and meta["kind"] == "roms"
+    assert meta["custom_key"] == "keep me" and meta["nested"] == {"a": 1}
+    assert meta["source"]["url"] is None and meta["notes"] == ""
+
+
+def test_categorize_image_and_other_file_packaging(
+    tmp_path, sample_archive, fake_aria2
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    result = asyncio.run(
+        _categorize(
+            cfg, fake_aria2, "boot.img", "MiSTer", "device_image", "11_Device_Images"
+        )
+    )
+    target = sample_archive / "11_Device_Images" / "MiSTer" / "boot"
+    assert result["packaging"] == "image" and result["title"] == "boot"
+    assert (target / "boot.img").is_file()
+    assert sidecar.read_meta(target)["packaging"] == "image"
+
+    other = sample_archive / "_inbound" / "readme.txt"
+    other.write_text("notes", encoding="utf-8")
+    result = asyncio.run(
+        _categorize(cfg, fake_aria2, "readme.txt", "DOS_WIN", "tool", "81_Misc_Emulators")
+    )
+    target = sample_archive / "81_Misc_Emulators" / "DOS_WIN" / "readme"
+    assert result["packaging"] == "file"
+    assert (target / "readme.txt").read_text(encoding="utf-8") == "notes"
+    assert sidecar.read_meta(target)["packaging"] == "file"
+
+
+def test_categorize_conflict_does_not_move_anything(
+    tmp_path, sample_archive, fake_aria2
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    source = sample_archive / "_inbound" / "lone.zip"
+    original = source.read_bytes()
+    target = sample_archive / "01_Collections" / "Amiga" / "lone"
+    target.mkdir(parents=True)
+    sentinel = target / "keep.txt"
+    sentinel.write_text("existing", encoding="utf-8")
+    with pytest.raises(InboundConflict, match="target already exists"):
+        asyncio.run(
+            _categorize(
+                cfg, fake_aria2, "lone.zip", "Amiga", "collection", "01_Collections"
+            )
+        )
+    assert source.read_bytes() == original
+    assert sentinel.read_text(encoding="utf-8") == "existing"
+    assert not (target / "meta.yaml").exists()
+    with db.session_scope() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM entries").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("item", "platform", "kind", "group", "error"),
+    [
+        ("lone.zip", "../escape", "collection", "01_Collections", InboundValidationError),
+        ("lone.zip", "GameCube/Wii", "collection", "01_Collections", InboundValidationError),
+        ("lone.zip", "Amiga", "bogus", "01_Collections", InboundValidationError),
+        ("lone.zip", "Amiga", "collection", "99_Other", InboundValidationError),
+        ("missing.zip", "Amiga", "collection", "01_Collections", InboundNotFound),
+        ("../lone.zip", "Amiga", "collection", "01_Collections", InboundValidationError),
+        (".hidden", "Amiga", "collection", "01_Collections", InboundValidationError),
+    ],
+)
+def test_categorize_rejects_invalid_input(
+    tmp_path, sample_archive, fake_aria2, item, platform, kind, group, error
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    with pytest.raises(error):
+        asyncio.run(_categorize(cfg, fake_aria2, item, platform, kind, group))
+    assert (sample_archive / "_inbound" / "lone.zip").exists()
+
+
+def test_categorize_rejects_active_download(tmp_path, sample_archive, fake_aria2):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    _insert_job(cfg, "https://example.org/boot.img", status="running", gid="gid-active")
+    fake_aria2.statuses["gid-active"] = {
+        "gid": "gid-active",
+        "status": "active",
+        "totalLength": "100",
+        "completedLength": "10",
+        "dir": str(cfg.inbound_dir),
+        "files": [{"path": str(cfg.inbound_dir / "boot.img")}],
+    }
+    with pytest.raises(InboundConflict, match="still being downloaded"):
+        asyncio.run(
+            _categorize(
+                cfg, fake_aria2, "boot.img", "MiSTer", "device_image", "11_Device_Images"
+            )
+        )
+    assert (sample_archive / "_inbound" / "boot.img").exists()
+    assert not (sample_archive / "11_Device_Images" / "MiSTer" / "boot").exists()
+
+
+def test_inbound_listing_and_categorize_skip_symlinks(
+    tmp_path, sample_archive, fake_aria2
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    outside = tmp_path / "outside.zip"
+    outside.write_bytes(b"outside")
+    link = sample_archive / "_inbound" / "link.zip"
+    link.symlink_to(outside)
+    items = asyncio.run(_list(cfg, fake_aria2))
+    assert "link.zip" not in {item.name for item in items}
+    with pytest.raises(InboundValidationError, match="symlinked"):
+        asyncio.run(
+            _categorize(cfg, fake_aria2, "link.zip", "Amiga", "collection", "01_Collections")
+        )
+    assert outside.read_bytes() == b"outside"
+
+
+def test_categorize_rolls_back_when_meta_write_fails(
+    tmp_path, sample_archive, fake_aria2, monkeypatch
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    source = sample_archive / "_inbound" / "lone.zip"
+    original = source.read_bytes()
+
+    def fail_update(folder, fields):
+        raise sidecar.SidecarError("disk full")
+
+    monkeypatch.setattr(inbound, "update_meta", fail_update)
+    with pytest.raises(InboundError, match="meta.yaml"):
+        asyncio.run(
+            _categorize(
+                cfg, fake_aria2, "lone.zip", "Amiga", "collection", "01_Collections"
+            )
+        )
+    assert source.read_bytes() == original
+    assert not (sample_archive / "01_Collections" / "Amiga" / "lone").exists()

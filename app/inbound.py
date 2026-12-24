@@ -1,0 +1,411 @@
+# Copyright (c) 2026 Stefan Koelle (https://stefankoelle.de)
+# Licensed under the MIT License. See LICENSE file in project root for details.
+"""Lists inbound items and categorizes them into the archive taxonomy."""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import stat
+import threading
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from . import scanner
+from .aria2 import Aria2Client, Aria2Error
+from .config import Settings
+from .db import session_scope
+from .models import ENTRY_KINDS, TAXONOMY_GROUPS
+from .paths import is_ignored, relative_inbound_path, safe_child
+from .sidecar import SidecarError, read_meta, update_meta
+
+log = logging.getLogger(__name__)
+_ARCHIVE_SUFFIXES = frozenset({".zip", ".7z", ".rar"})
+_IMAGE_SUFFIXES = frozenset({".iso", ".img"})
+_CATEGORIZE_LOCK = threading.Lock()
+
+
+class InboundError(RuntimeError):
+    """Base error for inbound listing and categorization."""
+
+
+class InboundValidationError(InboundError):
+    """User input or an inbound item is invalid."""
+
+
+class InboundConflict(InboundError):
+    """A target already exists or an item is still in use."""
+
+
+class InboundNotFound(InboundError):
+    """The inbound item does not exist."""
+
+
+@dataclass(frozen=True)
+class InboundItem:
+    name: str
+    is_dir: bool
+    size_bytes: int
+    modified_at: str
+    source_url: str | None = None
+    source_title: str = ""
+
+
+def _parse_datetime(timestamp: str) -> datetime | None:
+    try:
+        value = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def human_age(timestamp: str, now: datetime | None = None) -> str:
+    """Format an ISO UTC timestamp as a short relative age."""
+    value = _parse_datetime(timestamp)
+    if value is None:
+        return timestamp
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    seconds = max(int((current - value).total_seconds()), 0)
+    if seconds < 60:
+        return "just now"
+    if seconds < 3600:
+        return f"{seconds // 60}m ago"
+    if seconds < 86400:
+        return f"{seconds // 3600}h ago"
+    return f"{seconds // 86400}d ago"
+
+
+def _format_utc(timestamp: float) -> str:
+    value = datetime.fromtimestamp(timestamp, timezone.utc).replace(microsecond=0)
+    return value.isoformat().replace("+00:00", "Z")
+
+
+def _path_size(path: Path) -> int:
+    try:
+        mode = path.lstat().st_mode
+    except OSError:
+        return 0
+    if stat.S_ISREG(mode):
+        return path.lstat().st_size
+    if not stat.S_ISDIR(mode):
+        return 0
+    total = 0
+    for current, dirs, files in os.walk(path, followlinks=False):
+        dirs[:] = [
+            name for name in dirs if not os.path.islink(os.path.join(current, name))
+        ]
+        for name in files:
+            try:
+                info = os.lstat(os.path.join(current, name))
+            except OSError:
+                continue
+            if stat.S_ISREG(info.st_mode):
+                total += info.st_size
+    return total
+
+
+def _parse_files(raw: Any) -> list[str]:
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [item for item in parsed if isinstance(item, str)]
+
+
+def _load_done_jobs() -> list[dict[str, Any]]:
+    try:
+        with session_scope() as conn:
+            rows = conn.execute(
+                "SELECT id, url, title, note, files FROM jobs WHERE status = 'done' "
+                "ORDER BY id DESC"
+            ).fetchall()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("could not load finished jobs: %s", exc)
+        return []
+    jobs: list[dict[str, Any]] = []
+    for row in rows:
+        jobs.append(
+            {
+                "id": row["id"],
+                "url": row["url"] or "",
+                "title": row["title"] or "",
+                "note": row["note"] or "",
+                "files": _parse_files(row["files"]),
+            }
+        )
+    return jobs
+
+
+def _find_source(item_name: str, jobs: list[dict[str, Any]]) -> dict[str, Any] | None:
+    for job in jobs:
+        for relative in job["files"]:
+            if relative == item_name or relative.startswith(item_name + "/"):
+                return job
+    return None
+
+
+def _is_active(name: str, active_paths: set[str]) -> bool:
+    return name in active_paths or any(
+        path.startswith(name + "/") for path in active_paths
+    )
+
+
+def scan_inbound(settings: Settings, active_paths: set[str] | None = None) -> list[InboundItem]:
+    """List direct children of _inbound with size, source and modification time."""
+    inbound = settings.inbound_dir
+    if not inbound.is_dir():
+        return []
+    active = active_paths or set()
+    jobs = _load_done_jobs()
+    try:
+        with os.scandir(inbound) as iterator:
+            names = sorted((entry.name for entry in iterator), key=str.casefold)
+    except OSError as exc:
+        log.warning("cannot list inbound directory %s: %s", inbound, exc)
+        return []
+    items: list[InboundItem] = []
+    for name in names:
+        if is_ignored(name) or name.endswith(".aria2") or _is_active(name, active):
+            continue
+        path = inbound / name
+        try:
+            info = path.lstat()
+        except OSError:
+            continue
+        if stat.S_ISLNK(info.st_mode):
+            continue
+        if stat.S_ISDIR(info.st_mode):
+            is_dir = True
+        elif stat.S_ISREG(info.st_mode):
+            is_dir = False
+        else:
+            continue
+        source = _find_source(name, jobs)
+        items.append(
+            InboundItem(
+                name=name,
+                is_dir=is_dir,
+                size_bytes=_path_size(path),
+                modified_at=_format_utc(info.st_mtime),
+                source_url=(source["url"] or None) if source else None,
+                source_title=(source["title"] if source else "") or "",
+            )
+        )
+    return items
+
+
+async def active_inbound_paths(settings: Settings, client: Aria2Client) -> set[str]:
+    """Return paths in _inbound currently reported by running aria2 jobs."""
+    try:
+        with session_scope() as conn:
+            rows = conn.execute(
+                "SELECT gid FROM jobs WHERE status = 'running' AND gid IS NOT NULL"
+            ).fetchall()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("could not load running jobs: %s", exc)
+        return set()
+    paths: set[str] = set()
+    for row in rows:
+        gid = str(row["gid"])
+        try:
+            status = await client.tell_status(gid)
+        except Aria2Error as exc:
+            log.warning("active download check failed for %s: %s", gid, exc)
+            continue
+        for raw in status.files:
+            try:
+                paths.add(relative_inbound_path(settings.inbound_dir, status.directory, raw))
+            except ValueError:
+                log.warning("ignoring aria2 file outside inbound directory: %s", raw)
+    return paths
+
+
+async def list_inbound(settings: Settings, client: Aria2Client) -> list[InboundItem]:
+    """List inbound items, hiding files of active aria2 downloads."""
+    return scan_inbound(settings, await active_inbound_paths(settings, client))
+
+
+def _validate_segment(
+    value: str, label: str, *, strip: bool = True, max_length: int = 150
+) -> str:
+    cleaned = (value or "").strip() if strip else value or ""
+    if not cleaned or len(cleaned) > max_length:
+        raise InboundValidationError(f"{label} must be 1-{max_length} characters")
+    if any(ord(char) < 32 or ord(char) == 127 for char in cleaned):
+        raise InboundValidationError(f"{label} contains control characters")
+    if "/" in cleaned or "\\" in cleaned or "\x00" in cleaned:
+        raise InboundValidationError(f"{label} contains invalid characters")
+    if cleaned in (".", "..") or is_ignored(cleaned):
+        raise InboundValidationError(f"{label} is not allowed")
+    if len(PurePosixPath(cleaned).parts) != 1:
+        raise InboundValidationError(f"{label} must be a single folder name")
+    return cleaned
+
+
+def _packaging(is_dir: bool, name: str) -> str:
+    if is_dir:
+        return "folder"
+    suffix = Path(name).suffix.lower()
+    if suffix in _ARCHIVE_SUFFIXES:
+        return "archive"
+    if suffix in _IMAGE_SUFFIXES:
+        return "image"
+    return "file"
+
+
+def _target_dir(
+    settings: Settings, group: str, platform: str, entry_name: str
+) -> tuple[Path, Path, Path]:
+    group_dir = safe_child(settings.archive_root, group)
+    platform_dir = safe_child(group_dir, platform)
+    entry_dir = safe_child(platform_dir, entry_name)
+    for parent in (group_dir, platform_dir):
+        if os.path.lexists(parent) and not parent.is_dir():
+            raise InboundConflict(f"target parent is not a folder: {parent.name}")
+    relative = entry_dir.relative_to(settings.archive_root).as_posix()
+    if os.path.lexists(entry_dir):
+        raise InboundConflict(f"target already exists: {relative}")
+    return group_dir, platform_dir, entry_dir
+
+
+def _rollback_move(source_path: Path, moved_to: Path, target_dir: Path, is_dir: bool) -> None:
+    try:
+        if os.path.lexists(source_path):
+            log.error("cannot roll back move, source exists again: %s", source_path)
+            return
+        if is_dir:
+            os.rename(moved_to, source_path)
+        else:
+            os.rename(moved_to, source_path)
+            os.rmdir(target_dir)
+    except OSError as exc:
+        log.error("rollback failed for %s: %s", moved_to, exc)
+
+
+def _categorize_locked(
+    settings: Settings, item: str, platform: str, kind: str, group: str
+) -> dict[str, Any]:
+    source_path = safe_child(settings.inbound_dir, item)
+    try:
+        info = source_path.lstat()
+    except OSError as exc:
+        raise InboundNotFound("inbound item not found") from exc
+    if stat.S_ISLNK(info.st_mode):
+        raise InboundValidationError("symlinked items are not supported")
+    if stat.S_ISDIR(info.st_mode):
+        is_dir = True
+    elif stat.S_ISREG(info.st_mode):
+        is_dir = False
+    else:
+        raise InboundValidationError("inbound item must be a regular file or folder")
+    if is_dir:
+        try:
+            read_meta(source_path)
+        except SidecarError as exc:
+            raise InboundValidationError(f"cannot categorize: {exc}") from exc
+    entry_name = item if is_dir else Path(item).stem
+    if not entry_name or entry_name in (".", "..") or is_ignored(entry_name):
+        raise InboundValidationError("entry name is not allowed")
+    group_dir, platform_dir, target_dir = _target_dir(settings, group, platform, entry_name)
+    size_bytes = _path_size(source_path)
+    packaging = _packaging(is_dir, item)
+    source_job = _find_source(item, _load_done_jobs())
+    title = (
+        source_job["title"].strip()
+        if source_job and source_job["title"].strip()
+        else entry_name
+    )
+    notes = source_job["note"] if source_job else ""
+    source_url = (source_job["url"] or None) if source_job else None
+    fields: dict[str, Any] = {
+        "schema": 1,
+        "title": title,
+        "kind": kind,
+        "platform": platform,
+        "target_device": None,
+        "packaging": packaging,
+        "needs_extract": False,
+        "size_bytes": size_bytes,
+        "source": {
+            "url": source_url,
+            "added": datetime.now(timezone.utc).date().isoformat(),
+        },
+        "tags": [],
+        "usb": False,
+        "duplicate_of": None,
+        "notes": notes,
+    }
+    created_entry_dir = False
+    try:
+        group_dir.mkdir(parents=True, exist_ok=True)
+        platform_dir.mkdir(parents=True, exist_ok=True)
+        if os.path.lexists(target_dir):
+            relative = target_dir.relative_to(settings.archive_root).as_posix()
+            raise InboundConflict(f"target already exists: {relative}")
+        if is_dir:
+            os.rename(source_path, target_dir)
+            moved_to = target_dir
+        else:
+            target_dir.mkdir()
+            created_entry_dir = True
+            moved_to = target_dir / item
+            os.rename(source_path, moved_to)
+    except InboundConflict:
+        raise
+    except FileExistsError as exc:
+        raise InboundConflict(f"target already exists: {entry_name}") from exc
+    except OSError as exc:
+        if created_entry_dir:
+            try:
+                os.rmdir(target_dir)
+            except OSError:
+                pass
+        raise InboundError(f"could not move inbound item: {exc}") from exc
+    try:
+        update_meta(target_dir, fields)
+    except SidecarError as exc:
+        _rollback_move(source_path, moved_to, target_dir, is_dir)
+        raise InboundError(f"could not write meta.yaml: {exc}") from exc
+    if not scanner.index_entry(settings.archive_root, target_dir):
+        log.warning("categorized %s but index update failed", target_dir)
+    return {
+        "path": target_dir.relative_to(settings.archive_root).as_posix(),
+        "entry_name": entry_name,
+        "title": title,
+        "kind": kind,
+        "platform": platform,
+        "packaging": packaging,
+        "size_bytes": size_bytes,
+        "source_url": source_url,
+        "notes": notes,
+    }
+
+
+async def categorize_item(
+    settings: Settings,
+    client: Aria2Client,
+    item: str,
+    platform: str,
+    kind: str,
+    group: str,
+) -> dict[str, Any]:
+    """Move one inbound item into the taxonomy, write meta.yaml and update the index."""
+    if kind not in ENTRY_KINDS:
+        raise InboundValidationError("invalid kind")
+    if group not in TAXONOMY_GROUPS:
+        raise InboundValidationError("invalid target group")
+    platform_name = _validate_segment(platform, "platform")
+    item_name = _validate_segment(item, "item", strip=False, max_length=255)
+    active = await active_inbound_paths(settings, client)
+    if _is_active(item_name, active):
+        raise InboundConflict("item is still being downloaded")
+    with _CATEGORIZE_LOCK:
+        return _categorize_locked(settings, item_name, platform_name, kind, group)
