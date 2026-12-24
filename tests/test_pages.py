@@ -338,6 +338,138 @@ def test_archive_rescan_missing_root_keeps_index(sample_client, tmp_path):
     assert 'hx-trigger="load delay:500ms"' not in updated.text
 
 
+def test_archive_edit_page_prefills_and_links(sample_client):
+    client, _cfg, _fake = sample_client
+    archive = client.get("/archive")
+    assert "/archive/edit?path=" in archive.text
+    assert "Edit metadata" in archive.text
+    assert '<span class="badge usb-flag">USB</span>' in archive.text
+
+    path = "01_Collections/Amiga/AmigaVision"
+    r = client.get(f"/archive/edit?path={path}")
+    assert r.status_code == 200
+    assert '<html lang="en">' in r.text
+    assert "Edit metadata" in r.text
+    assert 'name="path" value="01_Collections/Amiga/AmigaVision"' in r.text
+    assert 'name="title" value="AmigaVision 2024"' in r.text
+    assert '<option value="collection" selected>' in r.text
+    assert '<option value="folder" selected>' in r.text
+    assert 'name="tags" value="amiga, aga"' in r.text
+    assert 'name="notes"' in r.text and "AGA demo pack" in r.text
+    assert 'name="usb" value="true" checked' in r.text
+    assert "Amiga" in r.text and "117.7 MB" in r.text
+    assert "location.reload" not in r.text
+
+
+def test_archive_edit_save_updates_archive_and_search(sample_client):
+    client, cfg, _fake = sample_client
+    path = "01_Collections/Amiga/AmigaVision"
+    r = client.post(
+        "/archive/edit",
+        data={
+            "path": path,
+            "title": "Edited Title",
+            "kind": "tool",
+            "packaging": "image",
+            "target_device": "MiSTer",
+            "tags": "alpha, beta",
+            "notes": "Updated notes",
+            "duplicate_of": "",
+            "usb": "",
+            "needs_extract": "true",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    location = r.headers["location"]
+    assert location.startswith("/archive?updated=")
+    meta = sidecar.read_meta(cfg.archive_root / path)
+    assert meta["title"] == "Edited Title"
+    assert meta["kind"] == "tool" and meta["packaging"] == "image"
+    assert meta["target_device"] == "MiSTer"
+    assert meta["tags"] == ["alpha", "beta"]
+    assert meta["notes"] == "Updated notes"
+    assert meta["usb"] is False and meta["needs_extract"] is True
+    assert meta["custom_key"] == "keep me"
+
+    page = client.get(location)
+    assert page.status_code == 200
+    assert "Updated 01_Collections/Amiga/AmigaVision." in page.text
+    assert "Edited Title" in page.text
+    assert "Updated notes" in page.text
+    assert '<span class="badge usb-flag">USB</span>' not in page.text
+
+    search = client.get("/search?q=Edited")
+    assert "1 result found." in search.text and "Edited Title" in search.text
+    old = client.get("/search?q=2024")
+    assert "No entries match this search." in old.text
+
+    edit_page = client.get(f"/archive/edit?path={path}")
+    assert 'name="title" value="Edited Title"' in edit_page.text
+    assert '<option value="tool" selected>' in edit_page.text
+    assert '<option value="image" selected>' in edit_page.text
+    assert 'name="tags" value="alpha, beta"' in edit_page.text
+    assert 'name="needs_extract" value="true" checked' in edit_page.text
+    assert 'name="usb" value="true" checked' not in edit_page.text
+
+
+def test_archive_edit_validation_error_keeps_meta(sample_client):
+    client, cfg, _fake = sample_client
+    path = "01_Collections/Amiga/AmigaVision"
+    before = sidecar.read_meta(cfg.archive_root / path)
+    r = client.post(
+        "/archive/edit",
+        data={
+            "path": path,
+            "title": "   ",
+            "kind": "collection",
+            "packaging": "folder",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 400
+    assert "title must not be empty" in r.text
+    assert 'class="flash error"' in r.text
+    assert 'name="path" value="01_Collections/Amiga/AmigaVision"' in r.text
+    assert sidecar.read_meta(cfg.archive_root / path)["title"] == before["title"]
+
+
+def test_archive_edit_path_errors(sample_client):
+    client, _cfg, _fake = sample_client
+    invalid = client.get("/archive/edit?path=../escape")
+    assert invalid.status_code == 400
+    assert "invalid entry path" in invalid.text
+    missing = client.get("/archive/edit?path=01_Collections/Amiga/Missing")
+    assert missing.status_code == 404
+    assert "entry folder not found" in missing.text
+    file_path = client.get("/archive/edit?path=01_Collections/Amiga/AmigaVision/disk.hdf")
+    assert file_path.status_code == 400
+    assert "entry path is not a folder" in file_path.text
+
+
+def test_archive_edit_escapes_html(sample_client):
+    client, cfg, _fake = sample_client
+    path = "01_Collections/Amiga/AmigaVision"
+    r = client.post(
+        "/archive/edit",
+        data={
+            "path": path,
+            "title": "<script>alert(1)</script>",
+            "kind": "collection",
+            "packaging": "folder",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    archive = client.get(r.headers["location"])
+    assert "<script>alert(1)</script>" not in archive.text
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in archive.text
+    edit_page = client.get(f"/archive/edit?path={path}")
+    assert "<script>alert(1)</script>" not in edit_page.text
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in edit_page.text
+    assert sidecar.read_meta(cfg.archive_root / path)["title"] == "<script>alert(1)</script>"
+
+
 def test_pages_show_pagination(sample_client):
     client, _cfg, _fake = sample_client
     with db.session_scope() as conn:

@@ -1,0 +1,207 @@
+# Copyright (c) 2026 Stefan Koelle (https://stefankoelle.de)
+# Licensed under the MIT License. See LICENSE file in project root for details.
+"""Loads and updates meta.yaml entries and refreshes their index rows."""
+from __future__ import annotations
+
+import logging
+import re
+import stat
+import threading
+from pathlib import Path
+from typing import Any
+
+from . import scanner
+from .models import ENTRY_KINDS, PACKAGING_VALUES
+from .paths import safe_child
+from .sidecar import SidecarError, read_meta, update_meta
+
+log = logging.getLogger(__name__)
+_ENTRY_LOCK = threading.Lock()
+MAX_TITLE_LENGTH = 200
+MAX_DEVICE_LENGTH = 100
+MAX_DUPLICATE_LENGTH = 500
+MAX_NOTES_LENGTH = 5000
+MAX_TAGS = 50
+MAX_TAG_LENGTH = 100
+
+
+class EntryError(RuntimeError):
+    """Base error for entry metadata operations."""
+
+
+class EntryNotFound(EntryError):
+    """The entry folder or its meta.yaml does not exist."""
+
+
+class EntryValidationError(EntryError):
+    """The entry path or submitted metadata is invalid."""
+
+
+def _text(value: Any) -> str:
+    return "" if value is None else value if isinstance(value, str) else str(value)
+
+
+def _to_int(value: Any) -> int:
+    try:
+        return max(int(value), 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _entry_folder(archive_root: Path, relative_path: str) -> Path:
+    if not isinstance(relative_path, str) or not relative_path:
+        raise EntryValidationError("entry path must not be empty")
+    try:
+        folder = safe_child(archive_root, relative_path)
+        parts = folder.relative_to(archive_root).parts
+    except ValueError as exc:
+        raise EntryValidationError("invalid entry path") from exc
+    current = archive_root
+    for part in parts:
+        current = current / part
+        try:
+            info = current.lstat()
+        except OSError as exc:
+            raise EntryNotFound("entry folder not found") from exc
+        if stat.S_ISLNK(info.st_mode):
+            raise EntryValidationError("symlinked entry paths are not supported")
+    if not stat.S_ISDIR(info.st_mode):
+        raise EntryValidationError("entry path is not a folder")
+    return folder
+
+
+def _read_existing(folder: Path) -> dict[str, Any]:
+    try:
+        meta = read_meta(folder)
+    except SidecarError as exc:
+        raise EntryValidationError(str(exc)) from exc
+    if meta is None:
+        raise EntryNotFound("entry has no meta.yaml")
+    return meta
+
+
+def _load_folder(archive_root: Path, relative_path: str, folder: Path) -> dict[str, Any]:
+    meta = _read_existing(folder)
+    raw_tags = meta.get("tags")
+    tags = [tag for tag in raw_tags if isinstance(tag, str)] if isinstance(raw_tags, list) else []
+    source = meta.get("source") if isinstance(meta.get("source"), dict) else {}
+    return {
+        "path": folder.relative_to(archive_root).as_posix(),
+        "folder_name": folder.name,
+        "title": _text(meta.get("title")).strip() or folder.name,
+        "kind": _text(meta.get("kind")),
+        "platform": _text(meta.get("platform")),
+        "target_device": _text(meta.get("target_device")),
+        "packaging": _text(meta.get("packaging")),
+        "needs_extract": meta.get("needs_extract") is True,
+        "size_bytes": _to_int(meta.get("size_bytes")),
+        "source_url": _text(source.get("url")),
+        "source_added": _text(source.get("added")),
+        "tags": tags,
+        "tags_text": ", ".join(tags),
+        "usb": meta.get("usb") is True,
+        "duplicate_of": _text(meta.get("duplicate_of")),
+        "notes": _text(meta.get("notes")),
+    }
+
+
+def load_entry(archive_root: Path, relative_path: str) -> dict[str, Any]:
+    """Return normalized editable and read-only metadata for one entry."""
+    folder = _entry_folder(archive_root, relative_path)
+    return _load_folder(archive_root, relative_path, folder)
+
+
+def _validate_title(title: str) -> str:
+    cleaned = (title or "").strip()
+    if not cleaned:
+        raise EntryValidationError("title must not be empty")
+    if len(cleaned) > MAX_TITLE_LENGTH:
+        raise EntryValidationError(f"title must be at most {MAX_TITLE_LENGTH} characters")
+    if any(ord(char) < 32 or ord(char) == 127 for char in cleaned):
+        raise EntryValidationError("title must not contain control characters")
+    return cleaned
+
+
+def _validate_optional(value: str, label: str, max_length: int) -> str | None:
+    cleaned = (value or "").strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > max_length:
+        raise EntryValidationError(f"{label} must be at most {max_length} characters")
+    if "\x00" in cleaned or any(ord(char) < 32 for char in cleaned):
+        raise EntryValidationError(f"{label} must not contain control characters")
+    return cleaned
+
+
+def _parse_tags(value: str) -> list[str]:
+    tags: list[str] = []
+    seen: set[str] = set()
+    for raw in (value or "").split(","):
+        tag = re.sub(r"\s+", " ", raw).strip()
+        if not tag:
+            continue
+        if len(tag) > MAX_TAG_LENGTH:
+            raise EntryValidationError(f"tag must be at most {MAX_TAG_LENGTH} characters")
+        if "\x00" in tag or any(ord(char) < 32 for char in tag):
+            raise EntryValidationError("tag must not contain control characters")
+        key = tag.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        tags.append(tag)
+    if len(tags) > MAX_TAGS:
+        raise EntryValidationError(f"at most {MAX_TAGS} tags are allowed")
+    return tags
+
+
+def update_entry(
+    archive_root: Path,
+    relative_path: str,
+    *,
+    title: str,
+    kind: str,
+    packaging: str,
+    tags_text: str,
+    notes: str,
+    target_device: str,
+    duplicate_of: str,
+    usb: bool,
+    needs_extract: bool,
+) -> dict[str, Any]:
+    """Validate editable fields, write meta.yaml atomically and refresh the index."""
+    clean_title = _validate_title(title)
+    clean_kind = (kind or "").strip()
+    if clean_kind not in ENTRY_KINDS:
+        raise EntryValidationError("invalid kind")
+    clean_packaging = (packaging or "").strip()
+    if clean_packaging not in PACKAGING_VALUES:
+        raise EntryValidationError("invalid packaging")
+    clean_tags = _parse_tags(tags_text)
+    clean_notes = (notes or "").strip()
+    if len(clean_notes) > MAX_NOTES_LENGTH:
+        raise EntryValidationError(f"notes must be at most {MAX_NOTES_LENGTH} characters")
+    if "\x00" in clean_notes:
+        raise EntryValidationError("notes must not contain NUL bytes")
+    clean_device = _validate_optional(target_device, "target device", MAX_DEVICE_LENGTH)
+    clean_duplicate = _validate_optional(duplicate_of, "duplicate_of", MAX_DUPLICATE_LENGTH)
+    fields: dict[str, Any] = {
+        "title": clean_title,
+        "kind": clean_kind,
+        "packaging": clean_packaging,
+        "target_device": clean_device,
+        "tags": clean_tags,
+        "notes": clean_notes,
+        "usb": bool(usb),
+        "needs_extract": bool(needs_extract),
+        "duplicate_of": clean_duplicate,
+    }
+    with _ENTRY_LOCK:
+        folder = _entry_folder(archive_root, relative_path)
+        _read_existing(folder)
+        try:
+            update_meta(folder, fields)
+        except SidecarError as exc:
+            raise EntryValidationError(f"could not write meta.yaml: {exc}") from exc
+        if not scanner.index_entry(archive_root, folder):
+            log.warning("updated %s but index update failed", folder)
+        return _load_folder(archive_root, relative_path, folder)

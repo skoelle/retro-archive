@@ -30,6 +30,7 @@ TAXONOMY_GROUPS = (
     "11_Device_Images",
     "81_Misc_Emulators",
 )
+PACKAGING_VALUES = ("folder", "archive", "image", "file")
 
 ENTRY_COLUMNS = (
     "id",

@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="intro">
+  <h1>Edit metadata</h1>
+  {% if entry %}
+  <p>{{ entry.folder_name }} &middot; {{ entry.path }}</p>
+  {% endif %}
+</section>
+
+{% if error %}
+<p class="flash error" role="alert">{{ error }}</p>
+{% endif %}
+
+{% if form %}
+<form class="edit-form" method="post" action="/archive/edit">
+  <input type="hidden" name="path" value="{{ form.path }}">
+
+  {% if entry %}
+  <dl class="entry-facts">
+    <dt>Path</dt>
+    <dd>{{ entry.path }}</dd>
+    <dt>Platform</dt>
+    <dd>{{ entry.platform or "Unassigned" }}</dd>
+    <dt>Size</dt>
+    <dd>{{ entry.size_bytes | human_bytes }}</dd>
+    {% if entry.source_url %}
+    <dt>Source</dt>
+    <dd><a href="{{ entry.source_url }}" rel="noreferrer noopener" target="_blank">{{ entry.source_url }}</a></dd>
+    {% endif %}
+    {% if entry.source_added %}
+    <dt>Added</dt>
+    <dd>{{ entry.source_added }}</dd>
+    {% endif %}
+  </dl>
+  {% endif %}
+
+  <label>
+    Title
+    <input type="text" name="title" value="{{ form.title }}" maxlength="200" required>
+  </label>
+
+  <label>
+    Kind
+    <select name="kind" required>
+      {% for value in kinds %}
+      <option value="{{ value }}" {% if value == form.kind %}selected{% endif %}>{{ value }}</option>
+      {% endfor %}
+      {% if form.kind and form.kind not in kinds %}
+      <option value="{{ form.kind }}" selected>{{ form.kind }}</option>
+      {% endif %}
+    </select>
+  </label>
+
+  <label>
+    Packaging
+    <select name="packaging" required>
+      {% for value in packaging_values %}
+      <option value="{{ value }}" {% if value == form.packaging %}selected{% endif %}>{{ value }}</option>
+      {% endfor %}
+      {% if form.packaging and form.packaging not in packaging_values %}
+      <option value="{{ form.packaging }}" selected>{{ form.packaging }}</option>
+      {% endif %}
+    </select>
+  </label>
+
+  <label>
+    Target device
+    <input type="text" name="target_device" value="{{ form.target_device }}" maxlength="100">
+  </label>
+
+  <label>
+    Tags (comma separated)
+    <input type="text" name="tags" value="{{ form.tags }}" maxlength="2000">
+  </label>
+
+  <label>
+    Duplicate of
+    <input type="text" name="duplicate_of" value="{{ form.duplicate_of }}" maxlength="500">
+  </label>
+
+  <label>
+    Notes
+    <textarea name="notes" rows="4" maxlength="5000">{{ form.notes }}</textarea>
+  </label>
+
+  <div class="checkboxes">
+    <label class="checkbox">
+      <input type="checkbox" name="usb" value="true" {% if form.usb %}checked{% endif %}>
+      Include in USB mirror
+    </label>
+    <label class="checkbox">
+      <input type="checkbox" name="needs_extract" value="true" {% if form.needs_extract %}checked{% endif %}>
+      Needs extraction (flag only)
+    </label>
+  </div>
+
+  <div class="form-actions">
+    <button type="submit" class="button">Save changes</button>
+    <a class="button secondary" href="/archive">Cancel</a>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

@@ -22,6 +22,10 @@
   <p class="flash {{ 'error' if rescan['error'] else 'success' }}" role="status" aria-live="polite">{{ rescan["message"] }}</p>
   {% endif %}
 
+  {% if updated %}
+  <p class="flash success" role="status">Updated {{ updated }}.</p>
+  {% endif %}
+
   <section class="archive-group-overview" aria-labelledby="archive-groups-heading">
     <h2 id="archive-groups-heading">Groups</h2>
     {% if groups %}
@@ -49,6 +53,7 @@
       <li class="entry">
         <div class="entry-head">
           <span class="badge entry-kind">{{ entry.kind or "entry" }}</span>
+          {% if entry.usb %}<span class="badge usb-flag">USB</span>{% endif %}
           <span class="entry-title">{{ entry.title }}</span>
         </div>
         <p class="entry-meta">
@@ -62,6 +67,9 @@
         {% if entry.notes %}
         <p class="entry-notes">{{ entry.notes }}</p>
         {% endif %}
+        <div class="entry-actions">
+          <a class="button secondary small" href="/archive/edit?path={{ entry.path | urlencode }}">Edit metadata</a>
+        </div>
       </li>
       {% endfor %}
     </ul>

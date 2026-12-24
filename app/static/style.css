@@ -479,3 +479,94 @@ footer a {
   font-weight: 600;
   letter-spacing: 0.02em;
 }
+
+.usb-flag {
+  margin-right: 0;
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+}
+
+.entry-actions {
+  margin-top: 0.55rem;
+}
+
+.button.small {
+  padding: 0.25rem 0.55rem;
+  font-size: 0.8rem;
+}
+
+.edit-form {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 40rem;
+}
+
+.edit-form > label {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.edit-form input[type="text"],
+.edit-form select,
+.edit-form textarea {
+  width: 100%;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+  background: var(--card);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 400;
+}
+
+.edit-form textarea {
+  min-height: 6rem;
+  resize: vertical;
+}
+
+.checkboxes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+}
+
+.edit-form label.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--fg);
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.edit-form label.checkbox input {
+  width: auto;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.entry-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 0.75rem;
+  margin: 0 0 1rem;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.entry-facts dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.entry-facts dd {
+  margin: 0;
+}

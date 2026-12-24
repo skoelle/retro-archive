@@ -1,0 +1,171 @@
+# Copyright (c) 2026 Stefan Koelle (https://stefankoelle.de)
+# Licensed under the MIT License. See LICENSE file in project root for details.
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from app import db, entries, scanner, search, sidecar
+from app.config import Settings
+
+PATH = "01_Collections/Amiga/AmigaVision"
+VALID = {
+    "title": "Valid Title",
+    "kind": "collection",
+    "packaging": "folder",
+    "tags_text": "",
+    "notes": "",
+    "target_device": "",
+    "duplicate_of": "",
+    "usb": False,
+    "needs_extract": False,
+}
+
+
+def _indexed(tmp_path: Path, sample_archive: Path) -> Settings:
+    cfg = Settings(archive_root=sample_archive, config_dir=tmp_path / "entries-config")
+    db.init_db(cfg.db_path)
+    assert scanner.rebuild_index(sample_archive) == 4
+    return cfg
+
+
+def test_load_entry_returns_editable_and_readonly_fields(tmp_path, sample_archive):
+    _indexed(tmp_path, sample_archive)
+    entry = entries.load_entry(sample_archive, PATH)
+    assert entry["path"] == PATH
+    assert entry["folder_name"] == "AmigaVision"
+    assert entry["title"] == "AmigaVision 2024"
+    assert entry["kind"] == "collection"
+    assert entry["platform"] == "Amiga"
+    assert entry["packaging"] == "folder"
+    assert entry["tags"] == ["amiga", "aga"]
+    assert entry["tags_text"] == "amiga, aga"
+    assert entry["usb"] is True
+    assert entry["needs_extract"] is False
+    assert entry["notes"] == "AGA demo pack"
+    assert entry["source_url"] == "https://example.org/amigavision.7z"
+    assert entry["source_added"] == "2026-12-24"
+    assert entry["size_bytes"] == 123456789
+
+
+def test_update_entry_preserves_unknown_keys_and_refreshes_index(
+    tmp_path, sample_archive
+):
+    cfg = _indexed(tmp_path, sample_archive)
+    folder = sample_archive / PATH
+    before = sidecar.read_meta(folder)
+    result = entries.update_entry(
+        cfg.archive_root,
+        PATH,
+        title="New Archive Title",
+        kind="tool",
+        packaging="image",
+        tags_text="alpha, Beta, alpha,  two words ",
+        notes="Updated notes",
+        target_device="MiSTer",
+        duplicate_of="01_Collections/Amiga/Other",
+        usb=False,
+        needs_extract=True,
+    )
+    assert result["title"] == "New Archive Title"
+    assert result["kind"] == "tool" and result["packaging"] == "image"
+    assert result["tags"] == ["alpha", "Beta", "two words"]
+    assert result["usb"] is False and result["needs_extract"] is True
+    assert result["platform"] == "Amiga" and result["size_bytes"] == 123456789
+
+    meta = sidecar.read_meta(folder)
+    assert meta["custom_key"] == "keep me"
+    assert meta["schema"] == 1
+    assert meta["source"] == before["source"]
+    assert meta["title"] == "New Archive Title"
+    assert meta["tags"] == ["alpha", "Beta", "two words"]
+    assert meta["target_device"] == "MiSTer"
+    assert meta["needs_extract"] is True
+    assert meta["usb"] is False
+    assert meta["notes"] == "Updated notes"
+    assert meta["platform"] == "Amiga"
+
+    with db.session_scope() as conn:
+        row = conn.execute("SELECT * FROM entries WHERE path = ?", (PATH,)).fetchone()
+    assert row["title"] == "New Archive Title" and row["kind"] == "tool"
+    assert row["usb"] == 0 and row["needs_extract"] == 1
+    assert search.search_entries("New Archive")["total"] == 1
+    assert search.search_entries("2024")["total"] == 0
+    assert search.search_entries("updated")["total"] == 1
+    assert search.search_entries("alpha")["total"] == 1
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"title": ""},
+        {"title": "x" * 201},
+        {"title": "bad\x00title"},
+        {"kind": "bogus"},
+        {"packaging": "zip"},
+        {"tags_text": "x" * 101},
+        {"tags_text": ",".join(f"tag{index}" for index in range(51))},
+        {"notes": "x" * 5001},
+        {"notes": "bad\x00notes"},
+        {"target_device": "x" * 101},
+        {"duplicate_of": "x" * 501},
+    ],
+)
+def test_update_entry_rejects_invalid_values_without_writing(
+    tmp_path, sample_archive, changes
+):
+    cfg = _indexed(tmp_path, sample_archive)
+    meta_file = sample_archive / PATH / "meta.yaml"
+    before = meta_file.read_bytes()
+    values = {**VALID, **changes}
+    with pytest.raises(entries.EntryValidationError):
+        entries.update_entry(cfg.archive_root, PATH, **values)
+    assert meta_file.read_bytes() == before
+    assert search.search_entries("AmigaVision 2024")["total"] == 1
+    assert search.search_entries("Valid Title")["total"] == 0
+
+
+def test_update_entry_handles_invalid_paths_and_meta(tmp_path, sample_archive):
+    cfg = _indexed(tmp_path, sample_archive)
+    with pytest.raises(entries.EntryValidationError):
+        entries.load_entry(cfg.archive_root, "../escape")
+    with pytest.raises(entries.EntryValidationError):
+        entries.load_entry(cfg.archive_root, "01_Collections/Amiga/AmigaVision/disk.hdf")
+    with pytest.raises(entries.EntryNotFound):
+        entries.load_entry(cfg.archive_root, "01_Collections/Amiga/Missing")
+
+    no_meta = sample_archive / "01_Collections" / "Amiga" / "NoMeta"
+    no_meta.mkdir()
+    with pytest.raises(entries.EntryNotFound):
+        entries.load_entry(cfg.archive_root, "01_Collections/Amiga/NoMeta")
+
+    invalid = sample_archive / "01_Collections" / "Amiga" / "BrokenMeta"
+    invalid.mkdir()
+    (invalid / "meta.yaml").write_text("title: [broken\n", encoding="utf-8")
+    original = (invalid / "meta.yaml").read_text(encoding="utf-8")
+    with pytest.raises(entries.EntryValidationError):
+        entries.load_entry(cfg.archive_root, "01_Collections/Amiga/BrokenMeta")
+    with pytest.raises(entries.EntryValidationError):
+        entries.update_entry(
+            cfg.archive_root, "01_Collections/Amiga/BrokenMeta", **VALID
+        )
+    assert (invalid / "meta.yaml").read_text(encoding="utf-8") == original
+
+
+def test_entry_paths_reject_symlinks(tmp_path, sample_archive):
+    cfg = _indexed(tmp_path, sample_archive)
+    outside = tmp_path / "outside-entry"
+    outside.mkdir()
+    (outside / "meta.yaml").write_text(
+        "schema: 1\ntitle: Outside\nkind: collection\nplatform: Amiga\n",
+        encoding="utf-8",
+    )
+    link = sample_archive / "01_Collections" / "Amiga" / "LinkedEntry"
+    link.symlink_to(outside, target_is_directory=True)
+    with pytest.raises(entries.EntryValidationError, match="symlink"):
+        entries.load_entry(cfg.archive_root, "01_Collections/Amiga/LinkedEntry")
+    with pytest.raises(entries.EntryValidationError, match="symlink"):
+        entries.update_entry(
+            cfg.archive_root, "01_Collections/Amiga/LinkedEntry", **VALID
+        )

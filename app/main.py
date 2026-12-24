@@ -7,9 +7,10 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 from fastapi import BackgroundTasks, FastAPI, Form, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -17,9 +18,15 @@ from . import api, scanner, search
 from .aria2 import Aria2Client
 from .config import Settings, ensure_dirs, get_settings
 from .db import init_db, session_scope
+from .entries import (
+    EntryNotFound,
+    EntryValidationError,
+    load_entry,
+    update_entry,
+)
 from .inbound import InboundError, categorize_item, human_age, list_inbound
 from .jobqueue import JobQueue
-from .models import ENTRY_KINDS, TAXONOMY_GROUPS
+from .models import ENTRY_KINDS, PACKAGING_VALUES, TAXONOMY_GROUPS
 
 log = logging.getLogger("retro-archive")
 STATIC_DIR = Path(__file__).parent / "static"
@@ -72,7 +79,9 @@ def _run_rescan(app_state: Any) -> None:
         rescan["running"] = False
 
 
-def _archive_context(request: Request, offset: int) -> dict[str, object]:
+def _archive_context(
+    request: Request, offset: int, updated: str = ""
+) -> dict[str, object]:
     offset = max(offset, 0)
     result = search.archive_entries(limit=ARCHIVE_LIMIT, offset=offset)
     return {
@@ -82,7 +91,42 @@ def _archive_context(request: Request, offset: int) -> dict[str, object]:
         "offset": offset,
         "limit": ARCHIVE_LIMIT,
         "rescan": request.app.state.rescan,
+        "updated": updated,
     }
+
+
+def _edit_form_values(entry: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "path": entry["path"],
+        "title": entry["title"],
+        "kind": entry["kind"],
+        "packaging": entry["packaging"],
+        "target_device": entry["target_device"],
+        "tags": entry["tags_text"],
+        "notes": entry["notes"],
+        "duplicate_of": entry["duplicate_of"],
+        "usb": entry["usb"],
+        "needs_extract": entry["needs_extract"],
+    }
+
+
+def _edit_context(
+    entry: dict[str, Any] | None,
+    form: dict[str, Any] | None,
+    error: str | None = None,
+) -> dict[str, object]:
+    return {
+        "title": "Edit metadata",
+        "entry": entry,
+        "form": form,
+        "error": error,
+        "kinds": ENTRY_KINDS,
+        "packaging_values": PACKAGING_VALUES,
+    }
+
+
+def _form_bool(value: str) -> bool:
+    return (value or "").strip().lower() in ("1", "true", "on", "yes")
 
 
 def _inbound_context(
@@ -264,10 +308,105 @@ def create_app(
         )
 
     @app.get("/archive", response_class=HTMLResponse)
-    async def archive_page(request: Request, offset: int = 0) -> HTMLResponse:
+    async def archive_page(
+        request: Request, offset: int = 0, updated: str = ""
+    ) -> HTMLResponse:
         return templates.TemplateResponse(
-            request, "archive.html", _archive_context(request, offset)
+            request, "archive.html", _archive_context(request, offset, updated)
         )
+
+    @app.get("/archive/edit", response_class=HTMLResponse)
+    async def archive_edit_page(request: Request, path: str = "") -> HTMLResponse:
+        cfg = request.app.state.settings
+        try:
+            entry = load_entry(cfg.archive_root, path)
+        except EntryNotFound as exc:
+            return templates.TemplateResponse(
+                request,
+                "archive_edit.html",
+                _edit_context(None, None, str(exc)),
+                status_code=404,
+            )
+        except EntryValidationError as exc:
+            return templates.TemplateResponse(
+                request,
+                "archive_edit.html",
+                _edit_context(None, None, str(exc)),
+                status_code=400,
+            )
+        return templates.TemplateResponse(
+            request,
+            "archive_edit.html",
+            _edit_context(entry, _edit_form_values(entry)),
+        )
+
+    @app.post("/archive/edit")
+    async def archive_edit_save(
+        request: Request,
+        path: str = Form(""),
+        title: str = Form(""),
+        kind: str = Form(""),
+        packaging: str = Form(""),
+        target_device: str = Form(""),
+        tags: str = Form(""),
+        notes: str = Form(""),
+        duplicate_of: str = Form(""),
+        usb: str = Form(""),
+        needs_extract: str = Form(""),
+    ):
+        cfg = request.app.state.settings
+        form = {
+            "path": path,
+            "title": title,
+            "kind": kind,
+            "packaging": packaging,
+            "target_device": target_device,
+            "tags": tags,
+            "notes": notes,
+            "duplicate_of": duplicate_of,
+            "usb": _form_bool(usb),
+            "needs_extract": _form_bool(needs_extract),
+        }
+        try:
+            updated = update_entry(
+                cfg.archive_root,
+                path,
+                title=title,
+                kind=kind,
+                packaging=packaging,
+                tags_text=tags,
+                notes=notes,
+                target_device=target_device,
+                duplicate_of=duplicate_of,
+                usb=form["usb"],
+                needs_extract=form["needs_extract"],
+            )
+        except EntryNotFound as exc:
+            entry = None
+            try:
+                entry = load_entry(cfg.archive_root, path)
+            except (EntryNotFound, EntryValidationError):
+                entry = None
+            return templates.TemplateResponse(
+                request,
+                "archive_edit.html",
+                _edit_context(entry, form, str(exc)),
+                status_code=404,
+            )
+        except EntryValidationError as exc:
+            entry = None
+            try:
+                entry = load_entry(cfg.archive_root, path)
+            except (EntryNotFound, EntryValidationError):
+                entry = None
+            return templates.TemplateResponse(
+                request,
+                "archive_edit.html",
+                _edit_context(entry, form, str(exc)),
+                status_code=400,
+            )
+        location = f"/archive?{urlencode({'updated': updated['path']})}"
+        return RedirectResponse(location, status_code=303)
 
     @app.get("/partials/archive", response_class=HTMLResponse)
     async def archive_partial(request: Request, offset: int = 0) -> HTMLResponse:
