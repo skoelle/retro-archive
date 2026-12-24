@@ -53,11 +53,21 @@ body {
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
   color: var(--fg);
   font-weight: 700;
   font-size: 1.1rem;
   letter-spacing: 0.02em;
   text-decoration: none;
+}
+
+.brand-icon {
+  display: block;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: none;
 }
 
 main {

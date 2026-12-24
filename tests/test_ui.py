@@ -37,6 +37,9 @@ def test_index_page(client):
     assert "Retro Archive" in r.text
     assert '<html lang="en">' in r.text
     assert 'rel="icon"' in r.text and "/static/favicon.svg" in r.text
+    header = r.text.split('<header class="top">', 1)[1].split("</header>", 1)[0]
+    assert '<img class="brand-icon" src="/static/favicon.svg"' in header
+    assert header.index("favicon.svg") < header.index("Retro Archive")
     assert "Downloads" in r.text
     assert "No downloads yet" in r.text
     assert "/static/vendor/htmx.min.js" in r.text
