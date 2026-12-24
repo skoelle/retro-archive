@@ -47,7 +47,10 @@ def relative_inbound_path(inbound_dir: Path, aria2_dir: str, file_path: str) -> 
         relative = rel.as_posix()
     else:
         relative = path.as_posix()
-    safe_child(inbound_dir, relative)
+    checked = PurePosixPath(relative)
+    parts = [part for part in checked.parts if part not in ("", ".")]
+    if checked.is_absolute() or not parts or any(part == ".." for part in parts):
+        raise ValueError("invalid relative file path")
     return relative
 
 

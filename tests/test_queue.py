@@ -334,6 +334,40 @@ def test_done_discards_unsafe_file_paths(tmp_path, clean_env, fake_aria2: FakeAr
     assert job["files"] == ["good.zip", "nested/inner.zip"]
 
 
+def test_done_keeps_underscore_and_dot_files(tmp_path, clean_env, fake_aria2: FakeAria2):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    inbound = cfg.inbound_dir
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(inbound),
+            files=[
+                {"path": str(inbound / "_name.zip")},
+                {"path": str(inbound / ".hidden.7z")},
+                {"path": str(inbound / "sub" / "_x.bin")},
+            ],
+        ),
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            queue.enqueue(URL)
+            await queue.process_one()
+            return queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    job = asyncio.run(scenario())
+    assert job["status"] == "done"
+    assert job["files"] == ["_name.zip", ".hidden.7z", "sub/_x.bin"]
+
+
 def test_done_converts_from_aria2_directory(tmp_path, clean_env, fake_aria2: FakeAria2):
     cfg = _settings(tmp_path)
     db.init_db(cfg.db_path)

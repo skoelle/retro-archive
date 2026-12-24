@@ -49,6 +49,15 @@ def test_relative_inbound_path_accepts_safe_paths(tmp_path):
         relative_inbound_path(inbound, "/aria2/inbound", "/aria2/inbound/x/y.7z")
         == "x/y.7z"
     )
+    assert (
+        relative_inbound_path(inbound, str(inbound), str(inbound / "_name.zip"))
+        == "_name.zip"
+    )
+    assert relative_inbound_path(inbound, str(inbound), str(inbound / ".hidden.7z")) == ".hidden.7z"
+    assert (
+        relative_inbound_path(inbound, str(inbound), str(inbound / "sub" / "_x.bin"))
+        == "sub/_x.bin"
+    )
 
 
 @pytest.mark.parametrize(
@@ -57,6 +66,8 @@ def test_relative_inbound_path_accepts_safe_paths(tmp_path):
         "",
         "/etc/passwd",
         "../escape.zip",
+        "../x",
+        "a/../../b",
         "sub/../../escape.zip",
         "a\\b.zip",
         "a\x00b.zip",
