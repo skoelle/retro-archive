@@ -154,6 +154,16 @@ an empty query lists all indexed entries. Results are paginated (50 per page) wi
 Previous/Next controls. Typing and filter changes use HTMX fragments and update only the
 result list.
 
+## Archive
+
+Open `/archive` for the indexed catalog overview. It groups indexed entries by top-level
+group and platform with entry counts and accumulated size, and lists entries with title,
+path, size, tags and notes (50 per page with Previous/Next controls).
+
+The **Rescan** button rebuilds the index from `meta.yaml` files in the background
+(`scanner.rebuild_index`). While it runs, the panel polls `/partials/archive` via HTMX
+and then shows the updated indexed count. No JSON endpoints are involved.
+
 ## Troubleshooting
 
 If aria2 is unreachable while a queued job is being started, the worker marks the job

@@ -20,6 +20,9 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   writes and unknown-key preservation, FTS5 prefix search with platform/kind filters and
   pagination, inbound listing/categorization with safe moves and conflict handling,
   HTMX pages `/inbound` and `/search`.
+  Follow-up: `/archive` overview grouped by top-level group and platform with entry counts
+  and sizes, paginated entry list, navigation/start-page links, and background Rescan
+  with HTMX polling and indexed count.
 - **Next:** Phase 3 USB mirror.
 
 ## Phases
@@ -67,6 +70,8 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Inbound categorization writes metadata defaults and keeps source linkage.** Reason: matched finished jobs supply URL/title/note, single files are wrapped by stem, `packaging` includes `file` for other single files, and conflicts roll back without touching existing targets.
 - **Inbound and search UI uses HTMX fragments only.** Reason: no extra JSON endpoints are needed in Phase 2; `python-multipart` is added for HTML form submission, and all updates stay in place without `location.reload`.
 - **Active aria2 downloads are protected.** Reason: `.aria2` files are ignored and the files reported by running aria2 jobs are hidden from `/inbound` and rejected for categorization.
+- **Archive overview groups indexed entries by top-level group and platform.** Reason: existing `meta.yaml` entries are browsable without a search query; counts and accumulated size come from the disposable index.
+- **Rescan runs `scanner.rebuild_index` in a background task.** Reason: large archives take time to scan; the `/archive` panel polls `/partials/archive` with HTMX, shows the indexed count, and needs no JSON endpoint.
 
 ## Open points
 

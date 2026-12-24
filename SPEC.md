@@ -76,7 +76,7 @@ notes: ""
 
 ## 6. Components
 
-- **API/UI:** FastAPI. Jinja2 + HTMX, mobile-first, no build step. Pages: `/` (status and downloads), `/inbound` (categorization), `/search` (catalog search); HTMX fragments live under `/partials/`.
+- **API/UI:** FastAPI. Jinja2 + HTMX, mobile-first, no build step. Pages: `/` (status and downloads), `/archive` (catalog overview and rescan), `/inbound` (categorization), `/search` (catalog search); HTMX fragments live under `/partials/`.
 - **Downloader:** aria2 via JSON-RPC (HTTP and FTP; archive.org via direct links). Downloads land directly in `_inbound/`; aria2 runs with `allow-overwrite=false` and `auto-file-renaming=true`, so existing files are never overwritten.
 - **Queue/worker:** DB-backed `jobs` table (schema v3), statuses `queued`, `running`, `done`, `failed`, `cancelled`, exactly one worker. Each row stores URL, title, note, aria2 GID, byte counters, error, timestamps and `files`, a JSON list of paths relative to `_inbound/` populated on `done`. Aria2-reported paths are converted to relative paths and validated under `_inbound/`; absolute paths outside or unsafe paths are discarded. The unique index covers only active statuses (`queued`, `running`); finished duplicates are handled by the enqueue logic. On startup, `running` jobs are requeued; a stored aria2 GID is reattached when still known.
 - **Status UI:** the landing page lists the latest jobs with status, progress, age and error, polling `/partials/jobs` every 5 seconds with locally vendored HTMX (no CDN, no `location.reload`).
@@ -114,6 +114,7 @@ notes: ""
 - An empty query lists all indexed entries. Optional exact filters for platform and kind.
 - Results include title, platform, kind, tags, notes, folder name and path; ordered by BM25 relevance for queries or by title for browsing, with limit (default 50, max 200), offset and total.
 - The `/search` page updates results through `/partials/search` without reload and offers Previous/Next pagination.
+- The `/archive` page shows the indexed catalog: groups by top-level group and platform with entry counts and accumulated `size_bytes`, plus entries ordered by group, platform and title (50 per page, Previous/Next). Its **Rescan** button runs `scanner.rebuild_index` in a background task; while running, the panel polls `/partials/archive` via HTMX and then displays the indexed entry count. No JSON endpoint is added.
 
 ## 10. USB mirror
 
@@ -150,6 +151,7 @@ notes: ""
 
 ## 14. Changelog
 
+- v0.9: archive overview page `/archive` grouped by top-level group/platform with entry counts and accumulated sizes, paginated entries, navigation/start-page link, and background Rescan with HTMX polling and indexed count.
 - v0.8: Phase 2 categorize and search: schema v4 `entries`/`entries_fts` index, `sidecar.py` with atomic `meta.yaml` reads/writes preserving unknown keys, startup rebuild and incremental indexing, inbound listing/categorization with conflict-safe moves and metadata/source defaults, FTS5 prefix search with filters and pagination, HTMX pages `/inbound` and `/search`; `packaging: file` for other single files.
 - v0.7: schema v3 stores per-job result `files` as safe paths relative to `_inbound/`; `force` allows re-downloading `done` URLs while active duplicates still return `409`; human-readable byte sizes in the job list; pinned aria2 compose image tracked by Renovate.
 - v0.6: Phase 1 download MVP: aria2 JSON-RPC client, `jobs` table (schema v2) with single worker and recovery, open `POST /api/inbox` (no token), duplicate `409` with `job_id`, direct downloads into `_inbound/` without overwriting, and job status list with locally vendored HTMX 2.0.11.
