@@ -116,12 +116,15 @@ notes: ""
 - The `/search` page updates results through `/partials/search` without reload and offers Previous/Next pagination.
 - The `/archive` page shows the indexed catalog: groups by top-level group and platform with entry counts and accumulated `size_bytes`, plus entries ordered by group, platform and title (50 per page, Previous/Next). Its **Rescan** button runs `scanner.rebuild_index` in a background task; while running, the panel polls `/partials/archive` via HTMX and then displays the indexed entry count. No JSON endpoint is added.
 
-## 10. USB mirror
+## 10. USB mirror (Windows)
 
-- exFAT disk, attached on demand and started manually (script first, UI button later).
-- `rsync -rt --delete --size-only` (exFAT has no permissions or owners).
-- Safety: the mirror only runs if the mount point check passes and a marker file exists on the disk, so a missing disk is never "synced" empty.
-- Scope: the whole archive or only entries with `usb: true` (decided later).
+- One-shot manual mirror of `ARCHIVE_ROOT` to an exFAT USB drive on Windows with `scripts/usb-mirror.ps1` (PowerShell 5.1) and `scripts/usb-mirror.cmd` (starter); no WSL, Bash or rsync.
+- Copy both scripts to `<ARCHIVE_ROOT>\_tools\`. Default source is the parent folder of the script; `-Source <path>` overrides it. `-Drive` takes a drive letter (prompted when omitted), `-Marker` is a simple file name defaulting to `.retro-archive-usb` in the drive root.
+- Checks before every write: source folder exists, drive exists, marker exists as a file, and the source contains `_inbound` or at least one entry with `meta.yaml`; otherwise abort without changes. `-Delete` additionally refuses when the source looks empty (no `meta.yaml` entries and an empty `_inbound`).
+- Default is a dry-run with `robocopy /L`, output summary and prompt `Apply? (y/N)`; the real run starts only on `y`. `-Apply` skips only that first question, never the checks.
+- `-Delete` switches robocopy from `/E` to `/MIR`; it first shows a `/MIR /L` deletion preview and asks a second confirmation, also when `-Apply` is set. Without `-Delete`, nothing is deleted.
+- robocopy options: `/E` or `/MIR`, `/FFT`, `/XJ`, `/R:1`, `/W:1`, `/DCOPY:T`, `/COPY:DAT`, `/NP`, `/XD _* @eaDir "#recycle"`, `/XF <marker>`. No symlinks/junctions; marker is never overwritten or deleted. Exit codes 0 to 7 are success, 8 or higher is a failure with non-zero script exit.
+- `-UsbOnly`: collect entry folders (recursively through group/platform levels, skipping ignored dirs, reparse points and content below entries) whose top-level `meta.yaml` contains the simple text `usb: true`; copy only those entry folders. No matches prints a message, exits 0 and does not delete anything. With `-Delete`, `/MIR` applies only to selected entry targets.
 
 ## 11. Configuration (ENV)
 
@@ -151,6 +154,7 @@ notes: ""
 
 ## 14. Changelog
 
+- v0.10: index rebuild preserves existing entries when `ARCHIVE_ROOT` is missing or unreadable (rescan reports `archive root not available, index kept`); Phase 3 Windows USB mirror with PowerShell/robocopy script, dry-run default, marker/source checks, `-Apply`, `-Delete` preview and second confirmation, `-UsbOnly`.
 - v0.9: archive overview page `/archive` grouped by top-level group/platform with entry counts and accumulated sizes, paginated entries, navigation/start-page link, and background Rescan with HTMX polling and indexed count.
 - v0.8: Phase 2 categorize and search: schema v4 `entries`/`entries_fts` index, `sidecar.py` with atomic `meta.yaml` reads/writes preserving unknown keys, startup rebuild and incremental indexing, inbound listing/categorization with conflict-safe moves and metadata/source defaults, FTS5 prefix search with filters and pagination, HTMX pages `/inbound` and `/search`; `packaging: file` for other single files.
 - v0.7: schema v3 stores per-job result `files` as safe paths relative to `_inbound/`; `force` allows re-downloading `done` URLs while active duplicates still return `409`; human-readable byte sizes in the job list; pinned aria2 compose image tracked by Renovate.

@@ -23,7 +23,12 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   Follow-up: `/archive` overview grouped by top-level group and platform with entry counts
   and sizes, paginated entry list, navigation/start-page links, and background Rescan
   with HTMX polling and indexed count.
-- **Next:** Phase 3 USB mirror.
+  Follow-up: index rebuild keeps the existing index when `ARCHIVE_ROOT` is missing or
+  unreadable and rescan reports `archive root not available, index kept`.
+  Phase 3 USB mirror: Windows PowerShell script with `.cmd` starter under `scripts/`,
+  robocopy `/E` or `/MIR` with exFAT options, dry-run default, marker/source/drive
+  checks, `-Apply`, `-Delete` preview plus second confirmation, and `-UsbOnly`.
+- **Next:** Phase 4 migration.
 
 ## Phases
 
@@ -31,7 +36,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Phase 0b, minimal UI:** Jinja2 base template and landing page on `/`, static files mounted under `/static`, mobile-first CSS, no build step.
 - **Phase 1, download MVP:** `aria2.py` (RPC client), `jobqueue.py`, `runner.py`, `inbox.py` (`POST /api/inbox`), iPhone Shortcut docs, status list in the UI. Mail poller (`mailpoll.py`) and cancel/retry come later.
 - **Phase 2, categorize and search:** inbound view, `sidecar.py` (read/write `meta.yaml`), `scanner.py`, `search.py` (FTS5).
-- **Phase 3, USB mirror:** script with marker file and mount check, UI button later.
+- **Phase 3, USB mirror:** Windows PowerShell/robocopy script under `scripts/` with `.cmd` starter, copied to `<ARCHIVE_ROOT>\_tools\`, manual one-shot dry-run and apply, marker/source checks, `-Delete` preview, `-UsbOnly`; UI button later.
 - **Phase 4, migration:** copy existing collections from the PCs into `_inbound/`, then `importer.py` driven by `migration-plan.csv`, large collections first, dry-run by default.
 - **Later:** mail poller, cancel/retry, file-level metadata, ROM dedup, MiSTer views, backups.
 
@@ -72,8 +77,10 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Active aria2 downloads are protected.** Reason: `.aria2` files are ignored and the files reported by running aria2 jobs are hidden from `/inbound` and rejected for categorization.
 - **Archive overview groups indexed entries by top-level group and platform.** Reason: existing `meta.yaml` entries are browsable without a search query; counts and accumulated size come from the disposable index.
 - **Rescan runs `scanner.rebuild_index` in a background task.** Reason: large archives take time to scan; the `/archive` panel polls `/partials/archive` with HTMX, shows the indexed count, and needs no JSON endpoint.
+- **Index rebuild preserves the existing index when `ARCHIVE_ROOT` is missing or unreadable.** Reason: a temporarily unavailable mount or scan failure must not empty a good catalog; rescan reports `archive root not available, index kept`.
+- **USB mirror is a PowerShell/robocopy script running directly on Windows.** Reason: the exFAT disk is handled from a Windows PC; no WSL, Bash or rsync dependency. Default is a `/L` dry-run with an Apply? prompt, write checks verify drive, marker and populated source, `-Delete` requires `/MIR` with preview and second confirmation, and the marker is protected with `/XF`.
+- **`-UsbOnly` uses a simple top-level text match for `usb: true`.** Reason: no YAML module or additional dependency is needed on stock Windows PowerShell; no matching entries changes or deletes nothing.
 
 ## Open points
 
-1. USB attachment point for the mirror.
-2. Normalization of level-2 platform names.
+1. Normalization of level-2 platform names.

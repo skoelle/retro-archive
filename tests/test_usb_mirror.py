@@ -7,6 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PS1 = (ROOT / "scripts" / "usb-mirror.ps1").read_text(encoding="utf-8")
 CMD = (ROOT / "scripts" / "usb-mirror.cmd").read_text(encoding="utf-8")
+README = (ROOT / "README.md").read_text(encoding="utf-8")
 
 
 def test_powershell_script_header_and_parameters():
@@ -117,3 +118,25 @@ def test_cmd_starter_invokes_powershell():
     assert "powershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0usb-mirror.ps1\" %*" in CMD
     assert "exit /b %ERRORLEVEL%" in CMD
     assert "MIT License" in CMD
+
+
+def test_readme_documents_usb_mirror_parameters_and_checklist():
+    assert "## USB mirror (Windows)" in README
+    for token in (
+        "usb-mirror.ps1",
+        "usb-mirror.cmd",
+        "_tools",
+        "-Apply",
+        "-Delete",
+        "-UsbOnly",
+        "-Drive",
+        "-Marker",
+        "-Source",
+        "robocopy /L",
+        "Apply? (y/N)",
+        ".retro-archive-usb",
+        "exFAT",
+        "Manual Windows test checklist",
+        "`usb: true`",
+    ):
+        assert token in README

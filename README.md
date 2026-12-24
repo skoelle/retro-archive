@@ -164,6 +164,72 @@ The **Rescan** button rebuilds the index from `meta.yaml` files in the backgroun
 (`scanner.rebuild_index`). While it runs, the panel polls `/partials/archive` via HTMX
 and then shows the updated indexed count. No JSON endpoints are involved.
 
+## USB mirror (Windows)
+
+The archive is mirrored manually to an exFAT USB drive on a Windows PC with
+`scripts/usb-mirror.ps1` and `scripts/usb-mirror.cmd` (PowerShell 5.1 and robocopy, no
+WSL, Bash or rsync).
+
+### Setup
+
+1. Copy `scripts/usb-mirror.ps1` and `scripts/usb-mirror.cmd` to
+   `<archive-root>\_tools\` on the archive share.
+2. Create the marker file once in the root of the USB drive: `.retro-archive-usb` by
+   default, or another simple file name passed with `-Marker`.
+3. Insert the drive and double-click `usb-mirror.cmd`, or run the script with
+   parameters, for example:
+
+```powershell
+.\usb-mirror.cmd -Drive E -UsbOnly -Apply
+```
+
+Without `-Drive`, the script asks for the drive letter. The default source is the parent
+folder of the script (`<archive-root>`); `-Source <path>` overrides it.
+
+### Parameters and safety
+
+- Default is a dry-run with `robocopy /L`, followed by a summary and the question
+  `Apply? (y/N)`. The real run only starts after `y`.
+- `-Apply` skips only that first question; all checks still run. With `-Delete`, the
+  second confirmation is still asked.
+- `-Delete` replaces `/E` with `/MIR` (deletes extra files on the drive), shows a
+  robocopy `/L` deletion preview first, and requires a second confirmation. It refuses
+  when the source looks empty.
+- `-UsbOnly` copies only entry folders whose top-level `meta.yaml` contains `usb: true`
+  (simple text match, no YAML module). No matches prints a message, exits 0 and changes
+  nothing.
+- `-Drive <letter>`, `-Marker <name>`, `-Source <path>` configure drive, marker and
+  source.
+- Before every write the drive must exist, the marker must exist in the drive root, and
+  the source must contain `_inbound` or at least one entry with `meta.yaml`; errors abort
+  without changes.
+- Excluded directories: `_*` (such as `_inbound` and `_tools`), `@eaDir` and
+  `#recycle`. The marker is protected with `/XF`; symlinks and junctions are not copied.
+- robocopy runs with `/FFT /XJ /R:1 /W:1 /DCOPY:T /COPY:DAT /NP` for exFAT. Exit codes
+  0 to 7 are success; 8 or higher is an error and the script exits non-zero.
+
+### Manual Windows test checklist
+
+Use a temporary test folder as `<archive-root>` and an expendable exFAT USB drive:
+
+1. Create a test folder with `_inbound\loose.txt`, `_skip\skip.txt`, `@eaDir\thumb.dat`,
+   `#recycle\old.bin`, an entry `01_Collections\TestPlatform\UsbEntry\meta.yaml` with
+   `usb: true`, and an entry `01_Collections\TestPlatform\LocalEntry\meta.yaml` with
+   `usb: false`; put files in both entries. Copy `usb-mirror.ps1` and `usb-mirror.cmd`
+   to `<archive-root>\_tools\`.
+2. On the USB drive create the marker `.retro-archive-usb` and an extra file
+   `stale.txt`; note the drive letter (for example `E`).
+3. Double-click `usb-mirror.cmd`, enter the drive letter, check the `/L` dry-run
+   output and answer `N` to `Apply? (y/N)`: the drive stays unchanged.
+4. Run `usb-mirror.cmd -Drive E -Apply -UsbOnly`: only `UsbEntry` is copied,
+   `LocalEntry` is absent, `_inbound`, `_skip`, `_tools`, `@eaDir` and `#recycle` are not
+   copied, and the marker remains.
+5. Add an extra file to a copied entry and run `usb-mirror.cmd -Drive E -Apply -Delete`:
+   the deletion preview and second confirmation appear; answer `N` first (nothing
+   changes), then repeat and answer `y` (extras removed, marker remains).
+6. Check abort cases: missing marker, non-mount drive/letter, empty source, and
+   `-UsbOnly` without `usb: true` entries (message, exit 0, no deletion).
+
 ## Troubleshooting
 
 If aria2 is unreachable while a queued job is being started, the worker marks the job
