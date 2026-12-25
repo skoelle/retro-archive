@@ -30,6 +30,79 @@
 
 <section class="jobs" aria-labelledby="downloads-heading">
   <h2 id="downloads-heading">Downloads</h2>
+  {% if message %}
+  <p class="flash success" role="status">{{ message }}</p>
+  {% endif %}
+  {% if error %}
+  <p class="flash error" role="alert">{{ error }}</p>
+  {% endif %}
+
+  <form class="download-form" method="post" action="/downloads">
+    <datalist id="platform-options">
+      {% for name in platforms %}
+      <option value="{{ name }}"></option>
+      {% endfor %}
+    </datalist>
+    <div class="download-fields">
+      <label class="download-url">
+        Download URL
+        <input
+          type="url"
+          name="url"
+          value="{{ form.url }}"
+          maxlength="2048"
+          placeholder="https://example.org/file.7z"
+          autocomplete="off"
+          required
+        >
+      </label>
+      <label>
+        Title (optional)
+        <input type="text" name="title" value="{{ form.title }}" maxlength="200">
+      </label>
+      <label>
+        Note (optional)
+        <input type="text" name="note" value="{{ form.note }}" maxlength="2000">
+      </label>
+    </div>
+    <fieldset class="category-prefill">
+      <legend>Optional categorization</legend>
+      <p class="muted">Set all three fields to move the downloaded item automatically after completion. Leave all three empty to categorize it later under Inbound.</p>
+      <div class="download-category-fields">
+        <label>
+          Platform
+          <input
+            type="text"
+            name="platform"
+            value="{{ form.platform }}"
+            list="platform-options"
+            maxlength="150"
+            placeholder="e.g. Amiga"
+          >
+        </label>
+        <label>
+          Kind
+          <select name="kind">
+            <option value="">Categorize manually</option>
+            {% for value in kinds %}
+            <option value="{{ value }}" {% if value == form.kind %}selected{% endif %}>{{ value }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>
+          Target group
+          <select name="group">
+            <option value="">Categorize manually</option>
+            {% for value in groups %}
+            <option value="{{ value }}" {% if value == form.group %}selected{% endif %}>{{ value }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+    </fieldset>
+    <button type="submit" class="button">Start download</button>
+  </form>
+
   <div
     id="job-list"
     hx-get="/partials/jobs"

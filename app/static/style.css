@@ -189,6 +189,117 @@ main {
   overflow-wrap: anywhere;
 }
 
+.job-category {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.55rem;
+  margin: 0.4rem 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.category-target {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.category-path {
+  color: var(--muted);
+}
+
+.badge.category-status {
+  margin-right: 0;
+  background: var(--neutral-bg);
+  color: var(--neutral-fg);
+}
+
+.badge.category-status.pending {
+  background: var(--info-bg);
+  color: var(--info-fg);
+}
+
+.badge.category-status.done {
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+}
+
+.badge.category-status.failed {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+}
+
+.download-form {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0 0 1.25rem;
+  padding: 0.9rem 1rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.download-fields,
+.download-category-fields {
+  display: grid;
+  gap: 0.65rem;
+}
+
+@media (min-width: 640px) {
+  .download-fields {
+    grid-template-columns: 2fr 1fr 1fr;
+    align-items: end;
+  }
+
+  .download-category-fields {
+    grid-template-columns: 1.2fr 1fr 1.2fr;
+  }
+}
+
+.download-form label {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.download-form input,
+.download-form select {
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.95rem;
+}
+
+.category-prefill {
+  margin: 0;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+}
+
+.category-prefill legend {
+  padding: 0 0.3rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.category-prefill .muted {
+  margin: 0 0 0.55rem;
+  font-size: 0.82rem;
+}
+
+.download-form > .button {
+  justify-self: start;
+}
+
 .empty {
   margin: 0;
   color: var(--muted);

@@ -109,6 +109,62 @@ def test_jobs_partial_renders_statuses_and_progress(client):
     assert "No downloads yet" not in r.text
 
 
+def test_jobs_partial_renders_category_states(client):
+    queue = client.app.state.queue
+    pending, _ = queue.enqueue(
+        "https://example.org/pending.zip",
+        title="Pending Auto",
+        platform="Amiga",
+        kind="collection",
+        group="01_Collections",
+    )
+    categorizing, _ = queue.enqueue(
+        "https://example.org/categorizing.zip",
+        title="Categorizing",
+        platform="Amiga",
+        kind="collection",
+        group="01_Collections",
+    )
+    done, _ = queue.enqueue(
+        "https://example.org/categorized.zip",
+        title="Categorized",
+        platform="Amiga",
+        kind="collection",
+        group="01_Collections",
+    )
+    failed, _ = queue.enqueue(
+        "https://example.org/category-failed.zip",
+        title="Category Failed",
+        platform="Amiga",
+        kind="collection",
+        group="01_Collections",
+    )
+    with db.session_scope() as conn:
+        conn.execute(
+            "UPDATE jobs SET status = 'done' WHERE id = ?", (categorizing["id"],)
+        )
+        conn.execute(
+            "UPDATE jobs SET status = 'done', category_status = 'done', "
+            "category_path = '01_Collections/Amiga/categorized' WHERE id = ?",
+            (done["id"],),
+        )
+        conn.execute(
+            "UPDATE jobs SET status = 'done', category_status = 'failed', "
+            "category_error = 'target already exists' WHERE id = ?",
+            (failed["id"],),
+        )
+    r = client.get("/partials/jobs")
+    assert r.status_code == 200
+    assert "auto-categorize after download" in r.text
+    assert "categorizing" in r.text
+    assert "01_Collections / Amiga / collection" in r.text
+    assert "categorized" in r.text
+    assert "01_Collections/Amiga/categorized" in r.text
+    assert "categorization failed" in r.text
+    assert "target already exists" in r.text
+    assert pending["id"] != categorizing["id"]
+
+
 def test_job_title_is_escaped(client):
     client.app.state.queue.enqueue("https://example.org/x.zip", title="<script>alert(1)</script>")
     r = client.get("/partials/jobs")

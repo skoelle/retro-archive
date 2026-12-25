@@ -65,12 +65,30 @@ JOB_COLUMNS = (
     "started_at",
     "finished_at",
     "files",
+    "category_group",
+    "category_platform",
+    "category_kind",
+    "category_status",
+    "category_path",
+    "category_error",
+)
+
+_JOB_CATEGORY_FIELDS = (
+    ("category_group", "group"),
+    ("category_platform", "platform"),
+    ("category_kind", "kind"),
+    ("category_status", "category_status"),
+    ("category_path", "category_path"),
+    ("category_error", "category_error"),
+)
+_JOB_DATA_COLUMNS = tuple(
+    name for name in JOB_COLUMNS if name not in {"files", *(db for db, _ in _JOB_CATEGORY_FIELDS)}
 )
 
 
 def job_to_dict(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
     """Convert a jobs row into the API/UI dictionary."""
-    data = {name: row[name] for name in JOB_COLUMNS if name != "files"}
+    data = {name: row[name] for name in _JOB_DATA_COLUMNS}
     raw = row["files"] if "files" in row.keys() else "[]"
     try:
         parsed = json.loads(raw) if isinstance(raw, str) else raw
@@ -79,6 +97,9 @@ def job_to_dict(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
     if not isinstance(parsed, list):
         parsed = []
     data["files"] = [item for item in parsed if isinstance(item, str)]
+    keys = row.keys() if hasattr(row, "keys") else ()
+    for db_name, output_name in _JOB_CATEGORY_FIELDS:
+        data[output_name] = row[db_name] if db_name in keys else None
     return data
 
 

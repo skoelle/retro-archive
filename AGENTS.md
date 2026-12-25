@@ -17,6 +17,7 @@
 FastAPI (app/main.py, lifespan)
 |-- Job queue (app/jobqueue.py): DB-backed, one worker
 |     `-- Runner (app/runner.py) -> aria2.py (JSON-RPC client, pure helpers)
+|     `-- Optional category intent -> inbound.categorize_item() after download done
 |-- Inbox (app/inbox.py): open POST /api/inbox, optional mailpoll.py
 |-- Inbound (app/inbound.py): lists _inbound/, categorizes moves, meta defaults
 |-- Entries (app/entries.py): loads/updates meta.yaml, refreshes index rows
@@ -58,7 +59,7 @@ Use `vim` in all examples, never `nano`.
 
 1. **Never delete or overwrite user files.** Moves fail on conflict. Duplicates are only flagged.
 2. **Never extract archives.**
-3. **meta.yaml is only written on explicit user action.** Unknown keys are preserved.
+3. **meta.yaml is only written on explicit user action.** Manual categorize/edit, or a classification submitted with a download form/API request, qualifies. Unknown keys are preserved.
 4. **The index must be rebuildable** from the filesystem alone. Do not store state only in the DB.
 5. **No private data in the repo.** No real hostnames, IPs, tokens, share names or personal paths. `.env` stays in `.gitignore`.
 6. **One download worker.** No parallel download logic beyond what aria2 does itself.

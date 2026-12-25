@@ -38,7 +38,7 @@ def test_init_db_is_idempotent(tmp_path):
         rows = conn.execute("SELECT key, value FROM schema_meta").fetchall()
     finally:
         conn.close()
-    assert rows == [("schema_version", "4")]
+    assert rows == [("schema_version", "5")]
 
 
 def test_migrates_v1_database(tmp_path):
@@ -56,7 +56,7 @@ def test_migrates_v1_database(tmp_path):
         table = conn.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'jobs'"
         ).fetchone()
-    assert version["value"] == "4"
+    assert version["value"] == "5"
     assert table is not None
 
 
@@ -80,12 +80,21 @@ def test_migrates_v2_to_v3_and_keeps_jobs(tmp_path):
         version = conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'schema_version'"
         ).fetchone()
-    assert version["value"] == "4"
+    assert version["value"] == "5"
     assert row is not None
     assert row["title"] == "Old" and row["note"] == "Keep"
     assert row["status"] == "done" and row["gid"] == "gid-old"
     assert row["total_bytes"] == 100 and row["completed_bytes"] == 100
     assert row["files"] == "[]"
+    for column in (
+        "category_group",
+        "category_platform",
+        "category_kind",
+        "category_status",
+        "category_path",
+        "category_error",
+    ):
+        assert row[column] is None
 
 
 def test_jobs_partial_unique_index(tmp_path):

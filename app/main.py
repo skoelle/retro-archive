@@ -13,6 +13,7 @@ from fastapi import BackgroundTasks, FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from pydantic import ValidationError
 
 from . import api, scanner, search, tools
 from .aria2 import Aria2Client
@@ -25,6 +26,7 @@ from .entries import (
     update_entry,
 )
 from .inbound import InboundError, categorize_item, human_age, list_inbound
+from .inbox import InboxRequest
 from .jobqueue import JobQueue
 from .models import ENTRY_KINDS, PACKAGING_VALUES, TAXONOMY_GROUPS
 
@@ -129,6 +131,60 @@ def _form_bool(value: str) -> bool:
     return (value or "").strip().lower() in ("1", "true", "on", "yes")
 
 
+def _download_form() -> dict[str, str]:
+    return {
+        "url": "",
+        "title": "",
+        "note": "",
+        "platform": "",
+        "kind": "",
+        "group": "",
+    }
+
+
+def _validation_message(exc: ValidationError) -> str:
+    errors = exc.errors()
+    if not errors:
+        return "invalid request"
+    first = errors[0]
+    message = str(first.get("msg") or "invalid request")
+    if message.startswith("Value error, "):
+        message = message[len("Value error, ") :]
+    location = ".".join(str(part) for part in first.get("loc", ()) if part != "__root__")
+    return f"{location}: {message}" if location else message
+
+
+def _index_context(
+    request: Request,
+    *,
+    form: dict[str, str] | None = None,
+    message: str | None = None,
+    error: str | None = None,
+    queued: int = 0,
+) -> dict[str, object]:
+    cfg = request.app.state.settings
+    jobs = request.app.state.queue.list_jobs()
+    if queued > 0:
+        queued_job = next((job for job in jobs if job["id"] == queued), None)
+        if queued_job is not None and queued_job["category_status"] == "pending":
+            message = (
+                f"Download job #{queued} queued; it will be categorized after the download."
+            )
+        else:
+            message = f"Download job #{queued} queued."
+    return {
+        "title": "Retro Archive",
+        "status": _landing_status(cfg),
+        "jobs": jobs,
+        "platforms": search.list_platforms(),
+        "kinds": ENTRY_KINDS,
+        "groups": TAXONOMY_GROUPS,
+        "form": form or _download_form(),
+        "message": message,
+        "error": error,
+    }
+
+
 def _inbound_context(
     items: list[object], message: str | None = None, error: str | None = None
 ) -> dict[str, object]:
@@ -226,14 +282,67 @@ def create_app(
         return {"status": "ok"}
 
     @app.get("/", response_class=HTMLResponse)
-    async def index(request: Request) -> HTMLResponse:
-        cfg = request.app.state.settings
-        jobs = request.app.state.queue.list_jobs()
+    async def index(request: Request, queued: int = 0) -> HTMLResponse:
         return templates.TemplateResponse(
-            request,
-            "index.html",
-            {"title": "Retro Archive", "status": _landing_status(cfg), "jobs": jobs},
+            request, "index.html", _index_context(request, queued=queued)
         )
+
+    @app.post("/downloads", response_class=HTMLResponse)
+    async def start_download(
+        request: Request,
+        url: str = Form(""),
+        title: str = Form(""),
+        note: str = Form(""),
+        platform: str = Form(""),
+        kind: str = Form(""),
+        group: str = Form(""),
+    ):
+        form = {
+            "url": url,
+            "title": title,
+            "note": note,
+            "platform": platform,
+            "kind": kind,
+            "group": group,
+        }
+        try:
+            payload = InboxRequest(
+                url=url,
+                title=title,
+                note=note,
+                platform=platform,
+                kind=kind,
+                group=group,
+            )
+        except ValidationError as exc:
+            return templates.TemplateResponse(
+                request,
+                "index.html",
+                _index_context(request, form=form, error=_validation_message(exc)),
+                status_code=400,
+            )
+        queue = request.app.state.queue
+        job, created = queue.enqueue(
+            payload.url,
+            payload.title,
+            payload.note,
+            platform=payload.platform,
+            kind=payload.kind,
+            group=payload.group,
+        )
+        if not created:
+            return templates.TemplateResponse(
+                request,
+                "index.html",
+                _index_context(
+                    request,
+                    form=form,
+                    error=f"URL is already queued or finished as job #{job['id']}.",
+                ),
+                status_code=409,
+            )
+        location = f"/?{urlencode({'queued': job['id']})}#downloads"
+        return RedirectResponse(location, status_code=303)
 
     @app.get("/partials/jobs", response_class=HTMLResponse)
     async def jobs_partial(request: Request) -> HTMLResponse:

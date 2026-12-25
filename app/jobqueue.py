@@ -12,6 +12,7 @@ from typing import Any
 from .aria2 import Aria2Client
 from .config import Settings
 from .db import session_scope, utc_iso
+from .inbound import InboundError, categorize_item, normalize_category
 from .models import (
     ACTIVE_JOB_STATUSES,
     DUPLICATE_JOB_STATUSES,
@@ -73,9 +74,22 @@ class JobQueue:
         return count
 
     def enqueue(
-        self, url: str, title: str = "", note: str = "", force: bool = False
+        self,
+        url: str,
+        title: str = "",
+        note: str = "",
+        force: bool = False,
+        *,
+        platform: str | None = None,
+        kind: str | None = None,
+        group: str | None = None,
     ) -> tuple[dict[str, Any], bool]:
         """Add a job, or return the existing duplicate unless force allows a finished URL."""
+        category = normalize_category(platform, kind, group)
+        category_group = category[2] if category else None
+        category_platform = category[0] if category else None
+        category_kind = category[1] if category else None
+        category_status = "pending" if category else None
         created = False
         with session_scope() as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -83,9 +97,19 @@ class JobQueue:
             if row is None:
                 try:
                     cur = conn.execute(
-                        "INSERT INTO jobs (url, title, note, status, created_at) "
-                        "VALUES (?, ?, ?, 'queued', ?)",
-                        (url, title, note, utc_iso()),
+                        "INSERT INTO jobs (url, title, note, status, created_at, "
+                        "category_group, category_platform, category_kind, category_status) "
+                        "VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?)",
+                        (
+                            url,
+                            title,
+                            note,
+                            utc_iso(),
+                            category_group,
+                            category_platform,
+                            category_kind,
+                            category_status,
+                        ),
                     )
                 except sqlite3.IntegrityError:
                     row = self._find_duplicate(conn, url, force)
@@ -162,7 +186,85 @@ class JobQueue:
                 job["id"],
                 JobProgress(status="failed", gid=job["gid"], error=f"internal error: {exc}"),
             )
+        await self._categorize_job(job["id"])
         return True
+
+    @staticmethod
+    def _result_items(files: list[str]) -> list[str]:
+        items: list[str] = []
+        for relative in files:
+            top = relative.split("/", 1)[0]
+            if top and top not in items:
+                items.append(top)
+        return items
+
+    def _finish_category(
+        self,
+        job_id: int,
+        *,
+        status: str,
+        path: str | None = None,
+        error: str | None = None,
+    ) -> None:
+        with session_scope() as conn:
+            conn.execute(
+                "UPDATE jobs SET category_status = ?, category_path = ?, category_error = ? "
+                "WHERE id = ? AND category_status = 'pending'",
+                (status, path, error, job_id),
+            )
+
+    async def _categorize_job(self, job_id: int) -> bool:
+        with session_scope() as conn:
+            row = conn.execute(f"{_JOB_SELECT} WHERE id = ?", (job_id,)).fetchone()
+        if row is None:
+            return False
+        job = job_to_dict(row)
+        if job["status"] != "done" or job["category_status"] != "pending":
+            return False
+        platform, kind, group = job["platform"], job["kind"], job["group"]
+        if not (platform and kind and group):
+            self._finish_category(
+                job_id, status="failed", error="category selection is incomplete"
+            )
+            return True
+        items = self._result_items(job["files"])
+        if len(items) != 1:
+            error = (
+                "no downloaded files to categorize"
+                if not items
+                else "multiple downloaded items; categorize manually in Inbound"
+            )
+            self._finish_category(job_id, status="failed", error=error)
+            return True
+        try:
+            result = await categorize_item(
+                self.settings, self.client, items[0], platform, kind, group
+            )
+        except asyncio.CancelledError:
+            raise
+        except InboundError as exc:
+            log.warning("job %s categorization failed: %s", job_id, exc)
+            self._finish_category(job_id, status="failed", error=str(exc))
+        except Exception as exc:  # noqa: BLE001
+            log.exception("job %s categorization crashed", job_id)
+            self._finish_category(
+                job_id, status="failed", error=f"internal error: {exc}"
+            )
+        else:
+            log.info("job %s categorized to %s", job_id, result["path"])
+            self._finish_category(job_id, status="done", path=result["path"])
+        return True
+
+    async def process_pending_category(self) -> bool:
+        """Categorize one finished download awaiting automatic categorization."""
+        with session_scope() as conn:
+            row = conn.execute(
+                f"{_JOB_SELECT} WHERE status = 'done' AND category_status = 'pending' "
+                "ORDER BY id LIMIT 1"
+            ).fetchone()
+        if row is None:
+            return False
+        return await self._categorize_job(row["id"])
 
     def _persist(self, job_id: int, progress: JobProgress) -> None:
         now = utc_iso()
@@ -172,7 +274,8 @@ class JobQueue:
                 conn.execute(
                     "UPDATE jobs SET status = ?, gid = COALESCE(?, gid), total_bytes = ?, "
                     "completed_bytes = ?, error = ?, files = ?, finished_at = ?, "
-                    "started_at = COALESCE(started_at, ?) WHERE id = ?",
+                    "started_at = COALESCE(started_at, ?), category_status = CASE WHEN ? IN "
+                    "('failed', 'cancelled') THEN NULL ELSE category_status END WHERE id = ?",
                     (
                         progress.status,
                         progress.gid,
@@ -182,6 +285,7 @@ class JobQueue:
                         files_json,
                         now,
                         now,
+                        progress.status,
                         job_id,
                     ),
                 )
@@ -204,13 +308,14 @@ class JobQueue:
         while True:
             self._wakeup.clear()
             try:
+                categorized = await self.process_pending_category()
                 processed = await self.process_one()
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001
                 log.exception("download worker iteration failed")
-                processed = False
-            if processed:
+                categorized = processed = False
+            if categorized or processed:
                 continue
             try:
                 await asyncio.wait_for(self._wakeup.wait(), timeout=WAKEUP_TIMEOUT)

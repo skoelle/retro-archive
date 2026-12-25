@@ -43,6 +43,45 @@ def test_inbox_accepts_title_and_note_and_trims(client):
     assert body["note"] == "details"
 
 
+def test_inbox_accepts_optional_category(client):
+    r = client.post(
+        "/api/inbox",
+        json={
+            "url": URL,
+            "platform": "  Amiga  ",
+            "kind": "collection",
+            "group": "01_Collections",
+        },
+    )
+    assert r.status_code == 202
+    body = r.json()
+    assert body["platform"] == "Amiga"
+    assert body["kind"] == "collection"
+    assert body["group"] == "01_Collections"
+    assert body["category_status"] == "pending"
+    assert body["category_path"] is None and body["category_error"] is None
+
+
+@pytest.mark.parametrize(
+    "category",
+    [
+        {"platform": "Amiga"},
+        {"kind": "collection"},
+        {"group": "01_Collections"},
+        {"platform": "Amiga", "kind": "collection"},
+        {"platform": "../escape", "kind": "collection", "group": "01_Collections"},
+        {"platform": "GameCube/Wii", "kind": "collection", "group": "01_Collections"},
+        {"platform": "Amiga", "kind": "bogus", "group": "01_Collections"},
+        {"platform": "Amiga", "kind": "collection", "group": "99_Other"},
+        {"platform": "x" * 151, "kind": "collection", "group": "01_Collections"},
+    ],
+)
+def test_inbox_rejects_invalid_category(client, category):
+    r = client.post("/api/inbox", json={"url": URL, **category})
+    assert r.status_code == 422
+    assert client.app.state.queue.list_jobs() == []
+
+
 @pytest.mark.parametrize(
     "payload",
     [
@@ -169,4 +208,10 @@ def test_inbox_response_has_job_fields(client):
         "started_at",
         "finished_at",
         "files",
+        "platform",
+        "kind",
+        "group",
+        "category_status",
+        "category_path",
+        "category_error",
     }

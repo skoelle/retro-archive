@@ -20,6 +20,113 @@ def sample_client(sample_archive, tmp_path, clean_env, fake_aria2):
         yield client, cfg, fake_aria2
 
 
+def test_index_page_has_download_form(client):
+    r = client.get("/")
+    assert r.status_code == 200
+    assert 'action="/downloads"' in r.text
+    for name in ("url", "title", "note", "platform", "kind", "group"):
+        assert f'name="{name}"' in r.text
+    assert 'list="platform-options"' in r.text
+    assert "Optional categorization" in r.text
+    assert 'value="collection"' in r.text
+    assert 'value="01_Collections"' in r.text
+    assert 'value="metadata"' in r.text and 'value="07_Metadata"' in r.text
+    assert "Start download" in r.text
+
+
+def test_download_form_queues_plain_job_and_redirects(client):
+    r = client.post(
+        "/downloads",
+        data={
+            "url": "https://example.org/new.zip",
+            "title": "New File",
+            "note": "queued from web",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    assert r.headers["location"] == "/?queued=1#downloads"
+    jobs = client.app.state.queue.list_jobs()
+    assert len(jobs) == 1
+    job = jobs[0]
+    assert job["url"] == "https://example.org/new.zip"
+    assert job["title"] == "New File" and job["note"] == "queued from web"
+    assert job["status"] == "queued" and job["category_status"] is None
+    page = client.get(r.headers["location"])
+    assert page.status_code == 200
+    assert 'class="flash success"' in page.text
+    assert "Download job #1 queued." in page.text
+
+
+def test_download_form_queues_job_with_category(client):
+    r = client.post(
+        "/downloads",
+        data={
+            "url": "https://example.org/auto.zip",
+            "title": "Auto",
+            "note": "",
+            "platform": "Amiga",
+            "kind": "collection",
+            "group": "01_Collections",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    job = client.app.state.queue.list_jobs()[0]
+    assert job["platform"] == "Amiga" and job["kind"] == "collection"
+    assert job["group"] == "01_Collections"
+    assert job["category_status"] == "pending"
+    page = client.get(r.headers["location"])
+    assert "will be categorized after the download" in page.text
+
+
+def test_download_form_rejects_invalid_input_and_keeps_values(client):
+    r = client.post(
+        "/downloads",
+        data={
+            "url": "https://example.org/a b.zip",
+            "title": "<b>Title</b>",
+            "note": "keep",
+        },
+    )
+    assert r.status_code == 400
+    assert 'class="flash error"' in r.text
+    assert "url must not contain whitespace" in r.text
+    assert "&lt;b&gt;Title&lt;/b&gt;" in r.text
+    assert 'value="https://example.org/a b.zip"' in r.text
+    assert client.app.state.queue.list_jobs() == []
+
+    partial = client.post(
+        "/downloads",
+        data={
+            "url": "https://example.org/category.zip",
+            "platform": "Amiga",
+            "kind": "collection",
+        },
+    )
+    assert partial.status_code == 400
+    assert "platform, kind and group must be set together" in partial.text
+    assert 'value="Amiga"' in partial.text
+    assert client.app.state.queue.list_jobs() == []
+
+
+def test_download_form_reports_duplicate(client):
+    first = client.post(
+        "/downloads",
+        data={"url": "https://example.org/dup.zip"},
+        follow_redirects=False,
+    )
+    assert first.status_code == 303
+    duplicate = client.post(
+        "/downloads",
+        data={"url": "https://example.org/dup.zip", "title": "Second"},
+    )
+    assert duplicate.status_code == 409
+    assert 'class="flash error"' in duplicate.text
+    assert "already queued or finished as job #1" in duplicate.text
+    assert len(client.app.state.queue.list_jobs()) == 1
+
+
 def test_inbound_page_lists_items_and_htmx_forms(sample_client):
     client, _cfg, _fake = sample_client
     r = client.get("/inbound")

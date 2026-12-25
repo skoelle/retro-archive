@@ -250,6 +250,23 @@ def _validate_segment(
     return cleaned
 
 
+def normalize_category(
+    platform: str | None, kind: str | None, group: str | None
+) -> tuple[str, str, str] | None:
+    """Validate an optional platform/kind/group triple; all three or none."""
+    values = [value.strip() if isinstance(value, str) else "" for value in (platform, kind, group)]
+    if not any(values):
+        return None
+    if not all(values):
+        raise InboundValidationError("platform, kind and group must be set together")
+    platform_name = _validate_segment(values[0], "platform")
+    if values[1] not in ENTRY_KINDS:
+        raise InboundValidationError("invalid kind")
+    if values[2] not in TAXONOMY_GROUPS:
+        raise InboundValidationError("invalid target group")
+    return platform_name, values[1], values[2]
+
+
 def _canonical_platform(platform: str) -> str:
     """Reuse the existing spelling of a platform when it matches case-insensitively."""
     try:

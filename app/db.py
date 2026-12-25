@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 MIGRATIONS: dict[int, tuple[str, ...]] = {
     2: (
@@ -81,6 +81,16 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
             tokenize = 'unicode61 remove_diacritics 2'
         )
         """,
+    ),
+    5: (
+        "ALTER TABLE jobs ADD COLUMN category_group TEXT",
+        "ALTER TABLE jobs ADD COLUMN category_platform TEXT",
+        "ALTER TABLE jobs ADD COLUMN category_kind TEXT",
+        "ALTER TABLE jobs ADD COLUMN category_status TEXT",
+        "ALTER TABLE jobs ADD COLUMN category_path TEXT",
+        "ALTER TABLE jobs ADD COLUMN category_error TEXT",
+        "CREATE INDEX idx_jobs_pending_category ON jobs(id) "
+        "WHERE status = 'done' AND category_status = 'pending'",
     ),
 }
 

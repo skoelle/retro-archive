@@ -5,8 +5,11 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+import pytest
+
 from app import db
 from app.config import Settings
+from app.inbound import InboundValidationError
 from app.jobqueue import JobQueue
 from tests.fixtures.fake_aria2 import FakeAria2
 
@@ -37,6 +40,274 @@ def _status(
         "files": paths,
         **extra,
     }
+
+
+def _write_inbound(cfg: Settings, name: str, data: bytes = b"PK\x03\x04file"):
+    cfg.inbound_dir.mkdir(parents=True, exist_ok=True)
+    path = cfg.inbound_dir / name
+    path.write_bytes(data)
+    return path
+
+
+def test_enqueue_stores_category_intent(tmp_path, clean_env, fake_aria2: FakeAria2):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    client = fake_aria2.client()
+    queue = JobQueue(cfg, client)
+    try:
+        job, created = queue.enqueue(
+            URL,
+            title="Category Title",
+            platform="  Amiga  ",
+            kind="collection",
+            group="01_Collections",
+        )
+        assert created
+        assert job["platform"] == "Amiga" and job["kind"] == "collection"
+        assert job["group"] == "01_Collections"
+        assert job["category_status"] == "pending"
+        assert job["category_path"] is None and job["category_error"] is None
+
+        plain, created_plain = queue.enqueue("https://example.org/plain.zip")
+        assert created_plain
+        assert plain["platform"] is None and plain["kind"] is None and plain["group"] is None
+        assert plain["category_status"] is None
+    finally:
+        asyncio.run(client.aclose())
+
+
+@pytest.mark.parametrize(
+    "category",
+    [
+        {"platform": "Amiga"},
+        {"kind": "collection"},
+        {"group": "01_Collections"},
+        {"platform": "Amiga", "kind": "collection"},
+        {"platform": "../escape", "kind": "collection", "group": "01_Collections"},
+        {"platform": "Amiga", "kind": "bogus", "group": "01_Collections"},
+        {"platform": "Amiga", "kind": "collection", "group": "99_Other"},
+    ],
+)
+def test_enqueue_rejects_invalid_category(
+    tmp_path, clean_env, fake_aria2: FakeAria2, category
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    client = fake_aria2.client()
+    queue = JobQueue(cfg, client)
+    try:
+        with pytest.raises(InboundValidationError):
+            queue.enqueue(URL, **category)
+        assert queue.list_jobs() == []
+    finally:
+        asyncio.run(client.aclose())
+
+
+def test_auto_categorizes_after_download(tmp_path, clean_env, fake_aria2: FakeAria2):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    source = _write_inbound(cfg, "file.zip")
+    original = source.read_bytes()
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(cfg.inbound_dir),
+            files=[{"path": str(source)}],
+        ),
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            queued, created = queue.enqueue(
+                URL,
+                title="Auto File",
+                note="auto note",
+                platform="Amiga",
+                kind="collection",
+                group="01_Collections",
+            )
+            assert created
+            assert await queue.process_one() is True
+            return queued, queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    queued, done = asyncio.run(scenario())
+    target = cfg.archive_root / "01_Collections" / "Amiga" / "file"
+    assert done["id"] == queued["id"] and done["status"] == "done"
+    assert done["category_status"] == "done"
+    assert done["category_path"] == "01_Collections/Amiga/file"
+    assert done["category_error"] is None and done["error"] is None
+    assert not source.exists()
+    assert (target / "file.zip").read_bytes() == original
+    with db.session_scope() as conn:
+        row = conn.execute(
+            "SELECT * FROM entries WHERE path = '01_Collections/Amiga/file'"
+        ).fetchone()
+    assert row is not None
+    assert row["title"] == "Auto File" and row["platform"] == "Amiga"
+    assert row["source_url"] == URL and row["notes"] == "auto note"
+
+
+def test_auto_categorization_conflict_leaves_inbound_item(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    source = _write_inbound(cfg, "file.zip")
+    target = cfg.archive_root / "01_Collections" / "Amiga" / "file"
+    target.mkdir(parents=True)
+    sentinel = target / "keep.txt"
+    sentinel.write_text("existing", encoding="utf-8")
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(cfg.inbound_dir),
+            files=[{"path": str(source)}],
+        ),
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            queue.enqueue(
+                URL,
+                platform="Amiga",
+                kind="collection",
+                group="01_Collections",
+            )
+            await queue.process_one()
+            return queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    job = asyncio.run(scenario())
+    assert job["status"] == "done" and job["error"] is None
+    assert job["category_status"] == "failed"
+    assert job["category_path"] is None
+    assert "target already exists" in job["category_error"]
+    assert source.is_file()
+    assert sentinel.read_text(encoding="utf-8") == "existing"
+    assert not (target / "meta.yaml").exists()
+
+
+def test_auto_categorization_rejects_multiple_results(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    first = _write_inbound(cfg, "first.zip", b"first")
+    second = _write_inbound(cfg, "second.zip", b"second")
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(cfg.inbound_dir),
+            files=[{"path": str(first)}, {"path": str(second)}],
+        ),
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            queue.enqueue(
+                URL,
+                platform="Amiga",
+                kind="collection",
+                group="01_Collections",
+            )
+            await queue.process_one()
+            return queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    job = asyncio.run(scenario())
+    assert job["status"] == "done"
+    assert job["category_status"] == "failed"
+    assert "multiple downloaded items" in job["category_error"]
+    assert job["category_path"] is None
+    assert first.is_file() and second.is_file()
+
+
+def test_failed_download_clears_pending_category(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    fake_aria2.method_errors["aria2.addUri"] = {"code": 1, "message": "download failed"}
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            queue.enqueue(
+                URL,
+                platform="Amiga",
+                kind="collection",
+                group="01_Collections",
+            )
+            await queue.process_one()
+            return queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    job = asyncio.run(scenario())
+    assert job["status"] == "failed"
+    assert job["category_status"] is None and job["category_error"] is None
+    assert job["platform"] == "Amiga" and job["group"] == "01_Collections"
+
+
+def test_pending_category_is_retried_by_background_worker(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    source = _write_inbound(cfg, "file.zip")
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        job, _ = queue.enqueue(
+            URL,
+            platform="Amiga",
+            kind="collection",
+            group="01_Collections",
+        )
+        with db.session_scope() as conn:
+            conn.execute(
+                "UPDATE jobs SET status = 'done', finished_at = '2026-12-24T00:00:00Z', "
+                "files = '[\"file.zip\"]' WHERE id = ?",
+                (job["id"],),
+            )
+        await queue.start()
+        try:
+            for _ in range(200):
+                current = queue.list_jobs()[0]
+                if current["category_status"] == "done":
+                    return current
+                await asyncio.sleep(0.01)
+            return queue.list_jobs()[0]
+        finally:
+            await queue.stop()
+            await client.aclose()
+
+    job = asyncio.run(scenario())
+    assert job["category_status"] == "done"
+    assert job["category_path"] == "01_Collections/Amiga/file"
+    assert not source.exists()
+    assert (cfg.archive_root / job["category_path"] / "file.zip").is_file()
 
 
 def test_enqueue_duplicate_rules_and_listing(tmp_path, clean_env, fake_aria2: FakeAria2):

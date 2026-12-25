@@ -5,12 +5,15 @@ from __future__ import annotations
 
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from .inbound import InboundValidationError, normalize_category
 
 ALLOWED_SCHEMES = frozenset({"http", "https", "ftp"})
 MAX_URL_LENGTH = 2048
 MAX_TITLE_LENGTH = 200
 MAX_NOTE_LENGTH = 2000
+MAX_PLATFORM_LENGTH = 150
 
 
 class InboxRequest(BaseModel):
@@ -20,6 +23,9 @@ class InboxRequest(BaseModel):
     title: str = Field(default="", max_length=MAX_TITLE_LENGTH)
     note: str = Field(default="", max_length=MAX_NOTE_LENGTH)
     force: bool = False
+    platform: str = Field(default="", max_length=MAX_PLATFORM_LENGTH)
+    kind: str = Field(default="", max_length=100)
+    group: str = Field(default="", max_length=100)
 
     @field_validator("url")
     @classmethod
@@ -32,3 +38,15 @@ class InboxRequest(BaseModel):
         if not parts.hostname:
             raise ValueError("url must include a host")
         return value
+
+    @model_validator(mode="after")
+    def _check_category(self) -> InboxRequest:
+        try:
+            category = normalize_category(self.platform, self.kind, self.group)
+        except InboundValidationError as exc:
+            raise ValueError(str(exc)) from exc
+        if category is None:
+            self.platform = self.kind = self.group = ""
+        else:
+            self.platform, self.kind, self.group = category
+        return self

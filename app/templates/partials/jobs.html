@@ -20,6 +20,22 @@
     {% if job.error %}
     <p class="job-error">{{ job.error }}</p>
     {% endif %}
+    {% if job.category_status %}
+    <p class="job-category">
+      <span class="category-target">{{ job.group }} / {{ job.platform }} / {{ job.kind }}</span>
+      {% if job.category_status == "pending" %}
+      <span class="badge category-status pending">{% if job.status == "done" %}categorizing{% else %}auto-categorize after download{% endif %}</span>
+      {% elif job.category_status == "done" %}
+      <span class="badge category-status done">categorized</span>
+      {% if job.category_path %}<span class="category-path">{{ job.category_path }}</span>{% endif %}
+      {% elif job.category_status == "failed" %}
+      <span class="badge category-status failed">categorization failed</span>
+      {% endif %}
+    </p>
+    {% if job.category_error %}
+    <p class="job-error">{{ job.category_error }}</p>
+    {% endif %}
+    {% endif %}
   </li>
   {% endfor %}
 </ul>

@@ -76,7 +76,24 @@ folders (`@eaDir`) are ignored by the scanner.
 
 Jobs are stored in SQLite and processed by one worker through aria2. Each job moves
 through `queued`, `running`, `done`, `failed` or `cancelled`, and the landing page shows
-the latest jobs with status, progress and error text, refreshed by local HTMX polling.
+the latest jobs with status, progress, error text and classification outcome, refreshed
+by local HTMX polling.
+
+### Web form
+
+Open `/` and enter the download URL; optionally add a title and note. The form also
+offers optional classification (`platform`, `kind`, `target group`):
+
+- Leave all three classification fields empty to download into `_inbound/` and
+  categorize manually later under `/inbound`.
+- Set all three to move and index the downloaded item automatically when the job
+  completes, using the same wrapping, `meta.yaml` defaults and conflict rules as
+  `/inbound`. A single URL is expected to produce one file.
+- If automatic categorization fails (for example because the target already exists),
+  the download remains `done`, the file stays in `_inbound/`, and the job shows the
+  categorization error for manual follow-up.
+- Partial classification selections are rejected. Duplicate URLs show the existing job
+  number; use `POST /api/inbox` with `force: true` to download a finished URL again.
 
 ### iPhone Shortcut
 
@@ -85,7 +102,8 @@ the latest jobs with status, progress and error text, refreshed by local HTMX po
    - URL: `http://<your-host>:8049/api/inbox`
    - Method: `POST`
    - Request Body: `JSON`
-   - Add fields: `url` = the Shortcut Input URL, and optionally `title` and `note`.
+   - Add fields: `url` = the Shortcut Input URL, and optionally `title`, `note` and
+     the classification fields `platform`, `kind` and `group` (all three or none).
 3. Share a link from Safari to the shortcut. A new job is queued and downloaded into
    `_inbound/`; a duplicate active or finished URL returns `409` with the existing
    `job_id`.
@@ -93,7 +111,14 @@ the latest jobs with status, progress and error text, refreshed by local HTMX po
 Example request body:
 
 ```json
-{"url": "https://example.org/file.7z", "title": "optional", "note": "optional"}
+{
+  "url": "https://example.org/file.7z",
+  "title": "optional",
+  "note": "optional",
+  "platform": "Amiga",
+  "kind": "collection",
+  "group": "01_Collections"
+}
 ```
 
 ### API
@@ -106,14 +131,24 @@ Example request body:
 | `title` | no | display title (default empty) |
 | `note` | no | free-form note (default empty) |
 | `force` | no | boolean, default `false`; with `true`, a URL with an existing `done` job is queued again |
+| `platform` | no | classification platform; must be combined with `kind` and `group` |
+| `kind` | no | classification kind; must be combined with `platform` and `group` |
+| `group` | no | target taxonomy group; must be combined with `platform` and `kind` |
 
 - A valid request queues a job and returns `202` with the job object.
 - The job object contains `id`, `url`, `title`, `note`, `status`, `gid`,
   `total_bytes`, `completed_bytes`, `error`, `created_at`, `started_at`,
-  `finished_at` and `files`.
+  `finished_at`, `files`, `platform`, `kind`, `group`, `category_status`,
+  `category_path` and `category_error`.
 - `files` is a list of paths relative to `_inbound/`. It is populated when the job
   reaches `done`; it is empty before that and for failed or cancelled jobs. Paths that
   resolve outside `_inbound/` are discarded.
+- `platform`, `kind` and `group` are all-or-nothing: set all three for automatic
+  categorization after `done`, or leave all empty for manual categorization. Invalid
+  or partial selections return `422`. `category_status` is `pending`, `done`, `failed`
+  or `null`; automatic success fills `category_path`, while failure fills
+  `category_error` and leaves the item in `_inbound/`. Pending categorization is retried
+  after restart.
 - Duplicate URLs return `409` with `{"detail": "duplicate url", "job_id": <id>}`:
   - `queued` and `running` jobs always block a duplicate, even with `force: true`;
   - a `done` job blocks a duplicate unless `force: true`, which queues a new job and
@@ -142,6 +177,9 @@ Open `/inbound` to categorize items in `_inbound/`:
   `tags` is empty, `usb` false and `duplicate_of` null. Unknown keys in an existing
   `meta.yaml` are preserved; an invalid `meta.yaml` stops categorization before any move.
 - After a successful move the entry is added to the SQLite index immediately.
+- Downloads started with all three classification fields on `/` or `POST /api/inbox`
+  use the same move and metadata rules automatically after completion. If that fails,
+  the item stays here and the job list shows the error.
 
 The index is rebuilt from all `meta.yaml` files on startup. Folders starting with `_` or
 `.` and `@eaDir` are skipped. Invalid `meta.yaml` files are logged and skipped.

@@ -4,7 +4,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 
 ## Status
 
-- **Done:** SPEC v0.16, repository created. Phase 0 skeleton: infrastructure, app
+- **Done:** SPEC v0.17, repository created. Phase 0 skeleton: infrastructure, app
   skeleton with plain `sqlite3` index layer, `/healthz`, tests, README, MIT license.
   Phase 0b minimal UI: landing page on `/`, retro joystick favicon, and a live status
   badge (`ok`/`degraded`) derived from the database and archive folder checks.
@@ -43,6 +43,11 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   synchronizes the managed `usb-mirror.ps1` and `usb-mirror.cmd` into
   `<ARCHIVE_ROOT>\_tools\` atomically, preserves other files, and logs sync errors
   without failing startup.
+  Download web form and optional auto-categorization: `/` accepts URL, title, note
+  and an all-or-nothing `platform`/`kind`/`group` selection; schema v5 stores category
+  intent/outcome on jobs; the single worker moves one completed downloaded result,
+  records path or error, leaves conflicts in `_inbound/`, and retries pending work
+  after restart; `POST /api/inbox` supports the same optional fields.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -103,6 +108,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **USB mirror writes into `<DriveRoot>\<TargetFolder>` while the marker stays in the drive root.** Reason: keeps the USB root clean and limits `/MIR`/`-Delete` to the target folder; `-TargetFolder` is validated as a simple name including reserved Windows device names, and the folder is created only during a real run.
 - **Omitting `-Drive` lists only local fixed/removable drives and preselects a unique marker drive.** Reason: network, system and source drives must not be offered for destructive mirror runs; marker presence makes the right USB drive recognizable without hardcoded letters. The `.cmd` starter pauses at the end so messages such as `No eligible local drives` remain readable.
 - **The app provisions `_tools` from the container image on startup instead of a CI/CD copy to the share.** Reason: the container already has `ARCHIVE_ROOT` mounted, so no share credentials or host paths belong in CI; the bundled script version matches the deployed image. Only the two managed script files are written and overwritten on updates, other `_tools` files remain untouched, and sync failures are logged without blocking app startup.
+- **Web downloads may pre-select one category, applied by the worker after `done` (schema v5).** Reason: known destinations avoid the extra `/inbound` step while preserving the manual flow for unknown items; all-or-nothing validation and the explicit form submission keep metadata writes intentional. Exactly one downloaded result is handled; conflicts or unexpected results leave the file in `_inbound/` with a visible job error, and pending work retries after restart.
 
 ## Open points
 

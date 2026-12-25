@@ -78,12 +78,12 @@ notes: ""
 
 ## 6. Components
 
-- **API/UI:** FastAPI. Jinja2 + HTMX, mobile-first, no build step. Pages: `/` (status and downloads), `/archive` (catalog overview and rescan), `/archive/edit` (metadata editing), `/inbound` (categorization), `/search` (catalog search); HTMX fragments live under `/partials/`.
+- **API/UI:** FastAPI. Jinja2 + HTMX, mobile-first, no build step. Pages: `/` (status, download form with optional categorization and downloads), `/archive` (catalog overview and rescan), `/archive/edit` (metadata editing), `/inbound` (categorization), `/search` (catalog search); HTMX fragments live under `/partials/`.
 - **Downloader:** aria2 via JSON-RPC (HTTP and FTP; archive.org via direct links). Downloads land directly in `_inbound/`; aria2 runs with `allow-overwrite=false` and `auto-file-renaming=true`, so existing files are never overwritten.
-- **Queue/worker:** DB-backed `jobs` table (schema v3), statuses `queued`, `running`, `done`, `failed`, `cancelled`, exactly one worker. Each row stores URL, title, note, aria2 GID, byte counters, error, timestamps and `files`, a JSON list of paths relative to `_inbound/` populated on `done`. Aria2-reported paths are converted to relative paths and validated under `_inbound/`; absolute paths outside or unsafe paths are discarded. The unique index covers only active statuses (`queued`, `running`); finished duplicates are handled by the enqueue logic. On startup, `running` jobs are requeued; a stored aria2 GID is reattached when still known.
-- **Status UI:** the landing page lists the latest jobs with status, progress, age and error, polling `/partials/jobs` every 5 seconds with locally vendored HTMX (no CDN, no `location.reload`).
+- **Queue/worker:** DB-backed `jobs` table (schema v5), statuses `queued`, `running`, `done`, `failed`, `cancelled`, exactly one worker. Each row stores URL, title, note, optional category intent (`category_group`, `category_platform`, `category_kind`), category outcome (`category_status`, `category_path`, `category_error`), aria2 GID, byte counters, error, timestamps and `files`, a JSON list of paths relative to `_inbound/` populated on `done`. Aria2-reported paths are converted to relative paths and validated under `_inbound/`; absolute paths outside or unsafe paths are discarded. The unique index covers only active statuses (`queued`, `running`); finished duplicates are handled by the enqueue logic. On startup, `running` jobs are requeued; a stored aria2 GID is reattached when still known. Jobs with category intent start as `category_status: pending`; after a successful download the worker categorizes the single top-level result using the rules in section 8 and records `done` plus `category_path`, or `failed` plus `category_error` while leaving the item in `_inbound/`. Failed or cancelled downloads clear the pending category status. Pending categorizations are processed by the worker and retried after a restart.
+- **Status UI:** the landing page has the download form and lists the latest jobs with status, progress, age, error and classification target/result, polling `/partials/jobs` every 5 seconds with locally vendored HTMX (no CDN, no `location.reload`).
 - **Inbound/metadata:** `sidecar.py` reads and writes `meta.yaml` with a safe YAML loader, preserves unknown keys and replaces the file atomically. `inbound.py` lists `_inbound/` and performs categorization moves under a process lock. `entries.py` loads/updates existing entries and refreshes their index rows.
-- **Index:** SQLite schema v4 on a local volume (never on NFS) with `entries` and `entries_fts` (FTS5 over title, platform, kind, tags, notes and folder name). Rebuilt from `meta.yaml` on startup by `scanner.py` and updated incrementally after categorization. The filesystem remains the source of truth.
+- **Index:** SQLite schema v5 on a local volume (never on NFS) with `entries` and `entries_fts` (FTS5 over title, platform, kind, tags, notes and folder name). Rebuilt from `meta.yaml` on startup by `scanner.py` and updated incrementally after categorization. The filesystem remains the source of truth.
 - **Deployment:** Docker Compose, volumes `/config`, `/archive`, optional `/usb`; aria2 runs as a sidecar sharing `/archive`.
 
 ## 7. Ingest
@@ -91,12 +91,23 @@ notes: ""
 `POST /api/inbox` with JSON body:
 
 ```json
-{"url": "https://example.org/file.7z", "title": "optional", "note": "optional", "force": false}
+{
+  "url": "https://example.org/file.7z",
+  "title": "optional",
+  "note": "optional",
+  "force": false,
+  "platform": "Amiga",
+  "kind": "collection",
+  "group": "01_Collections"
+}
 ```
 
 - No login and no API token; access is controlled by the reverse proxy or LAN/VPN.
-- `url` must use `http`, `https` or `ftp` and include a host; invalid payloads return `422`. `force` is an optional boolean defaulting to `false`.
-- A valid request queues one download job and returns `202` with the job object. The object includes `files`, a list of paths relative to `_inbound/`; it is populated when the job reaches `done` and empty otherwise.
+- `url` must use `http`, `https` or `ftp` and include a host; invalid payloads return `422`. `force` is an optional boolean defaulting to `false`. `title` and `note` are optional and trimmed.
+- `platform`, `kind` and `group` are optional classification fields. They must be provided all together or left all empty; partial or invalid selections return `422`. `platform` follows the single safe segment rules in section 8; `kind` and `group` use the fixed taxonomy values.
+- A valid request queues one download job and returns `202` with the job object. The object includes `files`, a list of paths relative to `_inbound/`; it is populated when the job reaches `done` and empty otherwise. It also includes `platform`, `kind` and `group` (the chosen category intent or `null`), `category_status` (`pending`, `done`, `failed` or `null`), `category_path` and `category_error`.
+- When classification fields are present, a successful download is moved and indexed automatically using the section 8 rules; `category_path` receives the relative archive path. If categorization fails, the download stays `done`, `category_status` is `failed`, `category_error` describes the problem and the item remains in `_inbound/` for manual categorization. One URL is expected to produce one file; zero or multiple top-level results are not guessed and mark categorization as failed for manual handling.
+- Web download form: `POST /downloads` accepts the same `url`, `title`, `note` and optional `platform`, `kind`, `group` form fields (without `force`). A valid request queues one job and redirects `303` to `/?queued=<id>#downloads`. Invalid input returns `400` and a duplicate returns `409`, both rendering the landing page with the error and retained form values. The landing page shows the classification target and outcome on the job list.
 - **iPhone:** a Shortcut in the share sheet ("Get Contents of URL", method POST, JSON body).
 - **Optional mail fallback:** IMAP poller. Every body line starting with `http://`, `https://` or `ftp://` is a link. The subject is an optional title.
 - Duplicate URLs return `409` with the existing job id: `{"detail": "duplicate url", "job_id": <id>}`. `queued` and `running` jobs always block, even with `force: true`. A `done` job blocks unless `force: true`, which queues a new job and leaves the finished job untouched. After `failed` or `cancelled`, the URL may be submitted again.
@@ -109,6 +120,7 @@ notes: ""
 4. Target path is `<group>/<platform>/<entry name>`. A folder is moved as-is; a single file is wrapped into a folder named after its stem and keeps its original filename. Moves never overwrite an existing target: a conflict is reported and nothing is moved.
 5. The app writes `meta.yaml` (schema 1) atomically in the entry folder. Defaults: `title` from the matched job or the entry name; `platform`, `kind`; `target_device: null`; `packaging` is `folder` for folders, `archive` for `.zip`, `.7z` or `.rar`, `image` for `.iso` or `.img`, otherwise `file`; `needs_extract: false`; `size_bytes` from the item; `source.url` and `source.added` (current UTC date); `tags: []`; `usb: false`; `duplicate_of: null`; `notes`. Unknown keys in an existing valid `meta.yaml` are preserved; an invalid `meta.yaml` aborts before any move.
 6. After the move the index is updated for that entry. If writing `meta.yaml` fails, the move is rolled back where possible and the failure is reported. Index update failures are logged; the next startup rebuild recovers the index.
+7. Automatic categorization from a download job uses the same defaults and move rules when the job finishes: the classification chosen at submission is the explicit user action that permits writing `meta.yaml`, and the item waits in `_inbound/` until that move. Only a single top-level downloaded result is categorized; failures remain in `_inbound/` with the job error visible.
 
 ## 9. Search
 
@@ -155,6 +167,7 @@ notes: ""
 
 ## 14. Changelog
 
+- v0.17: download web form on `/` (`POST /downloads`) and optional all-or-nothing classification fields (`platform`, `kind`, `group`) on the form and `POST /api/inbox`; schema v5 stores category intent/outcome on jobs and the worker auto-categorizes the single downloaded result after `done`, records path or error, leaves failed categorizations in `_inbound/` and retries pending work after restart.
 - v0.16: container image bundles the USB mirror scripts and the app synchronizes them into `<ARCHIVE_ROOT>\_tools\` on startup (managed files updated atomically, other files preserved, sync errors non-fatal).
 - v0.15: USB mirror writes below `<DriveRoot>\<TargetFolder>` (default `RetroArchive`) with reserved Windows device name validation, apply-only target creation, disjointness checked against the target folder, and `/MIR` limited to the target folder; omitted `-Drive` lists local fixed/removable drives from `Win32_LogicalDisk`, hides network/system/source drives and preselects a unique marker drive; `.cmd` pauses at the end.
 - v0.14: USB mirror excludes bare `@eaDir` at every level in full and `-UsbOnly` jobs; underscore directories and `#recycle` remain archive-root only.
