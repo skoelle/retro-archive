@@ -96,7 +96,9 @@ offers optional classification (`platform`, `kind`, `target group`):
   the download remains `done`, the file stays in `_inbound/`, and the job shows the
   categorization error for manual follow-up.
 - Partial classification selections are rejected. Duplicate URLs show the existing job
-  number; use `POST /api/inbox` with `force: true` to download a finished URL again.
+  number. Tick **Download again** to queue a URL whose previous job is `done`; active
+  `queued` or `running` jobs still return a conflict. The same `force` behavior is
+  available on `POST /api/inbox`.
 
 ### iPhone Shortcut
 

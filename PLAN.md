@@ -63,6 +63,8 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   Inbound hidden-prefix fix: `/inbound` hides only `.aria2`, `.DS_Store`, `@eaDir` and
   `#recycle`, lists items starting with `_` or `.`, and sanitizes target entry names by
   stripping leading `_`, `.` and spaces while rejecting empty results.
+  Web download form force option: the landing-page form adds a **Download again**
+  checkbox that re-queues `done` URLs while active jobs still return `409`.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -130,6 +132,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Editing `platform` moves the entry folder into the new platform folder.** Reason: the filesystem taxonomy is the source of truth, so a metadata-only platform change would leave path and index inconsistent. The move is conflict-safe and rolled back if the sidecar write fails; case-insensitive spelling reuse avoids duplicate level-2 folders without renaming existing folders.
 - **USB mirror drive listing filters local disks in WMI and probes the marker before volume details.** Reason: an unfiltered `Win32_LogicalDisk` query touches mapped network drives and slows down or blocks the first prompt; a server-side `DriveType` 2/3 filter avoids network reads, and a unique marker drive can be used after querying only its details. A missing marker still refuses by default and is created only after an explicit `y` prompt following the source, drive and target checks; `CreateNew` never overwrites an existing path.
 - **Inbound listing hides only aria2/system names, while target entry names are sanitized.** Reason: downloads and imports may legitimately start with `_` or `.`, so hiding every hidden-prefix name loses user items; the scanner still skips hidden-prefix archive folders, so categorization strips leading `_`, `.` and spaces from the target entry name and rejects an empty result.
+- **The web download form exposes `force` as a Download again checkbox.** Reason: re-downloading a finished URL should not require the API; the form passes the flag to the same queue duplicate rules, so only `done` jobs are re-queued and active jobs remain conflicts.
 
 ## Open points
 

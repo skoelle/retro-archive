@@ -133,11 +133,12 @@ def _form_bool(value: str) -> bool:
     return (value or "").strip().lower() in ("1", "true", "on", "yes")
 
 
-def _download_form() -> dict[str, str]:
+def _download_form() -> dict[str, object]:
     return {
         "url": "",
         "title": "",
         "note": "",
+        "force": False,
         "platform": "",
         "kind": "",
         "group": "",
@@ -159,7 +160,7 @@ def _validation_message(exc: ValidationError) -> str:
 def _index_context(
     request: Request,
     *,
-    form: dict[str, str] | None = None,
+    form: dict[str, object] | None = None,
     message: str | None = None,
     error: str | None = None,
     queued: int = 0,
@@ -295,6 +296,7 @@ def create_app(
         url: str = Form(""),
         title: str = Form(""),
         note: str = Form(""),
+        force: bool = Form(False),
         platform: str = Form(""),
         kind: str = Form(""),
         group: str = Form(""),
@@ -303,6 +305,7 @@ def create_app(
             "url": url,
             "title": title,
             "note": note,
+            "force": force,
             "platform": platform,
             "kind": kind,
             "group": group,
@@ -312,6 +315,7 @@ def create_app(
                 url=url,
                 title=title,
                 note=note,
+                force=force,
                 platform=platform,
                 kind=kind,
                 group=group,
@@ -328,6 +332,7 @@ def create_app(
             payload.url,
             payload.title,
             payload.note,
+            force=payload.force,
             platform=payload.platform,
             kind=payload.kind,
             group=payload.group,

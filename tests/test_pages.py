@@ -25,8 +25,9 @@ def test_index_page_has_download_form(client):
     r = client.get("/")
     assert r.status_code == 200
     assert 'action="/downloads"' in r.text
-    for name in ("url", "title", "note", "platform", "kind", "group"):
+    for name in ("url", "title", "note", "force", "platform", "kind", "group"):
         assert f'name="{name}"' in r.text
+    assert "Download again" in r.text
     assert 'list="platform-options"' in r.text
     assert "Optional categorization" in r.text
     assert 'value="collection"' in r.text
@@ -126,6 +127,43 @@ def test_download_form_reports_duplicate(client):
     assert 'class="flash error"' in duplicate.text
     assert "already queued or finished as job #1" in duplicate.text
     assert len(client.app.state.queue.list_jobs()) == 1
+
+
+def test_download_form_force_redownloads_only_done_jobs(client):
+    first = client.post(
+        "/downloads",
+        data={"url": "https://example.org/again.zip"},
+        follow_redirects=False,
+    )
+    assert first.status_code == 303
+    active = client.post(
+        "/downloads",
+        data={"url": "https://example.org/again.zip", "force": "true"},
+    )
+    assert active.status_code == 409
+    assert len(client.app.state.queue.list_jobs()) == 1
+
+    with db.session_scope() as conn:
+        conn.execute("UPDATE jobs SET status = 'done' WHERE id = 1")
+    blocked = client.post(
+        "/downloads",
+        data={"url": "https://example.org/again.zip"},
+    )
+    assert blocked.status_code == 409
+    forced = client.post(
+        "/downloads",
+        data={
+            "url": "https://example.org/again.zip",
+            "title": "Again",
+            "force": "true",
+        },
+        follow_redirects=False,
+    )
+    assert forced.status_code == 303
+    jobs = client.app.state.queue.list_jobs()
+    assert len(jobs) == 2
+    assert jobs[0]["title"] == "Again" and jobs[0]["status"] == "queued"
+    assert jobs[1]["status"] == "done"
 
 
 def test_dismiss_failed_job_via_htmx_and_redirect(client, cfg):

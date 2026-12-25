@@ -64,7 +64,12 @@
         Note (optional)
         <input type="text" name="note" value="{{ form.note }}" maxlength="2000">
       </label>
+      <label class="download-force">
+        <input type="checkbox" name="force" value="true" {% if form.force %}checked{% endif %}>
+        Download again
+      </label>
     </div>
+    <p class="muted">Download again only applies when the URL is already finished; active jobs still return a conflict.</p>
     <fieldset class="category-prefill">
       <legend>Optional categorization</legend>
       <p class="muted">Set all three fields to move the downloaded item automatically after completion. Leave all three empty to categorize it later under Inbound.</p>
