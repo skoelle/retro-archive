@@ -227,9 +227,10 @@ _logos/
   `Atari ST`, `atari_st` and `atari-st.png` belong together.
 - Device logos also match the canonical names and aliases configured in
   `<CONFIG_DIR>/devices.yaml`; a direct filename match works without a config entry.
-- Logos appear in `/archive` group overview/headings and device badges, and in `/search`
-  results next to platforms and device badges. Missing logos simply render without an
-  image; unknown files, symlinks and hidden names are ignored.
+- Logos appear in `/archive` group overview/headings, entry cards (large at the bottom
+  right) and device badges, and in `/search` results next to platforms and device badges.
+  Missing logos simply render without an image; unknown files, symlinks and hidden names
+  are ignored.
 - The `_logos/` folder starts with `_`, so the scanner skips it. Changes are picked up
   without a restart; no `meta.yaml` or index entry is needed.
 

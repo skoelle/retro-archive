@@ -666,7 +666,6 @@ footer a {
 }
 
 .archive-group {
-  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -680,18 +679,6 @@ footer a {
   color: inherit;
   font-size: 0.9rem;
   text-decoration: none;
-}
-
-.archive-group.has-logo {
-  padding-bottom: 3.25em;
-}
-
-.group-card-logo {
-  position: absolute;
-  right: 0.6rem;
-  bottom: 0.45rem;
-  height: 2.3em;
-  max-width: 9em;
 }
 
 a.archive-group:hover,
@@ -725,9 +712,20 @@ a.archive-group:focus-visible {
   color: var(--ok-fg);
 }
 
-.entry-actions {
+.entry-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.55rem 0.75rem;
   margin-top: auto;
   padding-top: 0.55rem;
+}
+
+.entry-platform-logo {
+  height: 2.07rem;
+  max-width: 8.1rem;
+  margin-left: auto;
 }
 
 .button.small {
