@@ -165,6 +165,24 @@ def test_jobs_partial_renders_category_states(client):
     assert pending["id"] != categorizing["id"]
 
 
+def test_dismiss_button_only_for_failed_and_cancelled_jobs(client):
+    queue = client.app.state.queue
+    ids: dict[str, int] = {}
+    for status in ("queued", "running", "done", "failed", "cancelled"):
+        job, _ = queue.enqueue(f"https://example.org/{status}.zip")
+        with db.session_scope() as conn:
+            conn.execute(
+                "UPDATE jobs SET status = ? WHERE id = ?", (status, job["id"])
+            )
+        ids[status] = job["id"]
+    r = client.get("/partials/jobs")
+    for status in ("failed", "cancelled"):
+        assert f'action="/jobs/{ids[status]}/dismiss"' in r.text
+        assert f'hx-post="/jobs/{ids[status]}/dismiss"' in r.text
+    for status in ("queued", "running", "done"):
+        assert f"/jobs/{ids[status]}/dismiss" not in r.text
+
+
 def test_job_title_is_escaped(client):
     client.app.state.queue.enqueue("https://example.org/x.zip", title="<script>alert(1)</script>")
     r = client.get("/partials/jobs")

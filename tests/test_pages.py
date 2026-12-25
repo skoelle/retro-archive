@@ -127,6 +127,39 @@ def test_download_form_reports_duplicate(client):
     assert len(client.app.state.queue.list_jobs()) == 1
 
 
+def test_dismiss_failed_job_via_htmx_and_redirect(client, cfg):
+    queue = client.app.state.queue
+    failed, _ = queue.enqueue("https://example.org/failed.zip", title="Failed")
+    cancelled, _ = queue.enqueue("https://example.org/cancelled.zip", title="Cancelled")
+    done, _ = queue.enqueue("https://example.org/done.zip", title="Done")
+    with db.session_scope() as conn:
+        conn.execute("UPDATE jobs SET status = 'failed' WHERE id = ?", (failed["id"],))
+        conn.execute(
+            "UPDATE jobs SET status = 'cancelled' WHERE id = ?", (cancelled["id"],)
+        )
+        conn.execute("UPDATE jobs SET status = 'done' WHERE id = ?", (done["id"],))
+    cfg.inbound_dir.mkdir(parents=True, exist_ok=True)
+    inbound_file = cfg.inbound_dir / "failed.zip"
+    inbound_file.write_bytes(b"keep")
+
+    r = client.post(f"/jobs/{failed['id']}/dismiss", headers={"HX-Request": "true"})
+    assert r.status_code == 200
+    assert "<html" not in r.text
+    assert "Failed" not in r.text
+    assert "Cancelled" in r.text
+    assert inbound_file.read_bytes() == b"keep"
+
+    redirect = client.post(f"/jobs/{cancelled['id']}/dismiss", follow_redirects=False)
+    assert redirect.status_code == 303
+    assert redirect.headers["location"] == "/#downloads"
+
+    refused = client.post(f"/jobs/{done['id']}/dismiss")
+    assert refused.status_code == 409
+    assert "Only failed or cancelled jobs can be dismissed." in refused.text
+    assert client.post("/jobs/999999/dismiss").status_code == 409
+    assert [job["id"] for job in queue.list_jobs()] == [done["id"]]
+
+
 def test_inbound_page_lists_items_and_htmx_forms(sample_client):
     client, _cfg, _fake = sample_client
     r = client.get("/inbound")

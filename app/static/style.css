@@ -168,6 +168,10 @@ main {
   overflow-wrap: anywhere;
 }
 
+.job-dismiss {
+  margin-left: auto;
+}
+
 .job-url,
 .job-meta {
   margin: 0.35rem 0 0;

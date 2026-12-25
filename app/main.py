@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
-from fastapi import BackgroundTasks, FastAPI, Form, Request
+from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -350,6 +350,21 @@ def create_app(
         return templates.TemplateResponse(
             request, "partials/jobs.html", {"title": "Retro Archive", "jobs": jobs}
         )
+
+    @app.post("/jobs/{job_id}/dismiss")
+    async def dismiss_job(request: Request, job_id: int):
+        queue = request.app.state.queue
+        if not queue.dismiss(job_id):
+            raise HTTPException(
+                status_code=409,
+                detail="Only failed or cancelled jobs can be dismissed.",
+            )
+        if request.headers.get("HX-Request") == "true":
+            jobs = queue.list_jobs()
+            return templates.TemplateResponse(
+                request, "partials/jobs.html", {"title": "Retro Archive", "jobs": jobs}
+            )
+        return RedirectResponse("/#downloads", status_code=303)
 
     @app.get("/inbound", response_class=HTMLResponse)
     async def inbound_page(request: Request) -> HTMLResponse:

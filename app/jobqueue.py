@@ -147,6 +147,18 @@ class JobQueue:
             ).fetchall()
         return [job_to_dict(row) for row in rows]
 
+    def dismiss(self, job_id: int) -> bool:
+        """Delete a failed or cancelled job row; never touches files or other statuses."""
+        with session_scope() as conn:
+            cur = conn.execute(
+                "DELETE FROM jobs WHERE id = ? AND status IN ('failed', 'cancelled')",
+                (job_id,),
+            )
+            removed = cur.rowcount > 0
+        if removed:
+            log.info("dismissed job %s", job_id)
+        return removed
+
     def _claim_next(self) -> dict[str, Any] | None:
         with session_scope() as conn:
             row = conn.execute(

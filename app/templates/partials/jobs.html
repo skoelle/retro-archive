@@ -5,6 +5,18 @@
     <div class="job-head">
       <span class="badge job-status {{ job.status }}">{{ job.status }}</span>
       <span class="job-title">{{ job.title or job.url }}</span>
+      {% if job.status in ("failed", "cancelled") %}
+      <form
+        class="job-dismiss"
+        method="post"
+        action="/jobs/{{ job.id }}/dismiss"
+        hx-post="/jobs/{{ job.id }}/dismiss"
+        hx-target="#job-list"
+        hx-swap="innerHTML"
+      >
+        <button type="submit" class="button secondary small">Dismiss</button>
+      </form>
+      {% endif %}
     </div>
     {% if job.title %}
     <p class="job-url">{{ job.url }}</p>

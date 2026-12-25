@@ -352,6 +352,37 @@ def test_enqueue_duplicate_rules_and_listing(tmp_path, clean_env, fake_aria2: Fa
         asyncio.run(client.aclose())
 
 
+def test_dismiss_only_removes_failed_and_cancelled_jobs(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    client = fake_aria2.client()
+    queue = JobQueue(cfg, client)
+    try:
+        ids: dict[str, int] = {}
+        for status in ("queued", "running", "done", "failed", "cancelled"):
+            job, _ = queue.enqueue(f"https://example.org/{status}.zip")
+            with db.session_scope() as conn:
+                conn.execute(
+                    "UPDATE jobs SET status = ? WHERE id = ?", (status, job["id"])
+                )
+            ids[status] = job["id"]
+
+        assert queue.dismiss(ids["failed"]) is True
+        assert queue.dismiss(ids["cancelled"]) is True
+        for status in ("queued", "running", "done"):
+            assert queue.dismiss(ids[status]) is False
+        assert queue.dismiss(999999) is False
+        assert {job["id"] for job in queue.list_jobs()} == {
+            ids["queued"],
+            ids["running"],
+            ids["done"],
+        }
+    finally:
+        asyncio.run(client.aclose())
+
+
 def test_enqueue_force_rules(tmp_path, clean_env, fake_aria2: FakeAria2):
     cfg = _settings(tmp_path)
     db.init_db(cfg.db_path)
