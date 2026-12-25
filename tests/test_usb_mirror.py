@@ -98,6 +98,22 @@ def test_drive_root_system_directories_are_excluded():
     assert "DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes)" in PS1
 
 
+def test_target_on_source_drive_or_overlapping_paths_is_refused():
+    assert "function Assert-TargetDisjoint" in PS1
+    assert "function Get-NormalizedDirectoryPath" in PS1
+    assert "[System.IO.Path]::GetPathRoot($sourceFull)" in PS1
+    assert "[System.IO.Path]::GetPathRoot($targetFull)" in PS1
+    assert "$sourceRoot.TrimEnd('\\') -ieq $targetRoot.TrimEnd('\\')" in PS1
+    assert "target drive is the same drive as the source" in PS1
+    assert "target and source paths overlap" in PS1
+    assert "StartsWith($targetPrefix" in PS1
+    assert "StartsWith($sourcePrefix" in PS1
+    assert "Assert-TargetDisjoint -SourcePath $Source -DriveRootValue $DriveRoot" in PS1
+    call_at = PS1.index("Assert-TargetDisjoint -SourcePath $Source -DriveRootValue $DriveRoot")
+    assert call_at < PS1.index("Dry-run preview (robocopy /L)")
+    assert call_at < PS1.index("$archiveRootExcludes = @(Get-ArchiveRootExcludes")
+
+
 def test_archive_root_excludes_are_root_only_and_dynamic():
     assert "_*" not in PS1
     assert "Get-ArchiveRootExcludes -SourceRoot $Source" in PS1

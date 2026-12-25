@@ -215,7 +215,9 @@ folder of the script (`<archive-root>`); `-Source <path>` overrides it.
   source.
 - Before every write the drive must exist, the marker must exist in the drive root, and
   the source must contain `_inbound` or at least one entry with `meta.yaml`; errors abort
-  without changes.
+  without changes. The script also refuses to run when the target is on the same drive
+  as the source or when source and destination paths overlap or are nested inside each
+  other.
 - Excluded directories are root-only: every direct child of `<archive-root>` whose name
   starts with `_` (read at runtime, for example `_inbound` and `_tools`) plus `@eaDir`
   and `#recycle` at the archive root. Nested folders inside entries (such as `__MACOSX`,
@@ -244,8 +246,9 @@ Use a temporary test folder as `<archive-root>` and an expendable exFAT USB driv
 5. Add an extra file to a copied entry and run `usb-mirror.cmd -Drive E -Apply -Delete`:
    the deletion preview and second confirmation appear; answer `N` first (nothing
    changes), then repeat and answer `y` (extras removed, marker remains).
-6. Check abort cases: missing marker, non-mount drive/letter, empty source, and
-   `-UsbOnly` without `usb: true` entries (message, exit 0, no deletion).
+6. Check abort cases: missing marker, non-mount drive/letter, source on the target
+   drive, overlapping source/target paths, empty source, and `-UsbOnly` without
+   `usb: true` entries (message, exit 0, no deletion).
 
 ## Troubleshooting
 

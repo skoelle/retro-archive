@@ -209,6 +209,37 @@ function Assert-SafeToWrite {
     }
 }
 
+function Get-NormalizedDirectoryPath {
+    param([string]$PathValue)
+    $full = [System.IO.Path]::GetFullPath($PathValue)
+    if ($full.Length -gt 3) {
+        return $full.TrimEnd('\')
+    }
+    return $full
+}
+
+function Assert-TargetDisjoint {
+    param(
+        [string]$SourcePath,
+        [string]$DriveRootValue
+    )
+    $sourceFull = Get-NormalizedDirectoryPath -PathValue $SourcePath
+    $targetFull = Get-NormalizedDirectoryPath -PathValue $DriveRootValue
+    $sourceRoot = [System.IO.Path]::GetPathRoot($sourceFull)
+    $targetRoot = [System.IO.Path]::GetPathRoot($targetFull)
+    if ($sourceRoot -and $targetRoot -and
+        $sourceRoot.TrimEnd('\') -ieq $targetRoot.TrimEnd('\')) {
+        throw "Refusing to mirror: target drive is the same drive as the source ($targetRoot)."
+    }
+    $sourcePrefix = $sourceFull.TrimEnd('\') + '\'
+    $targetPrefix = $targetFull.TrimEnd('\') + '\'
+    if ($sourceFull -ieq $targetFull -or
+        $sourceFull.StartsWith($targetPrefix, [System.StringComparison]::OrdinalIgnoreCase) -or
+        $targetFull.StartsWith($sourcePrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Refusing to mirror: target and source paths overlap.'
+    }
+}
+
 function Normalize-DriveRoot {
     param([string]$DriveValue)
     if ([string]::IsNullOrWhiteSpace($DriveValue)) {
@@ -349,6 +380,7 @@ $DriveRoot = Normalize-DriveRoot -DriveValue $Drive
 if (-not (Test-Path -LiteralPath $DriveRoot -PathType Container)) {
     throw "USB drive does not exist: $DriveRoot"
 }
+Assert-TargetDisjoint -SourcePath $Source -DriveRootValue $DriveRoot
 Assert-SafeToWrite -SourcePath $Source -DriveRootValue $DriveRoot -MarkerName $Marker
 
 $allEntries = @(Get-ArchiveEntries -RootPath $Source)
