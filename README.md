@@ -293,6 +293,13 @@ Build the image:
 docker build -t retro-archive .
 ```
 
+Optionally, a successful image push can notify a Watchtower HTTP API endpoint (for
+example `.../watchtower/nas/v1/update?container=retro-archive`) to restart the
+container: add the repository secrets `WEBHOOK_URL` and `WEBHOOK_TOKEN`. The build
+workflow then sends a `POST` with an `Authorization: Bearer <token>` header and waits
+(up to 10 minutes) for the response; the step fails unless the reply reports
+`summary.updated > 0`. Without the secrets nothing is sent.
+
 ## License
 
 MIT. See `LICENSE`.

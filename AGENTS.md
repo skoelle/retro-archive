@@ -83,7 +83,7 @@ Use `vim` in all examples, never `nano`.
 
 - After every phase: commit in small steps and `git push` to `origin`.
 - `.github/workflows/test.yml`: `ruff check .` and `pytest -q` on Python 3.12.
-- `.github/workflows/build.yml`: runs tests, builds `linux/amd64`, pushes to GHCR.
+- `.github/workflows/build.yml`: runs tests, builds `linux/amd64`, pushes to GHCR, and optionally notifies a Watchtower webhook via repository secrets `WEBHOOK_URL`/`WEBHOOK_TOKEN` (fails unless `summary.updated > 0`).
 - `renovate.json`: weekly updates, minor/patch automerge.
 - After every change run `ruff check .` and `pytest -q` before reporting it as done.
 
