@@ -165,6 +165,8 @@ Open `/inbound` to categorize items in `_inbound/`:
 
 - Direct children (files and folders) are listed with size, modification age and source.
   `.aria2` control files, symlinks and files reported by running aria2 jobs are hidden.
+- `_inbound/` is created at startup and recreated on demand before every download and
+  whenever `/inbound` is read, so it can recover if removed while the app is running.
 - Pick a platform (suggestions come from indexed entries), a kind and a target group,
   then **Categorize**.
 - A single file is wrapped into a new folder named after its stem and keeps its original

@@ -114,7 +114,7 @@ notes: ""
 
 ## 8. Inbound workflow
 
-1. An item lands directly in `_inbound/` (download or import). `/inbound` lists direct children with size, modification age (UTC mtime) and source. `.aria2` control files, symlinks, names ignored by the scanner and files reported by active aria2 jobs are hidden and cannot be categorized.
+1. An item lands directly in `_inbound/` (download or import). The app ensures `_inbound/` exists on startup, before accepting a download job and when listing inbound items; if it is missing at runtime, it is recreated on demand and creation failures are logged without blocking listing or queueing. `/inbound` lists direct children with size, modification age (UTC mtime) and source. `.aria2` control files, symlinks, names ignored by the scanner and files reported by active aria2 jobs are hidden and cannot be categorized.
 2. For a download, the newest `done` job whose `files` contains the item path or a path below it supplies `source.url`, and its `title` and `note` provide the initial values when non-empty. Imports have `source.url: null`, a title from the entry name and empty notes.
 3. The user picks `platform`, `kind` and the target group. `platform` is a single safe folder segment (no separators, traversal or reserved names); if it matches an existing indexed platform case-insensitively, the existing spelling is reused, otherwise the trimmed input is kept. `kind` is one of collection, game, roms, device_image, emulator, magazine, metadata, tool, other; the group is one of the fixed taxonomy groups.
 4. Target path is `<group>/<platform>/<entry name>`. A folder is moved as-is; a single file is wrapped into a folder named after its stem and keeps its original filename. Moves never overwrite an existing target: a conflict is reported and nothing is moved.
@@ -167,6 +167,7 @@ notes: ""
 
 ## 14. Changelog
 
+- v0.19: `_inbound/` is ensured on demand (startup, before download enqueue, and when scanning inbound items) so a runtime removal is healed automatically; creation failures are logged without blocking queueing or listing.
 - v0.18: aria2 download options set `file-allocation=none` per request so downloads into NFS/SMB/share mounts without `fallocate` support do not fail with aria2 error 17; no preallocation, existing no-overwrite/auto-rename rules stay unchanged.
 - v0.17: download web form on `/` (`POST /downloads`) and optional all-or-nothing classification fields (`platform`, `kind`, `group`) on the form and `POST /api/inbox`; schema v5 stores category intent/outcome on jobs and the worker auto-categorizes the single downloaded result after `done`, records path or error, leaves failed categorizations in `_inbound/` and retries pending work after restart.
 - v0.16: container image bundles the USB mirror scripts and the app synchronizes them into `<ARCHIVE_ROOT>\_tools\` on startup (managed files updated atomically, other files preserved, sync errors non-fatal).
