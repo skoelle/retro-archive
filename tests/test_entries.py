@@ -13,6 +13,7 @@ PATH = "01_Collections/Amiga/AmigaVision"
 VALID = {
     "title": "Valid Title",
     "kind": "collection",
+    "platform": "Amiga",
     "packaging": "folder",
     "tags_text": "",
     "notes": "",
@@ -60,6 +61,7 @@ def test_update_entry_preserves_unknown_keys_and_refreshes_index(
         PATH,
         title="New Archive Title",
         kind="tool",
+        platform="Amiga",
         packaging="image",
         tags_text="alpha, Beta, alpha,  two words ",
         notes="Updated notes",
@@ -103,6 +105,11 @@ def test_update_entry_preserves_unknown_keys_and_refreshes_index(
         {"title": "x" * 201},
         {"title": "bad\x00title"},
         {"kind": "bogus"},
+        {"platform": ""},
+        {"platform": "../escape"},
+        {"platform": "_workbench"},
+        {"platform": "bad/name"},
+        {"platform": "x" * 151},
         {"packaging": "zip"},
         {"tags_text": "x" * 101},
         {"tags_text": ",".join(f"tag{index}" for index in range(51))},
@@ -124,6 +131,69 @@ def test_update_entry_rejects_invalid_values_without_writing(
     assert meta_file.read_bytes() == before
     assert search.search_entries("AmigaVision 2024")["total"] == 1
     assert search.search_entries("Valid Title")["total"] == 0
+
+
+def test_update_entry_moves_folder_on_platform_change(tmp_path, sample_archive):
+    cfg = _indexed(tmp_path, sample_archive)
+    result = entries.update_entry(
+        cfg.archive_root,
+        PATH,
+        **{**VALID, "title": "Moved Title", "platform": "Atari ST"},
+    )
+    new_path = "01_Collections/Atari ST/AmigaVision"
+    assert result["path"] == new_path
+    assert result["platform"] == "Atari ST"
+    assert result["title"] == "Moved Title"
+    assert not (sample_archive / PATH).exists()
+    folder = sample_archive / new_path
+    assert folder.is_dir()
+    meta = sidecar.read_meta(folder)
+    assert meta["platform"] == "Atari ST"
+    assert meta["title"] == "Moved Title"
+    assert meta["custom_key"] == "keep me"
+    with db.session_scope() as conn:
+        rows = conn.execute("SELECT path FROM entries WHERE title = ?", ("Moved Title",)).fetchall()
+    assert [row["path"] for row in rows] == [new_path]
+    assert search.search_entries("Moved Title")["total"] == 1
+    assert search.search_entries("Moved Title", platform="Atari ST")["total"] == 1
+    assert search.search_entries("Moved Title", platform="Amiga")["total"] == 0
+    assert search.search_entries("AmigaVision 2024")["total"] == 0
+
+
+def test_update_entry_platform_change_reuses_existing_spelling(tmp_path, sample_archive):
+    cfg = _indexed(tmp_path, sample_archive)
+    result = entries.update_entry(
+        cfg.archive_root,
+        PATH,
+        **{**VALID, "platform": "atari st", "title": "Reused Spelling"},
+    )
+    assert result["platform"] == "atari st"
+    again = entries.update_entry(
+        cfg.archive_root,
+        result["path"],
+        **{**VALID, "platform": "Atari ST", "title": "Reused Spelling"},
+    )
+    assert again["platform"] == "atari st"
+    assert again["path"] == "01_Collections/atari st/AmigaVision"
+
+
+def test_update_entry_platform_conflict_leaves_everything_untouched(tmp_path, sample_archive):
+    cfg = _indexed(tmp_path, sample_archive)
+    existing = sample_archive / "01_Collections" / "Atari ST" / "AmigaVision"
+    existing.mkdir(parents=True)
+    (existing / "meta.yaml").write_text("schema: 1\ntitle: Existing\n", encoding="utf-8")
+    meta_file = sample_archive / PATH / "meta.yaml"
+    before = meta_file.read_bytes()
+    with pytest.raises(entries.EntryValidationError, match="target already exists"):
+        entries.update_entry(
+            cfg.archive_root,
+            PATH,
+            **{**VALID, "platform": "Atari ST", "title": "Should Not Move"},
+        )
+    assert meta_file.read_bytes() == before
+    assert (sample_archive / PATH).is_dir()
+    assert search.search_entries("AmigaVision 2024")["total"] == 1
+    assert search.search_entries("Should Not Move")["total"] == 0
 
 
 def test_update_entry_handles_invalid_paths_and_meta(tmp_path, sample_archive):

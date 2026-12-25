@@ -190,6 +190,23 @@ def rebuild_index(archive_root: Path) -> int | None:
     return len(rows)
 
 
+def remove_entry(relative_path: str) -> bool:
+    """Remove one entry and its FTS row by relative path. Never raises."""
+    try:
+        with session_scope() as conn:
+            existing = conn.execute(
+                "SELECT id FROM entries WHERE path = ?", (relative_path,)
+            ).fetchone()
+            if existing is None:
+                return True
+            conn.execute("DELETE FROM entries_fts WHERE rowid = ?", (existing["id"],))
+            conn.execute("DELETE FROM entries WHERE id = ?", (existing["id"],))
+    except Exception as exc:  # noqa: BLE001
+        log.exception("could not remove %s from index: %s", relative_path, exc)
+        return False
+    return True
+
+
 def index_entry(archive_root: Path, entry_dir: Path) -> bool:
     """Insert or update a single entry in the index. Never raises."""
     row = parse_entry(archive_root, entry_dir)

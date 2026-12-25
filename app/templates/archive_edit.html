@@ -20,8 +20,6 @@
   <dl class="entry-facts">
     <dt>Path</dt>
     <dd>{{ entry.path }}</dd>
-    <dt>Platform</dt>
-    <dd>{{ entry.platform or "Unassigned" }}</dd>
     <dt>Size</dt>
     <dd>{{ entry.size_bytes | human_bytes }}</dd>
     {% if entry.source_url %}
@@ -39,6 +37,18 @@
     Title
     <input type="text" name="title" value="{{ form.title }}" maxlength="200" required>
   </label>
+
+  <label>
+    Platform
+    <input type="text" name="platform" value="{{ form.platform }}" list="platform-options" maxlength="150" required>
+    <small>Changing the platform moves the entry folder to the new platform folder.</small>
+  </label>
+
+  <datalist id="platform-options">
+    {% for name in platforms %}
+    <option value="{{ name }}"></option>
+    {% endfor %}
+  </datalist>
 
   <label>
     Kind

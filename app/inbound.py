@@ -10,15 +10,15 @@ import stat
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
-from . import scanner
+from . import scanner, search
 from .aria2 import Aria2Client, Aria2Error
 from .config import Settings, ensure_inbound_dir
 from .db import session_scope
 from .models import ENTRY_KINDS, TAXONOMY_GROUPS
-from .paths import is_ignored, relative_inbound_path, safe_child
+from .paths import is_ignored, relative_inbound_path, safe_child, validate_segment
 from .sidecar import SidecarError, read_meta, update_meta
 
 log = logging.getLogger(__name__)
@@ -236,18 +236,10 @@ async def list_inbound(settings: Settings, client: Aria2Client) -> list[InboundI
 def _validate_segment(
     value: str, label: str, *, strip: bool = True, max_length: int = 150
 ) -> str:
-    cleaned = (value or "").strip() if strip else value or ""
-    if not cleaned or len(cleaned) > max_length:
-        raise InboundValidationError(f"{label} must be 1-{max_length} characters")
-    if any(ord(char) < 32 or ord(char) == 127 for char in cleaned):
-        raise InboundValidationError(f"{label} contains control characters")
-    if "/" in cleaned or "\\" in cleaned or "\x00" in cleaned:
-        raise InboundValidationError(f"{label} contains invalid characters")
-    if cleaned in (".", "..") or is_ignored(cleaned):
-        raise InboundValidationError(f"{label} is not allowed")
-    if len(PurePosixPath(cleaned).parts) != 1:
-        raise InboundValidationError(f"{label} must be a single folder name")
-    return cleaned
+    try:
+        return validate_segment(value, label, strip=strip, max_length=max_length)
+    except ValueError as exc:
+        raise InboundValidationError(str(exc)) from exc
 
 
 def normalize_category(
@@ -265,24 +257,6 @@ def normalize_category(
     if values[2] not in TAXONOMY_GROUPS:
         raise InboundValidationError("invalid target group")
     return platform_name, values[1], values[2]
-
-
-def _canonical_platform(platform: str) -> str:
-    """Reuse the existing spelling of a platform when it matches case-insensitively."""
-    try:
-        with session_scope() as conn:
-            rows = conn.execute(
-                "SELECT DISTINCT platform FROM entries WHERE platform != '' ORDER BY platform"
-            ).fetchall()
-    except Exception as exc:  # noqa: BLE001
-        log.warning("could not load existing platforms: %s", exc)
-        return platform
-    folded = platform.casefold()
-    for row in rows:
-        existing = str(row["platform"])
-        if existing.casefold() == folded:
-            return existing
-    return platform
 
 
 def _packaging(is_dir: bool, name: str) -> str:
@@ -437,7 +411,7 @@ async def categorize_item(
         raise InboundValidationError("invalid kind")
     if group not in TAXONOMY_GROUPS:
         raise InboundValidationError("invalid target group")
-    platform_name = _canonical_platform(_validate_segment(platform, "platform"))
+    platform_name = search.canonical_platform(_validate_segment(platform, "platform"))
     item_name = _validate_segment(item, "item", strip=False, max_length=255)
     active = await active_inbound_paths(settings, client)
     if _is_active(item_name, active):

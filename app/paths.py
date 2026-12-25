@@ -15,6 +15,24 @@ def is_ignored(name: str) -> bool:
     return not name or name.startswith(("_", ".")) or name in IGNORED_NAMES
 
 
+def validate_segment(
+    value: str, label: str, *, strip: bool = True, max_length: int = 150
+) -> str:
+    """Validate a single safe folder name segment."""
+    cleaned = (value or "").strip() if strip else value or ""
+    if not cleaned or len(cleaned) > max_length:
+        raise ValueError(f"{label} must be 1-{max_length} characters")
+    if any(ord(char) < 32 or ord(char) == 127 for char in cleaned):
+        raise ValueError(f"{label} contains control characters")
+    if "/" in cleaned or "\\" in cleaned or "\x00" in cleaned:
+        raise ValueError(f"{label} contains invalid characters")
+    if cleaned in (".", "..") or is_ignored(cleaned):
+        raise ValueError(f"{label} is not allowed")
+    if len(PurePosixPath(cleaned).parts) != 1:
+        raise ValueError(f"{label} must be a single folder name")
+    return cleaned
+
+
 def safe_child(root: Path, relative: str) -> Path:
     """Join a user-supplied relative path under root, rejecting traversal."""
     if not relative or "\x00" in relative or "\\" in relative:

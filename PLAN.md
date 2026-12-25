@@ -4,7 +4,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 
 ## Status
 
-- **Done:** SPEC v0.20, repository created. Phase 0 skeleton: infrastructure, app
+- **Done:** SPEC v0.21, repository created. Phase 0 skeleton: infrastructure, app
   skeleton with plain `sqlite3` index layer, `/healthz`, tests, README, MIT license.
   Phase 0b minimal UI: landing page on `/`, retro joystick favicon, and a live status
   badge (`ok`/`degraded`) derived from the database and archive folder checks.
@@ -121,6 +121,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Downloads request `file-allocation=none` from aria2.** Reason: archive roots frequently live on NFS, SMB or share/FUSE mounts where `fallocate` is unavailable and aria2's default `prealloc` fails with error 17; disabling file preallocation works everywhere while keeping `allow-overwrite=false` and `auto-file-renaming=true` intact.
 - **`_inbound/` is ensured on demand instead of only at startup.** Reason: the app never deletes the directory, but an external cleanup or mount change should not leave downloads and `/inbound` broken until restart; best-effort recreation logs failures without turning listing or queueing into errors.
 - **Failed and cancelled jobs can be dismissed; done jobs are not dismissible.** Reason: failed/cancelled rows are noise on the landing page and carry no source metadata, while done rows supply source linkage for inbound categorization and duplicate checks. Dismiss only deletes the job row in SQLite, never files, and refuses other statuses.
+- **Editing `platform` moves the entry folder into the new platform folder.** Reason: the filesystem taxonomy is the source of truth, so a metadata-only platform change would leave path and index inconsistent. The move is conflict-safe and rolled back if the sidecar write fails; case-insensitive spelling reuse avoids duplicate level-2 folders without renaming existing folders.
 
 ## Open points
 

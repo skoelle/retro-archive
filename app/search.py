@@ -99,6 +99,24 @@ def _distinct(column: str) -> list[str]:
     return [str(row[0]) for row in rows]
 
 
+def canonical_platform(platform: str) -> str:
+    """Reuse the existing spelling of a platform when it matches case-insensitively."""
+    try:
+        with session_scope() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT platform FROM entries WHERE platform != '' ORDER BY platform"
+            ).fetchall()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("could not load existing platforms: %s", exc)
+        return platform
+    folded = platform.casefold()
+    for row in rows:
+        existing = str(row["platform"])
+        if existing.casefold() == folded:
+            return existing
+    return platform
+
+
 def list_platforms() -> list[str]:
     """Return the platforms present in the index for filter selects."""
     return _distinct("platform")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from urllib.parse import urlencode
 
 import pytest
 from fastapi.testclient import TestClient
@@ -492,6 +493,8 @@ def test_archive_edit_page_prefills_and_links(sample_client):
     assert "Edit metadata" in r.text
     assert 'name="path" value="01_Collections/Amiga/AmigaVision"' in r.text
     assert 'name="title" value="AmigaVision 2024"' in r.text
+    assert 'name="platform" value="Amiga"' in r.text
+    assert 'list="platform-options"' in r.text
     assert '<option value="collection" selected>' in r.text
     assert '<option value="folder" selected>' in r.text
     assert 'name="tags" value="amiga, aga"' in r.text
@@ -510,6 +513,7 @@ def test_archive_edit_save_updates_archive_and_search(sample_client):
             "path": path,
             "title": "Edited Title",
             "kind": "tool",
+            "platform": "Amiga",
             "packaging": "image",
             "target_device": "MiSTer",
             "tags": "alpha, beta",
@@ -553,6 +557,67 @@ def test_archive_edit_save_updates_archive_and_search(sample_client):
     assert 'name="usb" value="true" checked' not in edit_page.text
 
 
+def test_archive_edit_platform_change_moves_entry(sample_client):
+    client, cfg, _fake = sample_client
+    path = "01_Collections/Amiga/AmigaVision"
+    r = client.post(
+        "/archive/edit",
+        data={
+            "path": path,
+            "title": "AmigaVision 2024",
+            "kind": "collection",
+            "platform": "Atari ST",
+            "packaging": "folder",
+            "target_device": "",
+            "tags": "amiga, aga",
+            "notes": "AGA demo pack",
+            "duplicate_of": "",
+            "usb": "true",
+            "needs_extract": "",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    new_path = "01_Collections/Atari ST/AmigaVision"
+    assert r.headers["location"] == f"/archive?{urlencode({'updated': new_path})}"
+    assert not (cfg.archive_root / path).exists()
+    assert (cfg.archive_root / new_path).is_dir()
+    meta = sidecar.read_meta(cfg.archive_root / new_path)
+    assert meta["platform"] == "Atari ST"
+    page = client.get(r.headers["location"])
+    assert page.status_code == 200
+    assert f"Updated {new_path}." in page.text
+    assert "Atari ST" in page.text
+    search = client.get("/search?q=AmigaVision&platform=Atari+ST")
+    assert "1 result found." in search.text
+    edit_page = client.get(f"/archive/edit?path={new_path}")
+    assert 'name="platform" value="Atari ST"' in edit_page.text
+
+
+def test_archive_edit_platform_conflict_keeps_entry(sample_client):
+    client, cfg, _fake = sample_client
+    path = "01_Collections/Amiga/AmigaVision"
+    conflict = cfg.archive_root / "01_Collections" / "Atari ST" / "AmigaVision"
+    conflict.mkdir(parents=True)
+    (conflict / "meta.yaml").write_text("schema: 1\ntitle: Existing\n", encoding="utf-8")
+    before = (cfg.archive_root / path / "meta.yaml").read_bytes()
+    r = client.post(
+        "/archive/edit",
+        data={
+            "path": path,
+            "title": "AmigaVision 2024",
+            "kind": "collection",
+            "platform": "Atari ST",
+            "packaging": "folder",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 400
+    assert "target already exists" in r.text
+    assert 'name="platform" value="Atari ST"' in r.text
+    assert (cfg.archive_root / path / "meta.yaml").read_bytes() == before
+
+
 def test_archive_edit_validation_error_keeps_meta(sample_client):
     client, cfg, _fake = sample_client
     path = "01_Collections/Amiga/AmigaVision"
@@ -563,6 +628,7 @@ def test_archive_edit_validation_error_keeps_meta(sample_client):
             "path": path,
             "title": "   ",
             "kind": "collection",
+            "platform": "Amiga",
             "packaging": "folder",
         },
         follow_redirects=False,
@@ -596,6 +662,7 @@ def test_archive_edit_escapes_html(sample_client):
             "path": path,
             "title": "<script>alert(1)</script>",
             "kind": "collection",
+            "platform": "Amiga",
             "packaging": "folder",
         },
         follow_redirects=False,

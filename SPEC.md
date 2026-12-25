@@ -74,7 +74,7 @@ notes: ""
 - Unknown keys are preserved on write.
 - Optional keys may be missing.
 - The app only writes `meta.yaml` on explicit user action (categorize, edit).
-- Editing (`/archive/edit`) updates `title`, `kind`, `packaging`, `target_device`, `needs_extract`, `tags`, `usb`, `duplicate_of` and `notes`. `platform`, `schema`, `size_bytes`, `source` and unknown keys are preserved/read-only. Invalid paths, invalid values or invalid YAML leave the file untouched; successful writes are atomic and refresh the index immediately.
+- Editing (`/archive/edit`) updates `title`, `kind`, `platform`, `packaging`, `target_device`, `needs_extract`, `tags`, `usb`, `duplicate_of` and `notes`. `schema`, `size_bytes`, `source` and unknown keys are preserved/read-only. Changing `platform` reuses an existing platform spelling case-insensitively, moves the entry folder to `<group>/<platform>/<entry>`, updates `meta.yaml` and the index, and fails without changes when the target already exists; entries outside the `<group>/<platform>/<entry>` layout and case-only folder differences do not move. Invalid paths, invalid values, conflicts or invalid YAML leave the file untouched; successful writes are atomic and refresh the index immediately.
 
 ## 6. Components
 
@@ -167,6 +167,7 @@ notes: ""
 
 ## 14. Changelog
 
+- v0.21: `/archive/edit` allows changing `platform`; a real platform change moves the entry folder to the new platform folder (case-insensitive reuse of existing spellings, conflict-safe, rollback on meta write failure) and refreshes the index for the new path.
 - v0.20: failed and cancelled download jobs can be dismissed from the landing page (`POST /jobs/{id}/dismiss`); only the job row is deleted, active/done jobs and files are untouched, and non-HTMX posts redirect back to the downloads section.
 - v0.19: `_inbound/` is ensured on demand (startup, before download enqueue, and when scanning inbound items) so a runtime removal is healed automatically; creation failures are logged without blocking queueing or listing.
 - v0.18: aria2 download options set `file-allocation=none` per request so downloads into NFS/SMB/share mounts without `fallocate` support do not fail with aria2 error 17; no preallocation, existing no-overwrite/auto-rename rules stay unchanged.

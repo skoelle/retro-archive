@@ -4,15 +4,16 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import stat
 import threading
 from pathlib import Path
 from typing import Any
 
-from . import scanner
+from . import scanner, search
 from .models import ENTRY_KINDS, PACKAGING_VALUES
-from .paths import safe_child
+from .paths import safe_child, validate_segment
 from .sidecar import SidecarError, read_meta, update_meta
 
 log = logging.getLogger(__name__)
@@ -154,12 +155,78 @@ def _parse_tags(value: str) -> list[str]:
     return tags
 
 
+def _validate_platform(platform: str) -> str:
+    try:
+        return validate_segment(platform, "platform")
+    except ValueError as exc:
+        raise EntryValidationError(str(exc)) from exc
+
+
+def _move_entry(
+    archive_root: Path,
+    folder: Path,
+    relative: Path,
+    platform: str,
+    fields: dict[str, Any],
+) -> tuple[Path, Path]:
+    parts = relative.parts
+    if len(parts) < 3:
+        raise EntryValidationError(
+            "platform change requires a <group>/<platform>/<entry> path"
+        )
+    target_parts = (parts[0], platform, *parts[2:])
+    target_rel = Path(*target_parts)
+    target_dir = archive_root.joinpath(*target_parts)
+    platform_dir = archive_root / parts[0] / platform
+    created_platform_dir = False
+    if os.path.lexists(platform_dir):
+        if platform_dir.is_symlink() or not platform_dir.is_dir():
+            raise EntryValidationError("target platform path is not a folder")
+        if os.path.lexists(target_dir):
+            raise EntryValidationError(f"target already exists: {target_rel.as_posix()}")
+    else:
+        try:
+            platform_dir.mkdir()
+        except OSError as exc:
+            raise EntryValidationError(f"could not create platform folder: {exc}") from exc
+        created_platform_dir = True
+    try:
+        os.rename(folder, target_dir)
+    except OSError as exc:
+        if created_platform_dir:
+            try:
+                platform_dir.rmdir()
+            except OSError:
+                log.warning("could not remove created platform folder %s", platform_dir)
+        raise EntryValidationError(f"could not move entry: {exc}") from exc
+    try:
+        update_meta(target_dir, fields)
+    except SidecarError as exc:
+        try:
+            os.rename(target_dir, folder)
+        except OSError as rollback_exc:
+            log.error("rollback failed for %s: %s", target_dir, rollback_exc)
+        else:
+            if created_platform_dir:
+                try:
+                    platform_dir.rmdir()
+                except OSError:
+                    log.warning("could not remove created platform folder %s", platform_dir)
+        raise EntryValidationError(f"could not write meta.yaml: {exc}") from exc
+    if not scanner.remove_entry(relative.as_posix()):
+        log.warning("moved %s but old index row removal failed", folder)
+    if not scanner.index_entry(archive_root, target_dir):
+        log.warning("moved %s but index update failed", target_dir)
+    return target_rel, target_dir
+
+
 def update_entry(
     archive_root: Path,
     relative_path: str,
     *,
     title: str,
     kind: str,
+    platform: str,
     packaging: str,
     tags_text: str,
     notes: str,
@@ -173,6 +240,7 @@ def update_entry(
     clean_kind = (kind or "").strip()
     if clean_kind not in ENTRY_KINDS:
         raise EntryValidationError("invalid kind")
+    clean_platform = _validate_platform(platform)
     clean_packaging = (packaging or "").strip()
     if clean_packaging not in PACKAGING_VALUES:
         raise EntryValidationError("invalid packaging")
@@ -184,20 +252,33 @@ def update_entry(
         raise EntryValidationError("notes must not contain NUL bytes")
     clean_device = _validate_optional(target_device, "target device", MAX_DEVICE_LENGTH)
     clean_duplicate = _validate_optional(duplicate_of, "duplicate_of", MAX_DUPLICATE_LENGTH)
-    fields: dict[str, Any] = {
-        "title": clean_title,
-        "kind": clean_kind,
-        "packaging": clean_packaging,
-        "target_device": clean_device,
-        "tags": clean_tags,
-        "notes": clean_notes,
-        "usb": bool(usb),
-        "needs_extract": bool(needs_extract),
-        "duplicate_of": clean_duplicate,
-    }
     with _ENTRY_LOCK:
         folder = _entry_folder(archive_root, relative_path)
-        _read_existing(folder)
+        meta = _read_existing(folder)
+        current_platform = _text(meta.get("platform"))
+        clean_platform = search.canonical_platform(clean_platform)
+        fields: dict[str, Any] = {
+            "title": clean_title,
+            "kind": clean_kind,
+            "platform": clean_platform,
+            "packaging": clean_packaging,
+            "target_device": clean_device,
+            "tags": clean_tags,
+            "notes": clean_notes,
+            "usb": bool(usb),
+            "needs_extract": bool(needs_extract),
+            "duplicate_of": clean_duplicate,
+        }
+        relative = folder.relative_to(archive_root)
+        parts = relative.parts
+        platform_changed = clean_platform.casefold() != current_platform.casefold()
+        if platform_changed and (
+            len(parts) < 3 or clean_platform.casefold() != parts[1].casefold()
+        ):
+            target_rel, target_dir = _move_entry(
+                archive_root, folder, relative, clean_platform, fields
+            )
+            return _load_folder(archive_root, target_rel.as_posix(), target_dir)
         try:
             update_meta(folder, fields)
         except SidecarError as exc:
