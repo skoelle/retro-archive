@@ -9,9 +9,11 @@ import httpx
 import pytest
 
 from app.aria2 import (
+    PROGRESS_STATUS_KEYS,
     Aria2Client,
     Aria2Error,
     Aria2Status,
+    Aria2TransportError,
     build_request,
     download_options,
     parse_response,
@@ -188,6 +190,49 @@ def test_tell_status_follows_scripted_transitions(fake_aria2: FakeAria2, tmp_pat
     first, second = asyncio.run(scenario())
     assert first.status == "active" and first.completed_bytes == 40
     assert second.status == "complete" and second.completed_bytes == 100
+
+
+def test_tell_status_with_keys_and_force_remove(fake_aria2: FakeAria2, tmp_path: Path):
+    async def scenario():
+        client = fake_aria2.client()
+        try:
+            gid = await client.add_uri("https://example.org/file.zip", tmp_path)
+            lean = await client.tell_status(gid, keys=PROGRESS_STATUS_KEYS)
+            removed = await client.force_remove(gid)
+            return gid, lean, removed
+        finally:
+            await client.aclose()
+
+    gid, lean, removed = asyncio.run(scenario())
+    assert gid == "gid-1" and removed == gid
+    assert lean.total_bytes == 100 and lean.files == ()
+    tell_call = next(c for c in fake_aria2.calls if c["method"] == "aria2.tellStatus")
+    assert tell_call["params"] == [gid, list(PROGRESS_STATUS_KEYS)]
+    remove_call = next(c for c in fake_aria2.calls if c["method"] == "aria2.forceRemove")
+    assert remove_call["params"] == [gid]
+    async def missing():
+        client = fake_aria2.client()
+        try:
+            await client.tell_status(gid)
+        finally:
+            await client.aclose()
+
+    with pytest.raises(Aria2Error, match="not found"):
+        asyncio.run(missing())
+
+
+def test_transport_timeout_detail_is_preserved(fake_aria2: FakeAria2):
+    fake_aria2.transport_error = httpx.ReadTimeout("")
+
+    async def scenario():
+        client = fake_aria2.client()
+        try:
+            await client.tell_status("gid-1")
+        finally:
+            await client.aclose()
+
+    with pytest.raises(Aria2TransportError, match="aria2 request failed: ReadTimeout"):
+        asyncio.run(scenario())
 
 
 def test_rpc_error_raises(fake_aria2: FakeAria2):

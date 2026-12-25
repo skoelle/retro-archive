@@ -6,6 +6,7 @@ import asyncio
 import json
 from pathlib import Path
 
+import httpx
 import pytest
 
 from app import db, guides, sidecar
@@ -1102,6 +1103,63 @@ def test_multi_url_job_downloads_sequentially_and_auto_categorizes(
         if call["method"] == "aria2.tellStatus" and call["params"] == ["gid-1"]
     )
     assert first_poll < second_add
+
+
+def test_transport_error_stops_remaining_items_and_removes_gid(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    second = "https://example.org/second.zip"
+    fake_aria2.method_errors["aria2.tellStatus"] = {"code": 1, "message": "rpc down"}
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            queue.enqueue(URL, title="Pack", urls=[URL, second])
+            assert await queue.process_one() is True
+            return queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    job = asyncio.run(scenario())
+    assert job["status"] == "failed"
+    assert f"{URL}: aria2 error 1: rpc down" in job["error"]
+    assert second not in job["error"]
+    assert job["files"] == [] and job["category_status"] is None
+    add_calls = [c for c in fake_aria2.calls if c["method"] == "aria2.addUri"]
+    assert [c["params"][0] for c in add_calls] == [[URL]]
+    remove_calls = [c for c in fake_aria2.calls if c["method"] == "aria2.forceRemove"]
+    assert [c["params"] for c in remove_calls] == [["gid-1"]]
+
+
+def test_failed_cleanup_blocks_until_force_remove_recovers(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    fake_aria2.method_errors["aria2.tellStatus"] = {"code": 1, "message": "rpc timeout"}
+    fake_aria2.method_transport_errors["aria2.forceRemove"] = httpx.ConnectError("aria2 down")
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            queue.enqueue(URL, title="Pack", urls=[URL, "https://example.org/second.zip"])
+            assert await queue.process_one() is True
+            blocked = not await queue._flush_pending_removals()
+            pending = set(queue._pending_removals)
+            fake_aria2.method_transport_errors.pop("aria2.forceRemove", None)
+            recovered = await queue._flush_pending_removals()
+            return blocked, pending, recovered, set(queue._pending_removals)
+        finally:
+            await client.aclose()
+
+    blocked, pending, recovered, remaining = asyncio.run(scenario())
+    assert blocked is True and pending == {"gid-1"}
+    assert recovered is True and remaining == set()
+    assert "gid-1" not in fake_aria2.statuses
 
 
 def test_multi_url_job_continues_after_one_failure_and_keeps_folder(

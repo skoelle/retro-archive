@@ -108,6 +108,9 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   provenance.
   Direct `.torrent` URLs: single-URL `http(s)`/`ftp` URLs ending in `.torrent` with
   aria2 `follow-torrent=mem` in addition to no-seeding/no-metadata options.
+  Torrent RPC reliability: 120-second aria2 timeout, lean `tellStatus` keys during
+  polling with full file list only on completion, `forceRemove` cleanup on transport
+  errors with remaining items skipped, and worker pause while cleanup retries.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -197,6 +200,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Multi-URL jobs download sequentially into one title folder and store per-URL state in `jobs.items` (schema v9).** Reason: one entry can contain many files without creating one job per file; the safe title is both staging folder and entry name, sequential downloads keep progress predictable and reuse the single worker, and per-URL GIDs/status/files allow recovery and precise duplicate checks. Active staging folders are hidden as a whole, and any failed URL keeps completed files for manual handling instead of partially categorizing the entry.
 - **Single-URL magnet downloads reuse the existing aria2 sidecar instead of a second torrent container.** Reason: aria2 already supports BitTorrent and shares `/archive`; per-request `seed-time=0` and `bt-save-metadata=false` prevent seeding after completion and stray `.torrent` files, while no BitTorrent ports are published. Magnets stay single-URL jobs so the torrent's own top-level folder becomes the entry folder; the magnet remains as `source.url` provenance.
 - **Direct `.torrent` URLs are single-URL torrent jobs followed in memory.** Reason: users may have a `.torrent` link instead of a magnet; `follow-torrent=mem` makes aria2 parse the fetched torrent without leaving a `.torrent` file in `_inbound/`, and `seed-time=0` keeps the same no-seeding guarantee. Restricting to single URLs avoids nested torrent folders inside multi-file staging.
+- **Don't fail jobs on short aria2 RPC stalls and never leave orphan downloads behind.** Reason: BitTorrent metadata and `tellStatus` with tens of thousands of files can block aria2 beyond 10 seconds; a 10-second timeout marked jobs failed while aria2 kept downloading, so the worker started further torrents in parallel. A 120-second timeout, lean progress queries without file lists, fetching files only on completion, and `forceRemove` plus a worker pause on transport errors keep at most one untracked download from surviving and preserve strict sequential processing.
 
 ## Open points
 

@@ -11,7 +11,7 @@ import sqlite3
 from typing import Any
 
 from . import guides
-from .aria2 import Aria2Client
+from .aria2 import Aria2Client, Aria2Error, Aria2TransportError
 from .config import Settings, ensure_inbound_dir
 from .db import session_scope, utc_iso
 from .inbound import (
@@ -50,6 +50,7 @@ class JobQueue:
         self._wakeup = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._pending_removals: set[str] = set()
 
     async def start(self) -> None:
         self._loop = asyncio.get_running_loop()
@@ -274,6 +275,7 @@ class JobQueue:
             for item in items:
                 if item["status"] in TERMINAL_STATUSES:
                     continue
+                transport_failure = False
                 async for progress in run_job(
                     self.client,
                     item["url"],
@@ -297,6 +299,17 @@ class JobQueue:
                     )
                     if progress.status == "done":
                         item["files"] = list(progress.files)
+                    if progress.transport_error:
+                        transport_failure = True
+                        cleanup_gid = item["gid"] or progress.gid
+                        if cleanup_gid:
+                            await self._cleanup_gid(cleanup_gid)
+                        for other in items:
+                            if other is item or other["status"] in TERMINAL_STATUSES:
+                                continue
+                            other["status"] = "cancelled"
+                            other["error"] = "not started after aria2 transport error"
+                        break
                     final_status, _files, final_error = self._item_result(items)
                     if final_status is not None:
                         self._save_items(
@@ -316,6 +329,8 @@ class JobQueue:
                             gid=current_gid,
                             final=False,
                         )
+                if transport_failure:
+                    break
             final_status, _files, final_error = self._item_result(items)
             if final_status is None:
                 final_status, final_error = "failed", "download did not complete"
@@ -347,6 +362,25 @@ class JobQueue:
         await self._categorize_job(job_id)
         return True
 
+    async def _cleanup_gid(self, gid: str) -> bool:
+        try:
+            await self.client.force_remove(gid)
+        except Aria2TransportError as exc:
+            log.warning("aria2 cleanup failed for %s: %s", gid, exc)
+            self._pending_removals.add(gid)
+            return False
+        except Aria2Error as exc:
+            log.warning("aria2 did not remove %s: %s", gid, exc)
+        return True
+
+    async def _flush_pending_removals(self) -> bool:
+        if not self._pending_removals:
+            return True
+        for gid in list(self._pending_removals):
+            if await self._cleanup_gid(gid):
+                self._pending_removals.discard(gid)
+        return not self._pending_removals
+
     def _load_items(self, job_id: int) -> list[dict[str, Any]]:
         with session_scope() as conn:
             row = conn.execute(
@@ -363,19 +397,25 @@ class JobQueue:
         if any(item["status"] not in TERMINAL_STATUSES for item in items):
             return None, [], None
         files: list[str] = []
-        errors: list[str] = []
+        failed_errors: list[str] = []
+        cancelled_errors: list[str] = []
         for item in items:
             if item["status"] == "done":
                 for relative in item["files"]:
                     if relative not in files:
                         files.append(relative)
-            else:
-                message = item["error"] or (
-                    "download failed" if item["status"] == "failed" else "removed from aria2"
-                )
+                continue
+            if item["status"] == "failed":
+                message = item["error"] or "download failed"
                 if len(items) > 1:
                     message = f"{item['url']}: {message}"
-                errors.append(message)
+                failed_errors.append(message)
+            else:
+                message = item["error"] or "removed from aria2"
+                if len(items) > 1:
+                    message = f"{item['url']}: {message}"
+                cancelled_errors.append(message)
+        errors = failed_errors or cancelled_errors
         if not errors:
             return "done", files, None
         status = "failed" if any(item["status"] == "failed" for item in items) else "cancelled"
@@ -522,6 +562,9 @@ class JobQueue:
         while True:
             self._wakeup.clear()
             try:
+                if not await self._flush_pending_removals():
+                    await asyncio.sleep(min(WAKEUP_TIMEOUT, 1.0))
+                    continue
                 categorized = await self.process_pending_category()
                 processed = await self.process_one()
             except asyncio.CancelledError:

@@ -11,7 +11,16 @@ from urllib.parse import urlsplit
 
 import httpx
 
-DEFAULT_TIMEOUT = 10.0
+DEFAULT_TIMEOUT = 120.0
+PROGRESS_STATUS_KEYS = (
+    "gid",
+    "status",
+    "totalLength",
+    "completedLength",
+    "dir",
+    "errorCode",
+    "errorMessage",
+)
 
 
 def torrent_url_kind(url: str) -> str | None:
@@ -33,6 +42,10 @@ def torrent_url_kind(url: str) -> str | None:
 
 class Aria2Error(RuntimeError):
     """aria2 transport, protocol or JSON-RPC error."""
+
+
+class Aria2TransportError(Aria2Error):
+    """aria2 could not be reached or returned an unusable HTTP/JSON response."""
 
 
 @dataclass(frozen=True)
@@ -143,9 +156,11 @@ class Aria2Client:
             response.raise_for_status()
             payload = response.json()
         except httpx.HTTPError as exc:
-            raise Aria2Error(f"aria2 request failed: {exc}") from exc
+            detail = str(exc) or type(exc).__name__
+            raise Aria2TransportError(f"aria2 request failed: {detail}") from exc
         except ValueError as exc:
-            raise Aria2Error(f"aria2 returned invalid JSON: {exc}") from exc
+            detail = str(exc) or type(exc).__name__
+            raise Aria2TransportError(f"aria2 returned invalid JSON: {detail}") from exc
         return parse_response(payload)
 
     async def add_uri(self, url: str, directory: Path | str) -> str:
@@ -166,7 +181,19 @@ class Aria2Client:
             raise Aria2Error("aria2 returned no GID")
         return result
 
-    async def tell_status(self, gid: str) -> Aria2Status:
-        """Fetch the current status for a GID."""
-        result = await self._call("aria2.tellStatus", [gid])
+    async def tell_status(
+        self, gid: str, *, keys: tuple[str, ...] | None = None
+    ) -> Aria2Status:
+        """Fetch the current status for a GID, optionally limited to selected keys."""
+        params: list[Any] = [gid]
+        if keys is not None:
+            params.append(list(keys))
+        result = await self._call("aria2.tellStatus", params)
         return parse_status(result)
+
+    async def force_remove(self, gid: str) -> str:
+        """Force aria2 to stop an active download and remove its control state."""
+        result = await self._call("aria2.forceRemove", [gid])
+        if not isinstance(result, str) or not result:
+            raise Aria2Error("aria2 returned no GID")
+        return result

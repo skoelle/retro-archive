@@ -21,6 +21,7 @@ class FakeAria2:
         self.statuses: dict[str, dict[str, Any]] = {}
         self.steps: dict[str, list[dict[str, Any]]] = {}
         self.method_errors: dict[str, dict[str, Any]] = {}
+        self.method_transport_errors: dict[str, Exception] = {}
         self.http_status: int | None = None
         self.transport_error: Exception | None = None
         self._next_id = 1
@@ -45,6 +46,8 @@ class FakeAria2:
             return httpx.Response(400, json={"error": {"code": -32700, "message": "parse error"}})
         self.calls.append(body)
         method = body.get("method")
+        if isinstance(method, str) and method in self.method_transport_errors:
+            raise self.method_transport_errors[method]
         if method in self.method_errors:
             error = self.method_errors[method]
             return httpx.Response(
@@ -57,6 +60,8 @@ class FakeAria2:
             result = self._add_uri(params)
         elif method == "aria2.tellStatus":
             result = self._tell_status(params)
+        elif method == "aria2.forceRemove":
+            result = self._force_remove(params)
         else:
             return httpx.Response(
                 200,
@@ -98,11 +103,31 @@ class FakeAria2:
         return gid
 
     def _tell_status(self, params: list[Any]) -> Any:
-        if len(params) != 1 or not isinstance(params[0], str):
+        if len(params) not in (1, 2) or not isinstance(params[0], str):
             return (-32602, "Invalid parameters")
+        keys: list[str] | None = None
+        if len(params) == 2:
+            if not isinstance(params[1], list) or not all(
+                isinstance(key, str) for key in params[1]
+            ):
+                return (-32602, "Invalid parameters")
+            keys = params[1]
         gid = params[0]
         if gid in self.steps and self.steps[gid]:
             self.statuses[gid] = self.steps[gid].pop(0)
         if gid not in self.statuses:
             return (1, f"GID {gid} is not found")
-        return self.statuses[gid]
+        status = self.statuses[gid]
+        if keys is not None:
+            return {key: status[key] for key in keys if key in status}
+        return status
+
+    def _force_remove(self, params: list[Any]) -> Any:
+        if len(params) != 1 or not isinstance(params[0], str):
+            return (-32602, "Invalid parameters")
+        gid = params[0]
+        if gid not in self.statuses:
+            return (1, f"GID {gid} is not found")
+        self.statuses.pop(gid, None)
+        self.steps.pop(gid, None)
+        return gid

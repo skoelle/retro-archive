@@ -9,7 +9,13 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from .aria2 import Aria2Client, Aria2Error, Aria2Status
+from .aria2 import (
+    PROGRESS_STATUS_KEYS,
+    Aria2Client,
+    Aria2Error,
+    Aria2Status,
+    Aria2TransportError,
+)
 from .paths import relative_inbound_path
 
 log = logging.getLogger(__name__)
@@ -34,6 +40,7 @@ class JobProgress:
     completed_bytes: int = 0
     error: str | None = None
     files: tuple[str, ...] = ()
+    transport_error: bool = False
 
 
 def _from_status(status: Aria2Status, inbound_dir: Path) -> JobProgress:
@@ -68,15 +75,25 @@ def _from_status(status: Aria2Status, inbound_dir: Path) -> JobProgress:
     )
 
 
+async def _read_status(client: Aria2Client, gid: str) -> Aria2Status:
+    """Read progress fields only; fetch the full file list once complete."""
+    status = await client.tell_status(gid, keys=PROGRESS_STATUS_KEYS)
+    if status.status == "complete":
+        return await client.tell_status(gid)
+    return status
+
+
 async def _poll(
     client: Aria2Client, gid: str, interval: float, inbound_dir: Path
 ) -> AsyncIterator[JobProgress]:
     while True:
         await asyncio.sleep(interval)
         try:
-            status = await client.tell_status(gid)
+            status = await _read_status(client, gid)
         except Aria2Error as exc:
-            yield JobProgress(status="failed", gid=gid, error=str(exc))
+            yield JobProgress(
+                status="failed", gid=gid, error=str(exc), transport_error=True
+            )
             return
         progress = _from_status(status, inbound_dir)
         yield progress
@@ -96,7 +113,12 @@ async def run_job(
     target_dir = directory or inbound_dir
     if gid is not None:
         try:
-            status = await client.tell_status(gid)
+            status = await _read_status(client, gid)
+        except Aria2TransportError as exc:
+            yield JobProgress(
+                status="failed", gid=gid, error=str(exc), transport_error=True
+            )
+            return
         except Aria2Error:
             gid = None
         else:
@@ -107,6 +129,9 @@ async def run_job(
     if gid is None:
         try:
             gid = await client.add_uri(url, target_dir)
+        except Aria2TransportError as exc:
+            yield JobProgress(status="failed", error=str(exc), transport_error=True)
+            return
         except Aria2Error as exc:
             yield JobProgress(status="failed", error=str(exc))
             return
