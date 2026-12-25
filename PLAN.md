@@ -4,7 +4,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 
 ## Status
 
-- **Done:** SPEC v0.15, repository created. Phase 0 skeleton: infrastructure, app
+- **Done:** SPEC v0.16, repository created. Phase 0 skeleton: infrastructure, app
   skeleton with plain `sqlite3` index layer, `/healthz`, tests, README, MIT license.
   Phase 0b minimal UI: landing page on `/`, retro joystick favicon, and a live status
   badge (`ok`/`degraded`) derived from the database and archive folder checks.
@@ -39,6 +39,10 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   `/MIR` scope below the target folder, apply-only target creation, local drive
   enumeration from `Win32_LogicalDisk` with unique marker preselection, and a `.cmd`
   pause at the end so errors stay visible.
+  USB mirror script provisioning: container image bundles `scripts/`; app startup
+  synchronizes the managed `usb-mirror.ps1` and `usb-mirror.cmd` into
+  `<ARCHIVE_ROOT>\_tools\` atomically, preserves other files, and logs sync errors
+  without failing startup.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -98,6 +102,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **`@eaDir` is excluded as a bare name everywhere; underscore dirs and `#recycle` stay root-only.** Reason: Synology creates `@eaDir` in every folder, while `_inbound`/`_tools` and `#recycle` only matter at the archive root.
 - **USB mirror writes into `<DriveRoot>\<TargetFolder>` while the marker stays in the drive root.** Reason: keeps the USB root clean and limits `/MIR`/`-Delete` to the target folder; `-TargetFolder` is validated as a simple name including reserved Windows device names, and the folder is created only during a real run.
 - **Omitting `-Drive` lists only local fixed/removable drives and preselects a unique marker drive.** Reason: network, system and source drives must not be offered for destructive mirror runs; marker presence makes the right USB drive recognizable without hardcoded letters. The `.cmd` starter pauses at the end so messages such as `No eligible local drives` remain readable.
+- **The app provisions `_tools` from the container image on startup instead of a CI/CD copy to the share.** Reason: the container already has `ARCHIVE_ROOT` mounted, so no share credentials or host paths belong in CI; the bundled script version matches the deployed image. Only the two managed script files are written and overwritten on updates, other `_tools` files remain untouched, and sync failures are logged without blocking app startup.
 
 ## Open points
 

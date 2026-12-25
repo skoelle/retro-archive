@@ -185,8 +185,13 @@ WSL, Bash or rsync).
 
 ### Setup
 
-1. Copy `scripts/usb-mirror.ps1` and `scripts/usb-mirror.cmd` to
-   `<archive-root>\_tools\` on the archive share.
+1. Start or update the container. The image includes `scripts/usb-mirror.ps1` and
+   `scripts/usb-mirror.cmd`; on startup the app creates `<archive-root>\_tools\` and
+   writes or updates both files there. These two files are managed by the container, so
+   local edits are overwritten on image updates; other files in `_tools` stay untouched.
+   If the archive is not writable or a destination is a symlink or directory, the app
+   logs a warning and still starts. For a setup without the container, copy both scripts
+   to `<archive-root>\_tools\` manually.
 2. Create the marker file once in the root of the USB drive: `.retro-archive-usb` by
    default, or another simple file name passed with `-Marker`.
 3. Insert the drive and double-click `usb-mirror.cmd`, or run the script with
@@ -256,8 +261,9 @@ Use a temporary test folder as `<archive-root>` and an expendable exFAT USB driv
    `#recycle\old.bin`, an entry `01_Collections\TestPlatform\UsbEntry\meta.yaml` with
    `usb: true`, and an entry `01_Collections\TestPlatform\LocalEntry\meta.yaml` with
    `usb: false`; put files in both entries, including `UsbEntry\_extras\keep.txt` and
-   `UsbEntry\@eaDir\thumb.dat`. Copy `usb-mirror.ps1` and `usb-mirror.cmd` to
-   `<archive-root>\_tools\`.
+   `UsbEntry\@eaDir\thumb.dat`. Start the app so `usb-mirror.ps1` and
+   `usb-mirror.cmd` are synchronized to `<archive-root>\_tools\` (or copy them there
+   manually for a standalone test).
 2. On the USB drive create the marker `.retro-archive-usb` in the drive root and an
    extra file `stale.txt` in the drive root; do not create `RetroArchive` yet. Note the
    drive letter (for example `E`).
