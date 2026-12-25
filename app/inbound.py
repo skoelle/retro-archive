@@ -18,12 +18,13 @@ from .aria2 import Aria2Client, Aria2Error
 from .config import Settings, ensure_inbound_dir
 from .db import session_scope
 from .models import ENTRY_KINDS, TAXONOMY_GROUPS
-from .paths import is_ignored, relative_inbound_path, safe_child, validate_segment
+from .paths import relative_inbound_path, safe_child, validate_segment
 from .sidecar import SidecarError, read_meta, update_meta
 
 log = logging.getLogger(__name__)
 _ARCHIVE_SUFFIXES = frozenset({".zip", ".7z", ".rar"})
 _IMAGE_SUFFIXES = frozenset({".iso", ".img"})
+_INBOUND_IGNORED_NAMES = frozenset({".DS_Store", "@eaDir", "#recycle"})
 _CATEGORIZE_LOCK = threading.Lock()
 
 
@@ -173,7 +174,11 @@ def scan_inbound(settings: Settings, active_paths: set[str] | None = None) -> li
         return []
     items: list[InboundItem] = []
     for name in names:
-        if is_ignored(name) or name.endswith(".aria2") or _is_active(name, active):
+        if (
+            name in _INBOUND_IGNORED_NAMES
+            or name.endswith(".aria2")
+            or _is_active(name, active)
+        ):
             continue
         path = inbound / name
         try:
@@ -234,12 +239,31 @@ async def list_inbound(settings: Settings, client: Aria2Client) -> list[InboundI
 
 
 def _validate_segment(
-    value: str, label: str, *, strip: bool = True, max_length: int = 150
+    value: str,
+    label: str,
+    *,
+    strip: bool = True,
+    max_length: int = 150,
+    allow_hidden_prefix: bool = False,
 ) -> str:
     try:
-        return validate_segment(value, label, strip=strip, max_length=max_length)
+        return validate_segment(
+            value,
+            label,
+            strip=strip,
+            max_length=max_length,
+            allow_hidden_prefix=allow_hidden_prefix,
+        )
     except ValueError as exc:
         raise InboundValidationError(str(exc)) from exc
+
+
+def _entry_name(item: str, is_dir: bool) -> str:
+    raw = item if is_dir else Path(item).stem
+    cleaned = raw.lstrip("_. \t\r\n")
+    if not cleaned:
+        raise InboundValidationError("entry name is not allowed")
+    return _validate_segment(cleaned, "entry name")
 
 
 def normalize_category(
@@ -302,7 +326,7 @@ def _rollback_move(source_path: Path, moved_to: Path, target_dir: Path, is_dir: 
 def _categorize_locked(
     settings: Settings, item: str, platform: str, kind: str, group: str
 ) -> dict[str, Any]:
-    source_path = safe_child(settings.inbound_dir, item)
+    source_path = safe_child(settings.inbound_dir, item, allow_hidden=True)
     try:
         info = source_path.lstat()
     except OSError as exc:
@@ -320,9 +344,7 @@ def _categorize_locked(
             read_meta(source_path)
         except SidecarError as exc:
             raise InboundValidationError(f"cannot categorize: {exc}") from exc
-    entry_name = item if is_dir else Path(item).stem
-    if not entry_name or entry_name in (".", "..") or is_ignored(entry_name):
-        raise InboundValidationError("entry name is not allowed")
+    entry_name = _entry_name(item, is_dir)
     group_dir, platform_dir, target_dir = _target_dir(settings, group, platform, entry_name)
     size_bytes = _path_size(source_path)
     packaging = _packaging(is_dir, item)
@@ -412,7 +434,9 @@ async def categorize_item(
     if group not in TAXONOMY_GROUPS:
         raise InboundValidationError("invalid target group")
     platform_name = search.canonical_platform(_validate_segment(platform, "platform"))
-    item_name = _validate_segment(item, "item", strip=False, max_length=255)
+    item_name = _validate_segment(
+        item, "item", strip=False, max_length=255, allow_hidden_prefix=True
+    )
     active = await active_inbound_paths(settings, client)
     if _is_active(item_name, active):
         raise InboundConflict("item is still being downloaded")

@@ -166,13 +166,16 @@ version and license are documented in `app/static/vendor/README.md`.
 Open `/inbound` to categorize items in `_inbound/`:
 
 - Direct children (files and folders) are listed with size, modification age and source.
-  `.aria2` control files, symlinks and files reported by running aria2 jobs are hidden.
+  `.aria2` control files, `.DS_Store`, `@eaDir`, `#recycle`, symlinks and files reported
+  by running aria2 jobs are hidden. Other names starting with `_` or `.` are listed.
 - `_inbound/` is created at startup and recreated on demand before every download and
   whenever `/inbound` is read, so it can recover if removed while the app is running.
 - Pick a platform (suggestions come from indexed entries), a kind and a target group,
   then **Categorize**.
 - A single file is wrapped into a new folder named after its stem and keeps its original
-  filename; a folder is moved as-is.
+  filename; a folder is moved with its contents. Leading `_`, `.` and spaces are removed
+  from the target entry folder name so the scanner indexes it; if nothing remains, the
+  item is rejected without moving anything.
 - The target is `<group>/<platform>/<entry folder>`. If it already exists, the app reports
   a conflict and nothing is moved.
 - `meta.yaml` is written in the entry folder. Defaults for missing optional keys:

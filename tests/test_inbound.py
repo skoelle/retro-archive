@@ -99,6 +99,26 @@ def test_list_inbound_reports_size_source_and_age(tmp_path, sample_archive, fake
     assert by_name["boot.img"].size_bytes == 1000
 
 
+def test_list_inbound_shows_hidden_prefix_and_hides_system_names(
+    tmp_path, sample_archive, fake_aria2
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    inbound_dir = sample_archive / "_inbound"
+    (inbound_dir / "_name.zip").write_bytes(b"hidden-prefix")
+    (inbound_dir / ".hidden.zip").write_bytes(b"dot-prefix")
+    (inbound_dir / ".DS_Store").write_bytes(b"metadata")
+    (inbound_dir / "@eaDir").mkdir()
+    (inbound_dir / "#recycle").mkdir()
+    items = asyncio.run(_list(cfg, fake_aria2))
+    names = {item.name for item in items}
+    assert "_name.zip" in names
+    assert ".hidden.zip" in names
+    assert ".DS_Store" not in names
+    assert "@eaDir" not in names
+    assert "#recycle" not in names
+
+
 def test_list_inbound_hides_active_downloads(tmp_path, sample_archive, fake_aria2):
     cfg = _cfg(tmp_path, sample_archive)
     db.init_db(cfg.db_path)
@@ -196,6 +216,62 @@ def test_categorize_single_file_wraps_and_stores_source(
     assert entry["title"] == "Lone Title" and entry["platform"] == "Amiga"
     found = search.search_entries("Lone")
     assert found["total"] == 1 and found["items"][0]["path"] == "01_Collections/Amiga/lone"
+
+
+def test_categorize_hidden_prefixed_file_sanitizes_entry_name(
+    tmp_path, sample_archive, fake_aria2
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    source = sample_archive / "_inbound" / "_name.zip"
+    original = b"hidden-prefix-archive"
+    source.write_bytes(original)
+    result = asyncio.run(
+        _categorize(cfg, fake_aria2, "_name.zip", "Amiga", "collection", "01_Collections")
+    )
+    target = sample_archive / "01_Collections" / "Amiga" / "name"
+    assert result["entry_name"] == "name"
+    assert result["path"] == "01_Collections/Amiga/name"
+    assert not source.exists()
+    assert (target / "_name.zip").read_bytes() == original
+    with db.session_scope() as conn:
+        row = conn.execute(
+            "SELECT path FROM entries WHERE path = '01_Collections/Amiga/name'"
+        ).fetchone()
+    assert row is not None
+
+
+def test_categorize_folder_sanitizes_leading_hidden_and_space_chars(
+    tmp_path, sample_archive, fake_aria2
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    folder = sample_archive / "_inbound" / " ._Pack"
+    folder.mkdir()
+    (folder / "content.bin").write_bytes(b"data")
+    result = asyncio.run(
+        _categorize(cfg, fake_aria2, " ._Pack", "Amiga", "collection", "01_Collections")
+    )
+    target = sample_archive / "01_Collections" / "Amiga" / "Pack"
+    assert result["entry_name"] == "Pack"
+    assert result["path"] == "01_Collections/Amiga/Pack"
+    assert not folder.exists()
+    assert (target / "content.bin").read_bytes() == b"data"
+
+
+def test_categorize_rejects_empty_sanitized_entry_name(
+    tmp_path, sample_archive, fake_aria2
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    source = sample_archive / "_inbound" / "_.zip"
+    source.write_bytes(b"empty-name")
+    with pytest.raises(InboundValidationError, match="entry name"):
+        asyncio.run(
+            _categorize(cfg, fake_aria2, "_.zip", "Atari ST", "metadata", "07_Metadata")
+        )
+    assert source.read_bytes() == b"empty-name"
+    assert not (sample_archive / "07_Metadata").exists()
 
 
 def test_categorize_folder_uses_job_metadata_and_indexes(
@@ -361,7 +437,7 @@ def test_categorize_conflict_does_not_move_anything(
         ("lone.zip", "Amiga", "collection", "99_Other", InboundValidationError),
         ("missing.zip", "Amiga", "collection", "01_Collections", InboundNotFound),
         ("../lone.zip", "Amiga", "collection", "01_Collections", InboundValidationError),
-        (".hidden", "Amiga", "collection", "01_Collections", InboundValidationError),
+        (".", "Amiga", "collection", "01_Collections", InboundValidationError),
     ],
 )
 def test_categorize_rejects_invalid_input(

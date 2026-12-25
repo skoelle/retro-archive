@@ -183,6 +183,16 @@ def test_inbound_page_lists_items_and_htmx_forms(sample_client):
     assert "/static/vendor/htmx.min.js" in r.text
 
 
+def test_inbound_page_shows_hidden_prefixed_item(sample_client):
+    client, cfg, _fake = sample_client
+    (cfg.inbound_dir / "_name.zip").write_bytes(b"hidden-prefix")
+    (cfg.inbound_dir / ".DS_Store").write_bytes(b"metadata")
+    r = client.get("/inbound")
+    assert r.status_code == 200
+    assert 'name="item" value="_name.zip"' in r.text
+    assert ".DS_Store" not in r.text
+
+
 def test_inbound_partial_returns_fragment(sample_client):
     client, _cfg, _fake = sample_client
     r = client.get("/partials/inbound")

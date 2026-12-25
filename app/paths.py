@@ -16,7 +16,12 @@ def is_ignored(name: str) -> bool:
 
 
 def validate_segment(
-    value: str, label: str, *, strip: bool = True, max_length: int = 150
+    value: str,
+    label: str,
+    *,
+    strip: bool = True,
+    max_length: int = 150,
+    allow_hidden_prefix: bool = False,
 ) -> str:
     """Validate a single safe folder name segment."""
     cleaned = (value or "").strip() if strip else value or ""
@@ -26,14 +31,16 @@ def validate_segment(
         raise ValueError(f"{label} contains control characters")
     if "/" in cleaned or "\\" in cleaned or "\x00" in cleaned:
         raise ValueError(f"{label} contains invalid characters")
-    if cleaned in (".", "..") or is_ignored(cleaned):
+    if cleaned in (".", "..") or cleaned in IGNORED_NAMES:
+        raise ValueError(f"{label} is not allowed")
+    if not allow_hidden_prefix and cleaned.startswith(("_", ".")):
         raise ValueError(f"{label} is not allowed")
     if len(PurePosixPath(cleaned).parts) != 1:
         raise ValueError(f"{label} must be a single folder name")
     return cleaned
 
 
-def safe_child(root: Path, relative: str) -> Path:
+def safe_child(root: Path, relative: str, *, allow_hidden: bool = False) -> Path:
     """Join a user-supplied relative path under root, rejecting traversal."""
     if not relative or "\x00" in relative or "\\" in relative:
         raise ValueError("empty or invalid path")
@@ -41,7 +48,9 @@ def safe_child(root: Path, relative: str) -> Path:
     if rel.is_absolute():
         raise ValueError("absolute paths are not allowed")
     parts = [p for p in rel.parts if p not in ("", ".")]
-    if not parts or any(p == ".." or is_ignored(p) for p in parts):
+    if not parts or any(
+        p == ".." or (not allow_hidden and is_ignored(p)) for p in parts
+    ):
         raise ValueError("invalid path")
     return root.joinpath(*parts)
 

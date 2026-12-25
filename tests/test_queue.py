@@ -167,6 +167,51 @@ def test_auto_categorizes_after_download(tmp_path, clean_env, fake_aria2: FakeAr
     assert row["source_url"] == URL and row["notes"] == "auto note"
 
 
+def test_auto_categorizes_hidden_prefixed_download(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    source = _write_inbound(cfg, "_name.zip")
+    original = source.read_bytes()
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(cfg.inbound_dir),
+            files=[{"path": str(source)}],
+        ),
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            queued, created = queue.enqueue(
+                URL,
+                title="Hidden Name",
+                platform="Amiga",
+                kind="collection",
+                group="01_Collections",
+            )
+            assert created
+            assert await queue.process_one() is True
+            return queued, queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    queued, done = asyncio.run(scenario())
+    target = cfg.archive_root / "01_Collections" / "Amiga" / "name"
+    assert done["id"] == queued["id"] and done["status"] == "done"
+    assert done["category_status"] == "done"
+    assert done["category_path"] == "01_Collections/Amiga/name"
+    assert done["category_error"] is None and done["error"] is None
+    assert not source.exists()
+    assert (target / "_name.zip").read_bytes() == original
+
+
 def test_auto_categorization_conflict_leaves_inbound_item(
     tmp_path, clean_env, fake_aria2: FakeAria2
 ):
