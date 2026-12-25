@@ -429,10 +429,35 @@ def test_categorize_image_and_other_file_packaging(
 
 
 def test_taxonomy_groups_include_software_groups():
+    assert "51_BBS" in TAXONOMY_GROUPS
+    assert "52_Sound" in TAXONOMY_GROUPS
+    assert "53_Graphics" in TAXONOMY_GROUPS
     assert "82_System_Software" in TAXONOMY_GROUPS
     assert "83_Tools_PC_Games" in TAXONOMY_GROUPS
     assert "84_PC_Savegames" in TAXONOMY_GROUPS
+    assert "85_PC_Mods" in TAXONOMY_GROUPS
     assert "savegame" in ENTRY_KINDS
+
+
+def test_categorize_5x_software_groups(tmp_path, sample_archive, fake_aria2):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    for item, group in (
+        ("bbs-tool.zip", "51_BBS"),
+        ("sound-tool.zip", "52_Sound"),
+        ("graphics-tool.zip", "53_Graphics"),
+    ):
+        source = sample_archive / "_inbound" / item
+        source.write_bytes(b"data")
+        result = asyncio.run(
+            _categorize(cfg, fake_aria2, item, "Windows", "tool", group)
+        )
+        target = sample_archive / group / "Windows" / source.stem
+        assert result["path"] == f"{group}/Windows/{source.stem}"
+        assert result["kind"] == "tool"
+        assert (target / item).read_bytes() == b"data"
+        meta = sidecar.read_meta(target)
+        assert meta["platform"] == "Windows" and meta["kind"] == "tool"
 
 
 def test_taxonomy_includes_media_group_and_kinds():

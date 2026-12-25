@@ -31,10 +31,14 @@ TAXONOMY_GROUPS = (
     "04_RomsDirs",
     "07_Metadata",
     "11_Device_Images",
+    "51_BBS",
+    "52_Sound",
+    "53_Graphics",
     "81_Misc_Emulators",
     "82_System_Software",
     "83_Tools_PC_Games",
     "84_PC_Savegames",
+    "85_PC_Mods",
     "91_media",
 )
 PACKAGING_VALUES = ("folder", "archive", "image", "file")
