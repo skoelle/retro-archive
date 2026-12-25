@@ -318,13 +318,20 @@ Startup and **Rescan** never write metadata.
 Open `/archive` for the indexed catalog overview. It groups indexed entries by top-level
 group and platform with entry counts and accumulated size, and lists entries with title,
 device badge (when set), guide badge, path, size, tags and notes (50 per page with
-Previous/Next controls). Clicking an entry opens its detail page with metadata and the
-getting started guide; **Edit metadata** remains its own action.
+Previous/Next controls). Clicking a group card filters the listing to that group with an
+**All entries** reset link. Clicking an entry opens its detail page with metadata, the
+contents browser and the getting started guide; **Edit metadata** remains its own action.
+
+The entry **Contents** section is a read-only browser of the entry folder: directories
+are navigable with breadcrumbs, files show sizes, and ignored names, symlinks and
+`meta.yaml` are hidden. Browsers without a plugin cannot play every media codec (for
+example some `.mkv` files); use the **Open media** or **Download** links in that case.
 
 The **Rescan** button rebuilds the index from `meta.yaml` files in the background
 (`scanner.rebuild_index`). While it runs, the panel polls `/partials/archive` via HTMX
 and then shows the updated indexed count. No JSON endpoints are involved. **Preview
-device backfill** and **Apply** use the device rules above; preview is read-only.
+device backfill** and **Apply** use the device rules above; preview is read-only. Group
+filters stay active through pagination, Rescan, polling and backfill actions.
 
 ## Edit metadata
 

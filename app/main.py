@@ -10,12 +10,12 @@ from typing import Any
 from urllib.parse import urlencode
 
 from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
-from . import api, backfill, devices, guides, logos, scanner, search, tools
+from . import api, backfill, contents, devices, guides, logos, scanner, search, tools
 from .aria2 import Aria2Client
 from .config import Settings, ensure_dirs, get_settings
 from .db import init_db, session_scope
@@ -86,13 +86,16 @@ def _archive_context(
     offset: int,
     updated: str = "",
     device_backfill: dict[str, Any] | None = None,
+    group: str = "",
 ) -> dict[str, object]:
     offset = max(offset, 0)
-    result = search.archive_entries(limit=ARCHIVE_LIMIT, offset=offset)
+    group = group.strip() if isinstance(group, str) else ""
+    result = search.archive_entries(limit=ARCHIVE_LIMIT, offset=offset, group=group)
     return {
         "title": "Retro Archive",
         "groups": search.archive_groups(),
         "result": result,
+        "group": group,
         "offset": offset,
         "limit": ARCHIVE_LIMIT,
         "rescan": request.app.state.rescan,
@@ -163,6 +166,9 @@ def _entry_detail_context(
     fetch_url: str = "",
     saved: bool = False,
     error: str | None = None,
+    subdir: str = "",
+    contents_offset: int = 0,
+    file: str = "",
 ) -> tuple[dict[str, object], int]:
     entry: dict[str, Any] | None = None
     guide: dict[str, Any] | None = None
@@ -177,10 +183,40 @@ def _entry_detail_context(
     except (EntryValidationError, guides.GuideError) as exc:
         error_message = str(exc)
         status = 400
+    contents_data: dict[str, Any] | None = None
+    contents_error: str | None = None
+    media_preview: dict[str, str] | None = None
+    if entry is not None:
+        try:
+            contents_data = contents.list_folder(
+                cfg.archive_root, path, subdir=subdir, offset=contents_offset
+            )
+        except contents.ContentsError as exc:
+            contents_error = str(exc)
+        if file:
+            try:
+                target, mime, kind, relative = contents.resolve_media_file(
+                    cfg.archive_root, path, file
+                )
+            except contents.ContentsError as exc:
+                contents_error = contents_error or str(exc)
+            else:
+                media_preview = {
+                    "name": target.name,
+                    "relative_path": relative,
+                    "media_type": mime,
+                    "media_kind": kind,
+                }
     default_url = guide["url"] if guide and guide.get("url") else ""
     context: dict[str, object] = {
         "title": entry["title"] if entry else "Entry",
         "entry": entry,
+        "contents": contents_data,
+        "contents_error": contents_error,
+        "contents_offset": (
+            contents_data["offset"] if contents_data is not None else max(contents_offset, 0)
+        ),
+        "media_preview": media_preview,
         "guide": guide,
         "guide_preview": preview,
         "guide_error": guide_error,
@@ -569,22 +605,63 @@ def create_app(
 
     @app.get("/archive", response_class=HTMLResponse)
     async def archive_page(
-        request: Request, offset: int = 0, updated: str = ""
+        request: Request, offset: int = 0, updated: str = "", group: str = ""
     ) -> HTMLResponse:
         return templates.TemplateResponse(
-            request, "archive.html", _archive_context(request, offset, updated)
+            request,
+            "archive.html",
+            _archive_context(request, offset, updated, group=group),
         )
 
     @app.get("/archive/entry", response_class=HTMLResponse)
     async def archive_entry_page(
-        request: Request, path: str = "", saved: int = 0
+        request: Request,
+        path: str = "",
+        saved: int = 0,
+        subdir: str = "",
+        file: str = "",
+        contents_offset: int = 0,
     ) -> HTMLResponse:
         cfg = request.app.state.settings
         context, status = _entry_detail_context(
-            cfg, path, saved=bool(saved)
+            cfg,
+            path,
+            saved=bool(saved),
+            subdir=subdir,
+            file=file,
+            contents_offset=contents_offset,
         )
         return templates.TemplateResponse(
             request, "archive_entry.html", context, status_code=status
+        )
+
+    @app.api_route("/archive/file", methods=["GET", "HEAD"])
+    async def archive_media_file(
+        request: Request, path: str = "", file: str = ""
+    ) -> FileResponse:
+        cfg = request.app.state.settings
+        try:
+            target, mime, _kind, _relative = contents.resolve_media_file(
+                cfg.archive_root, path, file
+            )
+        except contents.ContentsNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except contents.ContentsUnsupported as exc:
+            raise HTTPException(status_code=415, detail=str(exc)) from exc
+        except contents.ContentsValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except contents.ContentsError as exc:
+            log.warning("could not resolve media file %s: %s", file, exc)
+            raise HTTPException(status_code=500, detail="media file unavailable") from exc
+        return FileResponse(
+            target,
+            media_type=mime,
+            filename=target.name,
+            content_disposition_type="inline",
+            headers={
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "private, max-age=3600",
+            },
         )
 
     @app.post("/archive/guide/fetch", response_class=HTMLResponse)
@@ -795,14 +872,20 @@ def create_app(
         return RedirectResponse(location, status_code=303)
 
     @app.get("/partials/archive", response_class=HTMLResponse)
-    async def archive_partial(request: Request, offset: int = 0) -> HTMLResponse:
+    async def archive_partial(
+        request: Request, offset: int = 0, group: str = ""
+    ) -> HTMLResponse:
         return templates.TemplateResponse(
-            request, "partials/archive.html", _archive_context(request, offset)
+            request,
+            "partials/archive.html",
+            _archive_context(request, offset, group=group),
         )
 
     @app.post("/archive/rescan", response_class=HTMLResponse)
     async def archive_rescan(
-        request: Request, background_tasks: BackgroundTasks
+        request: Request,
+        background_tasks: BackgroundTasks,
+        group: str = Form(""),
     ) -> HTMLResponse:
         rescan = request.app.state.rescan
         if rescan["running"]:
@@ -813,11 +896,15 @@ def create_app(
             rescan["message"] = "Rescan started."
             background_tasks.add_task(_run_rescan, request.app.state)
         return templates.TemplateResponse(
-            request, "partials/archive.html", _archive_context(request, 0)
+            request,
+            "partials/archive.html",
+            _archive_context(request, 0, group=group),
         )
 
     @app.post("/archive/backfill-devices/preview", response_class=HTMLResponse)
-    async def archive_device_backfill_preview(request: Request) -> HTMLResponse:
+    async def archive_device_backfill_preview(
+        request: Request, group: str = Form("")
+    ) -> HTMLResponse:
         cfg = request.app.state.settings
         result: dict[str, Any]
         try:
@@ -833,11 +920,13 @@ def create_app(
         return templates.TemplateResponse(
             request,
             "partials/archive.html",
-            _archive_context(request, 0, device_backfill=result),
+            _archive_context(request, 0, device_backfill=result, group=group),
         )
 
     @app.post("/archive/backfill-devices/apply", response_class=HTMLResponse)
-    async def archive_device_backfill_apply(request: Request) -> HTMLResponse:
+    async def archive_device_backfill_apply(
+        request: Request, group: str = Form("")
+    ) -> HTMLResponse:
         cfg = request.app.state.settings
         result: dict[str, Any]
         try:
@@ -853,7 +942,7 @@ def create_app(
         return templates.TemplateResponse(
             request,
             "partials/archive.html",
-            _archive_context(request, 0, device_backfill=result),
+            _archive_context(request, 0, device_backfill=result, group=group),
         )
 
     @app.get("/logos/{kind}/{name}")

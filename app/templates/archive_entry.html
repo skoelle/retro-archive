@@ -63,6 +63,84 @@
   </dl>
 </section>
 
+<section class="entry-contents card" id="contents" aria-labelledby="contents-heading">
+  {% if contents_error %}
+  <p class="flash error" role="alert">{{ contents_error }}</p>
+  {% endif %}
+  {% if contents %}
+  <div class="section-head">
+    <div>
+      <h2 id="contents-heading">Contents</h2>
+      <p class="backfill-note">Read-only listing of files in this entry folder. Media files can be played in the browser.</p>
+    </div>
+  </div>
+  <p class="content-breadcrumb">
+    <a href="/archive/entry?path={{ entry.path | urlencode }}#contents">{{ contents.folder_name }}</a>
+    {% for crumb in contents.breadcrumbs %}
+    / <a href="/archive/entry?path={{ entry.path | urlencode }}&amp;subdir={{ crumb.path | urlencode }}#contents">{{ crumb.name }}</a>
+    {% endfor %}
+  </p>
+  {% if media_preview %}
+  <div class="media-panel" aria-label="Media preview">
+    <p class="media-name">{{ media_preview.name }}</p>
+    {% if media_preview.media_kind == "audio" %}
+    <audio controls preload="metadata" src="/archive/file?path={{ entry.path | urlencode }}&amp;file={{ media_preview.relative_path | urlencode }}"></audio>
+    {% else %}
+    <video controls preload="metadata" playsinline src="/archive/file?path={{ entry.path | urlencode }}&amp;file={{ media_preview.relative_path | urlencode }}"></video>
+    {% endif %}
+    <p class="media-actions">
+      <a href="/archive/file?path={{ entry.path | urlencode }}&amp;file={{ media_preview.relative_path | urlencode }}" target="_blank" rel="noopener">Open media</a>
+      <a href="/archive/file?path={{ entry.path | urlencode }}&amp;file={{ media_preview.relative_path | urlencode }}" download="{{ media_preview.name }}">Download</a>
+    </p>
+    {% if media_preview.media_kind == "video" %}
+    <p class="muted">Video playback depends on your browser's codec support; use Open media or Download if it does not play.</p>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% if contents["items"] %}
+  <ul class="entry-content-list">
+    {% for item in contents["items"] %}
+    <li>
+      {% if item.is_dir %}
+      <span class="badge content-folder">folder</span>
+      <a href="/archive/entry?path={{ entry.path | urlencode }}&amp;subdir={{ item.relative_path | urlencode }}#contents">{{ item.name }}</a>
+      {% elif item.media_kind %}
+      <span class="badge content-media">{{ item.media_kind }}</span>
+      <a href="/archive/entry?path={{ entry.path | urlencode }}{% if contents.subdir %}&amp;subdir={{ contents.subdir | urlencode }}{% endif %}&amp;file={{ item.relative_path | urlencode }}#contents">{{ item.name }}</a>
+      <span class="content-size">{{ item.size_bytes | human_bytes }}</span>
+      {% else %}
+      <span class="badge content-file">file</span>
+      <span class="content-name">{{ item.name }}</span>
+      <span class="content-size">{{ item.size_bytes | human_bytes }}</span>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">This folder is empty.</p>
+  {% endif %}
+  {% set prev_offset = [contents.offset - contents.limit, 0]|max %}
+  {% set next_offset = contents.offset + contents.limit %}
+  {% if contents.offset > 0 or contents.offset + contents["items"]|length < contents.total %}
+  <nav class="pager" aria-label="Entry contents pages">
+    {% if contents.offset > 0 %}
+    <a
+      class="button secondary"
+      href="/archive/entry?path={{ entry.path | urlencode }}{% if contents.subdir %}&amp;subdir={{ contents.subdir | urlencode }}{% endif %}&amp;contents_offset={{ prev_offset }}#contents"
+    >Previous</a>
+    {% endif %}
+    {% if contents.offset + contents["items"]|length < contents.total %}
+    <a
+      class="button secondary"
+      href="/archive/entry?path={{ entry.path | urlencode }}{% if contents.subdir %}&amp;subdir={{ contents.subdir | urlencode }}{% endif %}&amp;contents_offset={{ next_offset }}#contents"
+    >Next</a>
+    {% endif %}
+  </nav>
+  {% endif %}
+  <p class="muted">{{ contents.total }} item{{ '' if contents.total == 1 else 's' }} in this folder ({{ contents.limit }} per page).</p>
+  {% endif %}
+</section>
+
 <section class="guide-panel card" id="guide" aria-labelledby="guide-heading">
   <div class="section-head">
     <div>

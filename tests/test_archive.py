@@ -99,3 +99,21 @@ def test_archive_entries_sections_and_pagination(tmp_path, sample_archive):
     assert beyond == {"total": 4, "items": [], "sections": []}
     assert search.archive_entries(limit=0)["items"][0]["title"] == "AmigaVision 2024"
     assert search.archive_entries(offset=-5)["items"][0]["title"] == "AmigaVision 2024"
+
+
+def test_archive_entries_group_filter(tmp_path, sample_archive):
+    _indexed(tmp_path, sample_archive)
+    games = search.archive_entries(group="02_Games")
+    assert games["total"] == 1
+    assert [item["title"] for item in games["items"]] == ["ReDream"]
+    assert [section["group"] for section in games["sections"]] == ["02_Games"]
+    collections = search.archive_entries(limit=1, offset=0, group="01_Collections")
+    assert collections["total"] == 1
+    assert [item["title"] for item in collections["items"]] == ["AmigaVision 2024"]
+    assert search.archive_entries(group="99_Other") == {
+        "total": 0,
+        "items": [],
+        "sections": [],
+    }
+    assert search.archive_entries(group="02")["total"] == 0
+    assert search.archive_entries(group=" 01_Collections ")["total"] == 1

@@ -93,6 +93,10 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   Media taxonomy: new top-level group `91_media` with `Music` / `Video` level-2 folders
   and entry kinds `music` and `video`; curated media entries remain separate from retro
   collections, games, tools and emulators.
+  Archive browsing: group overview cards link to a persistent `?group=` filter with
+  All entries reset and group-aware pager/HTMX/Rescan/backfill; `/archive/entry` lists
+  read-only entry contents with folder navigation and pagination, and allowlisted
+  audio/video files open inline players or stream via `/archive/file` with range support.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -173,6 +177,9 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **`83_Tools_PC_Games` means modern Windows 10+ PC-game software, not retro `DOS_WIN`.** Reason: DOS, Windows 95 and Windows 98 games/mods must remain in the retro taxonomy (`02_Games/DOS_WIN` or `01_Collections`); 83 entries are placed directly under the group without a level-2 platform folder.
 - **Curated media gets its own top-level group `91_media` with kinds `music` and `video`.** Reason: selected music and video belong in the searchable archive while remaining separate from retro collections, games, tools and emulators; `Music` / `Video` as level-2 folders keeps the existing `<group>/<platform>/<entry>` layout and needs no schema change.
 - **Personal PC savegames get their own top-level group `84_PC_Savegames` and kind `savegame`.** Reason: savegames are neither games, tools, software nor media; separate entries under `84_PC_Savegames/Windows/<entry>` make them searchable and leave one representation per save entry without mixing them into game collections.
+- **Group overview cards link to a `<group>/`-prefix archive filter instead of fragile page anchors.** Reason: with more entries than one page, groups beyond the current page were not reachable from the overview; a query parameter stays bookmarkable, keeps pagination total and empty states correct, and is preserved by Rescan, polling and backfill requests.
+- **Entry contents are listed read-only on demand and never indexed per file.** Reason: users need to see and play files inside an entry without weakening the folder-level index or rebuildability. Direct folder listings with breadcrumbs and bounded pagination keep huge entries usable, while skipping ignored names, symlinks, special files and app `meta.yaml` avoids unsafe or noisy output.
+- **Inline media uses an extension allowlist and the existing archive tree only.** Reason: serving arbitrary archive files inline on the authenticated web origin could expose HTML/SVG active content. Allowlisted audio/video MIME types with regular non-symlink file checks, `Content-Disposition: inline`, `nosniff`, Range/HEAD support and a download fallback make playback practical without introducing a transcoder or per-file database; browser codec limits such as MKV remain documented.
 
 ## Open points
 

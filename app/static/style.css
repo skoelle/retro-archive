@@ -1049,3 +1049,82 @@ a.archive-group:focus-visible {
 .guide-panel .guide-form {
   margin: 0.75rem 0;
 }
+
+.archive-group.active {
+  border-color: var(--accent);
+}
+
+.content-breadcrumb {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.media-panel {
+  margin: 0 0 1rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--bg);
+}
+
+.media-name {
+  margin: 0 0 0.5rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.media-panel audio,
+.media-panel video {
+  display: block;
+  width: 100%;
+  max-width: 48rem;
+}
+
+.media-panel video {
+  max-height: 70vh;
+}
+
+.media-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 0.55rem 0 0;
+  font-size: 0.85rem;
+}
+
+.entry-content-list {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.entry-content-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.45rem 0.6rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.entry-content-list a,
+.entry-content-list .content-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.content-size {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.badge.content-folder,
+.badge.content-media,
+.badge.content-file {
+  font-size: 0.7rem;
+}

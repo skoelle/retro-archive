@@ -1,10 +1,16 @@
 <div id="archive-panel">
+  {% set current_group = group %}
+  {% set group_query = ('&group=' ~ (current_group | urlencode)) if current_group else '' %}
   <div class="section-head">
-    <p class="muted">{{ result.total }} entr{{ 'y' if result.total == 1 else 'ies' }} indexed.</p>
+    <p class="muted">
+      {{ result.total }} entr{{ 'y' if result.total == 1 else 'ies' }} indexed.
+      {% if current_group %} &middot; group {{ current_group }} &middot; <a href="/archive">All entries</a>{% endif %}
+    </p>
     <button
       type="button"
       class="button"
       hx-post="/archive/rescan"
+      hx-vals='{{ {"group": current_group}|tojson }}'
       hx-target="#archive-panel"
       hx-swap="outerHTML"
     >Rescan</button>
@@ -13,7 +19,7 @@
   {% if rescan["running"] %}
   <p class="flash" role="status">{{ rescan["message"] }}</p>
   <span
-    hx-get="/partials/archive?offset={{ offset }}"
+    hx-get="/partials/archive?offset={{ offset }}{{ group_query }}"
     hx-trigger="load delay:500ms"
     hx-target="#archive-panel"
     hx-swap="outerHTML"
@@ -39,6 +45,7 @@
         hx-target="#archive-panel"
         hx-swap="outerHTML"
       >
+        <input type="hidden" name="group" value="{{ current_group }}">
         <button type="submit" class="button secondary small">Preview device backfill</button>
       </form>
     </div>
@@ -69,6 +76,7 @@
           hx-target="#archive-panel"
           hx-swap="outerHTML"
         >
+          <input type="hidden" name="group" value="{{ current_group }}">
           <button type="submit" class="button">Apply {{ suggestion_count }} device update{{ '' if suggestion_count == 1 else 's' }}</button>
         </form>
         {% elif not unmatched_count and not error_count %}
@@ -135,28 +143,18 @@
     <h2 id="archive-groups-heading">Groups</h2>
     {% if groups %}
     <ul class="group-list">
-      {% for group in groups %}
-      {% set ns = namespace(anchor="") %}
-      {% for section in result["sections"] %}
-      {% if section.group == group.group and section.platform == group.platform %}
-      {% set ns.anchor = "group-" ~ loop.index %}
-      {% endif %}
-      {% endfor %}
+      {% for item in groups %}
       <li>
-        {% set platform_logo = logo_catalog.platform_url(group.platform) if group.platform else None %}
-        {% if ns.anchor %}
-        <a class="archive-group" href="#{{ ns.anchor }}">
-        {% else %}
-        <div class="archive-group">
-        {% endif %}
-          <span class="group-name">{{ group.group or "Root" }} / {% if platform_logo %}<img class="entity-logo group-logo" src="{{ platform_logo }}" alt="" width="18" height="18">{% endif %}{{ group.platform or "Unassigned" }}</span>
-          <span class="group-count">{{ group.entry_count }} {{ "entry" if group.entry_count == 1 else "entries" }}</span>
-          <span class="group-size">{{ group.total_bytes | human_bytes }}</span>
-        {% if ns.anchor %}
+        {% set platform_logo = logo_catalog.platform_url(item.platform) if item.platform else None %}
+        <a
+          class="archive-group{% if item.group == current_group %} active{% endif %}"
+          href="/archive?group={{ item.group | urlencode }}"
+          {% if item.group == current_group %}aria-current="true"{% endif %}
+        >
+          <span class="group-name">{{ item.group or "Root" }} / {% if platform_logo %}<img class="entity-logo group-logo" src="{{ platform_logo }}" alt="" width="18" height="18">{% endif %}{{ item.platform or "Unassigned" }}</span>
+          <span class="group-count">{{ item.entry_count }} {{ "entry" if item.entry_count == 1 else "entries" }}</span>
+          <span class="group-size">{{ item.total_bytes | human_bytes }}</span>
         </a>
-        {% else %}
-        </div>
-        {% endif %}
       </li>
       {% endfor %}
     </ul>
@@ -210,8 +208,8 @@
       {% if offset > 0 %}
       <a
         class="button secondary"
-        href="/archive?offset={{ prev_offset }}"
-        hx-get="/partials/archive?offset={{ prev_offset }}"
+        href="/archive?offset={{ prev_offset }}{{ group_query }}"
+        hx-get="/partials/archive?offset={{ prev_offset }}{{ group_query }}"
         hx-target="#archive-panel"
         hx-swap="outerHTML"
       >Previous</a>
@@ -219,8 +217,8 @@
       {% if offset + result["items"]|length < result.total %}
       <a
         class="button secondary"
-        href="/archive?offset={{ next_offset }}"
-        hx-get="/partials/archive?offset={{ next_offset }}"
+        href="/archive?offset={{ next_offset }}{{ group_query }}"
+        hx-get="/partials/archive?offset={{ next_offset }}{{ group_query }}"
         hx-target="#archive-panel"
         hx-swap="outerHTML"
       >Next</a>
@@ -229,7 +227,7 @@
     {% endif %}
     {% else %}
     <p class="empty">
-      {% if result.total and offset > 0 %}No entries on this page.{% else %}No entries indexed yet.{% endif %}
+      {% if current_group %}No entries in this group.{% elif result.total and offset > 0 %}No entries on this page.{% else %}No entries indexed yet.{% endif %}
     </p>
     {% endif %}
   </section>

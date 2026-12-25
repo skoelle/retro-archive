@@ -167,19 +167,29 @@ def archive_groups() -> list[dict[str, Any]]:
     ]
 
 
-def archive_entries(limit: int = DEFAULT_LIMIT, offset: int = 0) -> dict[str, Any]:
+def archive_entries(
+    limit: int = DEFAULT_LIMIT, offset: int = 0, group: str = ""
+) -> dict[str, Any]:
     """List indexed entries ordered by group/platform/title and grouped into sections."""
     limit = _bounded_int(limit, DEFAULT_LIMIT, 1, MAX_LIMIT)
     offset = _bounded_int(offset, 0, 0)
+    group = group.strip() if isinstance(group, str) else ""
+    where_sql = ""
+    where_params: list[Any] = []
+    if group:
+        where_sql = " WHERE substr(entries.path, 1, length(?) + 1) = ? || '/'"
+        where_params = [group, group]
     columns = ", ".join(f"entries.{column}" for column in ENTRY_COLUMNS)
     try:
         with session_scope() as conn:
-            total = conn.execute("SELECT COUNT(*) FROM entries").fetchone()[0]
+            total = conn.execute(
+                f"SELECT COUNT(*) FROM entries{where_sql}", where_params
+            ).fetchone()[0]
             rows = conn.execute(
-                f"SELECT {columns} FROM entries "
+                f"SELECT {columns} FROM entries{where_sql} "
                 f"ORDER BY {_GROUP_EXPR} COLLATE NOCASE, entries.platform COLLATE NOCASE, "
                 "entries.title COLLATE NOCASE, entries.path LIMIT ? OFFSET ?",
-                (limit, offset),
+                (*where_params, limit, offset),
             ).fetchall()
     except sqlite3.Error as exc:
         log.warning("archive listing failed: %s", exc)

@@ -418,6 +418,8 @@ def test_archive_page_groups_entries_nav_and_htmx(sample_client):
     assert "02_Games / Dreamcast" in r.text
     assert "11_Device_Images / MiSTer" in r.text
     assert "81_Misc_Emulators / DOS_WIN" in r.text
+    assert 'href="/archive?group=01_Collections"' in r.text
+    assert 'href="/archive?group=81_Misc_Emulators"' in r.text
     for text in (
         "AmigaVision 2024",
         "01_Collections/Amiga/AmigaVision",
@@ -472,6 +474,44 @@ def test_archive_pagination(sample_client):
     empty = client.get("/partials/archive?offset=100")
     assert "55 entries indexed." in empty.text
     assert "No entries on this page." in empty.text
+
+    grouped = client.get("/partials/archive", params={"group": "99_Extra"})
+    assert grouped.status_code == 200
+    assert "51 entries indexed." in grouped.text
+    assert "Extra 00" in grouped.text
+    assert "Extra 50" not in grouped.text
+    assert "offset=50&amp;group=99_Extra" in grouped.text
+    assert "AmigaVision 2024" not in grouped.text
+    assert '{"group": "99_Extra"}' in grouped.text
+    grouped_second = client.get(
+        "/partials/archive", params={"group": "99_Extra", "offset": 50}
+    )
+    assert "Extra 50" in grouped_second.text
+
+
+def test_archive_group_filter_and_empty_group(sample_client):
+    client, _cfg, _fake = sample_client
+    filtered = client.get("/partials/archive", params={"group": "02_Games"})
+    assert filtered.status_code == 200
+    assert "1 entry indexed." in filtered.text
+    assert "ReDream" in filtered.text
+    assert "AmigaVision 2024" not in filtered.text
+    assert "All entries" in filtered.text
+    assert "group 02_Games" in filtered.text
+    assert 'class="archive-group active"' in filtered.text
+    assert '{"group": "02_Games"}' in filtered.text
+    assert 'name="group" value="02_Games"' in filtered.text
+
+    full = client.get("/archive", params={"group": "02_Games"})
+    assert full.status_code == 200
+    assert "1 entry indexed." in full.text
+    assert "ReDream" in full.text
+    assert "AmigaVision 2024" not in full.text
+
+    empty = client.get("/partials/archive", params={"group": "99_Other"})
+    assert empty.status_code == 200
+    assert "No entries in this group." in empty.text
+    assert "All entries" in empty.text
 
 
 def test_archive_rescan_runs_in_background_and_updates_counters(

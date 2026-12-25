@@ -23,6 +23,7 @@ FastAPI (app/main.py, lifespan)
 |-- Entries (app/entries.py): loads/updates meta.yaml, refreshes index rows
 |-- Devices (app/devices.py): configurable target_device derivation from devices.yaml
 |-- Guides (app/guides.py): per-entry getting started text files, safe URL fetch/extract
+|-- Contents (app/contents.py): read-only entry directory listing and media resolution
 |-- Logos (app/logos.py): read-only platform/device logos from <ARCHIVE_ROOT>/_logos
 |-- Backfill (app/backfill.py): explicit preview/apply device backfill
 |-- Sidecar (app/sidecar.py): read/write meta.yaml
@@ -33,7 +34,7 @@ FastAPI (app/main.py, lifespan)
 `-- DB (app/db.py + app/models.py): SQLite on a local volume
 ```
 
-Data flow rule: `aria2.py` and `sidecar.py` have no DB access. DB logic lives in `jobqueue.py`, `scanner.py`, `search.py`, `inbound.py`, `entries.py`, `guides.py` (index refresh after guide saves) and `api.py`.
+Data flow rule: `aria2.py`, `sidecar.py` and `contents.py` have no DB access. DB logic lives in `jobqueue.py`, `scanner.py`, `search.py`, `inbound.py`, `entries.py`, `guides.py` (index refresh after guide saves) and `api.py`.
 
 ## Commands
 
