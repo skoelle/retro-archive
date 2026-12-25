@@ -11,7 +11,7 @@ Self-hosted service (one container, one Python process) that:
 - keeps a searchable catalog of the retro archive (collections, games, ROM directories, device images, emulators),
 - mirrors the archive on demand to an exFAT USB disk.
 
-Retro content and curated music/video media in `91_media` are in scope. Other non-retro media remains out of scope.
+Retro content, curated music/video media in `91_media`, and personal PC savegames in `84_PC_Savegames` are in scope. Other non-retro media remains out of scope.
 
 ## 2. Principles
 
@@ -27,6 +27,7 @@ Retro content and curated music/video media in `91_media` are in scope. Other no
 - Per-file metadata.
 - Launching emulators.
 - Non-retro media outside the dedicated `91_media` group.
+- Non-PC savegames outside the dedicated `84_PC_Savegames` group.
 
 ## 4. Directory taxonomy
 
@@ -43,15 +44,17 @@ The numeric prefixes are real folder names (on the NAS and on the USB disk). Gap
   81_Misc_Emulators/   emulators and emulator-related tools
   82_System_Software/  OS, firmware, AI and general utility software (never games)
   83_Tools_PC_Games/   mods, tools and utilities for modern Windows 10+ PC games
+  84_PC_Savegames/     personal savegames for PC games, separate entries per game
   91_media/            curated music and video media (`Music` / `Video`)
 ```
 
 Rules:
 
-- Level 2 is the platform or device (e.g. `Atari ST`, `Amiga`, `DOS_WIN`, `Dreamcast`, `MiSTer`); for `91_media` it is the media type (`Music` or `Video`).
+- Level 2 is the platform or device (e.g. `Atari ST`, `Amiga`, `DOS_WIN`, `Dreamcast`, `MiSTer`); for `84_PC_Savegames` it is `Windows` and for `91_media` the media type (`Music` or `Video`).
 - The `8x` groups hold software and never games; tools and miscellaneous software belong there.
 - `83_Tools_PC_Games` is for software, mods, tools and utilities for modern Windows 10+ PC games (trainers, mod managers, cheat tables). It does not mean retro `DOS_WIN`, Windows 95/98 or DOS content; those stay under `02_Games/DOS_WIN` or `01_Collections`.
 - `83_Tools_PC_Games` places entries directly under the group (`<group>/<entry>`, similar to `04_RomsDirs` entries without a platform level); platform metadata edits do not move entries lacking the `<group>/<platform>/<entry>` layout.
+- `84_PC_Savegames` holds personal save data for PC games as separate entries under `<group>/Windows/<entry>` with `kind: savegame`; keep one representation per save entry (extracted folder or archive) and never mix savegames with games, tools, software or media.
 - An **entry** is a folder that contains `meta.yaml`. Everything below it is opaque: a folder with thousands of files is one index row.
 - Folders starting with `_` (for example `_inbound`, `_workbench`) and metadata folders such as `@eaDir` are not entries and are skipped by the scanner.
 - A lone archive or image is wrapped into a folder of the same base name when it is categorized.
@@ -62,7 +65,7 @@ Rules:
 ```yaml
 schema: 1
 title: "Example Collection 2024.10"
-kind: collection        # collection | game | roms | device_image | emulator | magazine | metadata | tool | music | video | other
+kind: collection        # collection | game | roms | device_image | emulator | magazine | metadata | tool | music | video | savegame | other
 platform: Amiga         # computer or console
 target_device: null     # e.g. MiSTer, Batocera
 packaging: archive      # folder | archive | image | file
@@ -141,7 +144,7 @@ notes: ""
 
 1. An item lands directly in `_inbound/` (download or import). The app ensures `_inbound/` exists on startup, before accepting a download job and when listing inbound items; if it is missing at runtime, it is recreated on demand and creation failures are logged without blocking listing or queueing. `/inbound` lists direct children with size, modification age (UTC mtime) and source. `.aria2` control files, `.DS_Store`, `@eaDir`, `#recycle`, symlinks and files reported by active aria2 jobs are hidden and cannot be categorized. Other names starting with `_` or `.` are listed and may be categorized.
 2. For a download, the newest `done` job whose `files` contains the item path or a path below it supplies `source.url`, and its `title` and `note` provide the initial values when non-empty. Its optional `guide_url` is carried into `getting_started` with `file: null`; manual categorization triggers the same best-effort guide fetch as automatic categorization. Imports have `source.url: null`, a title from the entry name and empty notes.
-3. The user picks `platform`, `kind` and the target group. `platform` is a single safe folder segment (no separators, traversal or reserved names); if it matches an existing indexed platform case-insensitively, the existing spelling is reused, otherwise the trimmed input is kept. `kind` is one of collection, game, roms, device_image, emulator, magazine, metadata, tool, music, video, other; the group is one of the fixed taxonomy groups. An optional `target_device` field on the inbound form accepts a trimmed value up to 100 characters without control characters (configured device aliases are canonicalized).
+3. The user picks `platform`, `kind` and the target group. `platform` is a single safe folder segment (no separators, traversal or reserved names); if it matches an existing indexed platform case-insensitively, the existing spelling is reused, otherwise the trimmed input is kept. `kind` is one of collection, game, roms, device_image, emulator, magazine, metadata, tool, music, video, savegame, other; the group is one of the fixed taxonomy groups. An optional `target_device` field on the inbound form accepts a trimmed value up to 100 characters without control characters (configured device aliases are canonicalized).
 4. Target path is `<group>/<platform>/<entry name>`. A folder is moved with its contents; a single file is wrapped into a folder named after its stem and keeps its original filename. The entry name is derived from the folder name or file stem with leading `_`, `.` and spaces removed so the scanner indexes it; if the result is empty or still not a valid scanner-visible segment, categorization fails without moving anything. Moves never overwrite an existing target: a conflict is reported and nothing is moved.
 5. The app writes `meta.yaml` (schema 1) atomically in the entry folder. Defaults: `title` from the matched job or the entry name; `platform`, `kind`; `target_device` is the explicit inbound override when supplied, otherwise derived from the section 5 device rules for `kind: device_image`, otherwise `null`; `packaging` is `folder` for folders, `archive` for `.zip`, `.7z` or `.rar`, `image` for `.iso` or `.img`, otherwise `file`; `needs_extract: false`; `size_bytes` from the item; `source.url` and `source.added` (current UTC date); `getting_started` when the source job has `guide_url` (URL plus `file: null`); `tags: []`; `usb: false`; `duplicate_of: null`; `notes`. Unknown keys in an existing valid `meta.yaml` are preserved; an invalid `meta.yaml` aborts before any move.
 6. After the move the index is updated for that entry. If writing `meta.yaml` fails, the move is rolled back where possible and the failure is reported. Index update failures are logged; the next startup rebuild recovers the index.
@@ -216,6 +219,7 @@ Device image backfill is an explicit two-step `/archive` action:
 
 ## 15. Changelog
 
+- v0.32: new top-level group `84_PC_Savegames` for personal PC savegames under `<group>/Windows/<entry>` with entry kind `savegame`; one representation per savegame entry, separate from games, tools, software and media.
 - v0.31: new top-level group `91_media` for curated music and video media with `Music` / `Video` level-2 folders and entry kinds `music` and `video`.
 - v0.30: new top-level software groups `82_System_Software` (OS, firmware, AI and general utility software; never games) and `83_Tools_PC_Games` (mods, tools and utilities for modern Windows 10+ PC games, explicitly not retro `DOS_WIN`/Windows 95/98/DOS content); 83 entries live directly under the group without a platform folder.
 - v0.29: download form and `POST /api/inbox` accept an optional `target_device` together with complete `platform`/`kind`/`group` classification; schema v8 stores `jobs.category_target_device`, the worker passes it as the explicit override to categorization (canonicalized via `devices.yaml`, winning over derivation), and the job list shows it in the classification target.

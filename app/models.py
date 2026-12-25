@@ -22,6 +22,7 @@ ENTRY_KINDS = (
     "tool",
     "music",
     "video",
+    "savegame",
     "other",
 )
 TAXONOMY_GROUPS = (
@@ -33,6 +34,7 @@ TAXONOMY_GROUPS = (
     "81_Misc_Emulators",
     "82_System_Software",
     "83_Tools_PC_Games",
+    "84_PC_Savegames",
     "91_media",
 )
 PACKAGING_VALUES = ("folder", "archive", "image", "file")

@@ -431,12 +431,30 @@ def test_categorize_image_and_other_file_packaging(
 def test_taxonomy_groups_include_software_groups():
     assert "82_System_Software" in TAXONOMY_GROUPS
     assert "83_Tools_PC_Games" in TAXONOMY_GROUPS
+    assert "84_PC_Savegames" in TAXONOMY_GROUPS
+    assert "savegame" in ENTRY_KINDS
 
 
 def test_taxonomy_includes_media_group_and_kinds():
     assert "91_media" in TAXONOMY_GROUPS
     assert "music" in ENTRY_KINDS
     assert "video" in ENTRY_KINDS
+
+
+def test_categorize_savegame_group_and_kind(tmp_path, sample_archive, fake_aria2):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    source = sample_archive / "_inbound" / "slot1.sav"
+    source.write_bytes(b"save")
+    result = asyncio.run(
+        _categorize(cfg, fake_aria2, "slot1.sav", "Windows", "savegame", "84_PC_Savegames")
+    )
+    target = sample_archive / "84_PC_Savegames" / "Windows" / "slot1"
+    assert result["path"] == "84_PC_Savegames/Windows/slot1"
+    assert result["kind"] == "savegame" and result["packaging"] == "file"
+    assert (target / "slot1.sav").read_bytes() == b"save"
+    meta = sidecar.read_meta(target)
+    assert meta["platform"] == "Windows" and meta["kind"] == "savegame"
 
 
 def test_categorize_media_kinds_and_group(tmp_path, sample_archive, fake_aria2):

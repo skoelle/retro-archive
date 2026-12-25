@@ -172,6 +172,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **The `8x` taxonomy range is software and never games.** Reason: `81_Misc_Emulators` covers emulators, `82_System_Software` covers OS, firmware, AI and general utility software, and `83_Tools_PC_Games` covers mods, mod tools, trainers, cheat tables and utilities for modern Windows 10+ PC games. Tools and miscellaneous software belong there rather than in game groups.
 - **`83_Tools_PC_Games` means modern Windows 10+ PC-game software, not retro `DOS_WIN`.** Reason: DOS, Windows 95 and Windows 98 games/mods must remain in the retro taxonomy (`02_Games/DOS_WIN` or `01_Collections`); 83 entries are placed directly under the group without a level-2 platform folder.
 - **Curated media gets its own top-level group `91_media` with kinds `music` and `video`.** Reason: selected music and video belong in the searchable archive while remaining separate from retro collections, games, tools and emulators; `Music` / `Video` as level-2 folders keeps the existing `<group>/<platform>/<entry>` layout and needs no schema change.
+- **Personal PC savegames get their own top-level group `84_PC_Savegames` and kind `savegame`.** Reason: savegames are neither games, tools, software nor media; separate entries under `84_PC_Savegames/Windows/<entry>` make them searchable and leave one representation per save entry without mixing them into game collections.
 
 ## Open points
 
