@@ -65,6 +65,9 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   stripping leading `_`, `.` and spaces while rejecting empty results.
   Web download form force option: the landing-page form adds a **Download again**
   checkbox that re-queues `done` URLs while active jobs still return `409`.
+  Webhook logging fix: the build workflow logs only HTTP status, `updated` and `failed`
+  (never the response body or secrets); `updated=0` is a warning, while non-200 or
+  `failed > 0` still fails.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -133,6 +136,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **USB mirror drive listing filters local disks in WMI and probes the marker before volume details.** Reason: an unfiltered `Win32_LogicalDisk` query touches mapped network drives and slows down or blocks the first prompt; a server-side `DriveType` 2/3 filter avoids network reads, and a unique marker drive can be used after querying only its details. A missing marker still refuses by default and is created only after an explicit `y` prompt following the source, drive and target checks; `CreateNew` never overwrites an existing path.
 - **Inbound listing hides only aria2/system names, while target entry names are sanitized.** Reason: downloads and imports may legitimately start with `_` or `.`, so hiding every hidden-prefix name loses user items; the scanner still skips hidden-prefix archive folders, so categorization strips leading `_`, `.` and spaces from the target entry name and rejects an empty result.
 - **The web download form exposes `force` as a Download again checkbox.** Reason: re-downloading a finished URL should not require the API; the form passes the flag to the same queue duplicate rules, so only `done` jobs are re-queued and active jobs remain conflicts.
+- **The build workflow logs only the webhook summary fields.** Reason: the response body may contain deployment details and must not leak into logs; HTTP status, `updated` and `failed` are enough to decide success. `updated=0` is a warning because no matching container needed an update, while non-200 or `failed > 0` remains a real failure.
 
 ## Open points
 

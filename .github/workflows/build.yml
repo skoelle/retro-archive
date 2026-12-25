@@ -57,12 +57,15 @@ jobs:
             --connect-timeout 15 --max-time 600 \
             -X POST "$WEBHOOK_URL" \
             -H "Authorization: Bearer $WEBHOOK_TOKEN")
-          echo "webhook: HTTP $http_code"
-          cat webhook-response.json; echo
           updated=$(jq -r '.summary.updated // 0' webhook-response.json 2>/dev/null || echo 0)
           failed=$(jq -r '.summary.failed // 0' webhook-response.json 2>/dev/null || echo 0)
-          echo "updated=$updated failed=$failed"
-          if [ "$http_code" != "200" ] || [ "$updated" -le 0 ]; then
-            echo "::error::webhook did not update the image (HTTP $http_code, updated=$updated, failed=$failed)"
+          case "$updated" in ''|*[!0-9]*) updated=0 ;; esac
+          case "$failed" in ''|*[!0-9]*) failed=0 ;; esac
+          echo "webhook: HTTP $http_code updated=$updated failed=$failed"
+          if [ "$http_code" != "200" ] || [ "$failed" -gt 0 ]; then
+            echo "::error::webhook failed (HTTP $http_code, updated=$updated, failed=$failed)"
             exit 1
+          fi
+          if [ "$updated" -le 0 ]; then
+            echo "::warning::webhook did not update the image (HTTP $http_code, updated=$updated, failed=$failed)"
           fi

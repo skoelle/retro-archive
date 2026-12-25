@@ -167,7 +167,7 @@ notes: ""
 
 ## 14. Changelog
 
-- v0.23: `/inbound` hides only `.aria2`, `.DS_Store`, `@eaDir` and `#recycle` (plus symlinks and active downloads), so items with leading `_` or `.` are listed and categorizable; target entry names strip leading `_`, `.` and spaces and reject empty results. The web download form adds a **Download again** (`force`) checkbox with the same `done`-only re-download rules as the API.
+- v0.23: `/inbound` hides only `.aria2`, `.DS_Store`, `@eaDir` and `#recycle` (plus symlinks and active downloads), so items with leading `_` or `.` are listed and categorizable; target entry names strip leading `_`, `.` and spaces and reject empty results. The web download form adds a **Download again** (`force`) checkbox with the same `done`-only re-download rules as the API. The build workflow logs only webhook HTTP status, `updated` and `failed`; `updated=0` is a warning, while non-200 or `failed > 0` fails.
 - v0.22: USB mirror filters local `Win32_LogicalDisk` drives server-side (`DriveType` 2/3), probes the marker before querying volume details and queries only the marker drive when unique, and asks before creating a missing marker file (`Create it? (y/N)`, default `N`) after source/target checks.
 - v0.21: `/archive/edit` allows changing `platform`; a real platform change moves the entry folder to the new platform folder (case-insensitive reuse of existing spellings, conflict-safe, rollback on meta write failure) and refreshes the index for the new path.
 - v0.20: failed and cancelled download jobs can be dismissed from the landing page (`POST /jobs/{id}/dismiss`); only the job row is deleted, active/done jobs and files are untouched, and non-HTMX posts redirect back to the downloads section.
