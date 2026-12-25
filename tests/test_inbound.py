@@ -19,6 +19,7 @@ from app.inbound import (
     categorize_item,
     human_age,
     list_inbound,
+    scan_inbound,
 )
 from app.models import entry_to_dict
 from tests.fixtures.fake_aria2 import FakeAria2
@@ -62,6 +63,14 @@ async def _categorize(
         return await categorize_item(cfg, client, item, platform, kind, group)
     finally:
         await client.aclose()
+
+
+def test_scan_inbound_recreates_missing_directory(tmp_path, clean_env):
+    cfg = Settings(archive_root=tmp_path / "archive", config_dir=tmp_path / "config")
+    cfg.archive_root.mkdir()
+    assert not cfg.inbound_dir.exists()
+    assert scan_inbound(cfg) == []
+    assert cfg.inbound_dir.is_dir()
 
 
 def test_list_inbound_reports_size_source_and_age(tmp_path, sample_archive, fake_aria2):

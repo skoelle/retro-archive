@@ -10,7 +10,7 @@ import sqlite3
 from typing import Any
 
 from .aria2 import Aria2Client
-from .config import Settings
+from .config import Settings, ensure_inbound_dir
 from .db import session_scope, utc_iso
 from .inbound import InboundError, categorize_item, normalize_category
 from .models import (
@@ -90,6 +90,7 @@ class JobQueue:
         category_platform = category[0] if category else None
         category_kind = category[1] if category else None
         category_status = "pending" if category else None
+        ensure_inbound_dir(self.settings)
         created = False
         with session_scope() as conn:
             conn.execute("BEGIN IMMEDIATE")

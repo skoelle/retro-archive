@@ -49,6 +49,19 @@ def _write_inbound(cfg: Settings, name: str, data: bytes = b"PK\x03\x04file"):
     return path
 
 
+def test_enqueue_recreates_missing_inbound_directory(tmp_path, clean_env, fake_aria2: FakeAria2):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    client = fake_aria2.client()
+    queue = JobQueue(cfg, client)
+    try:
+        assert not cfg.inbound_dir.exists()
+        queue.enqueue(URL)
+        assert cfg.inbound_dir.is_dir()
+    finally:
+        asyncio.run(client.aclose())
+
+
 def test_enqueue_stores_category_intent(tmp_path, clean_env, fake_aria2: FakeAria2):
     cfg = _settings(tmp_path)
     db.init_db(cfg.db_path)

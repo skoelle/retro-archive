@@ -15,7 +15,7 @@ from typing import Any
 
 from . import scanner
 from .aria2 import Aria2Client, Aria2Error
-from .config import Settings
+from .config import Settings, ensure_inbound_dir
 from .db import session_scope
 from .models import ENTRY_KINDS, TAXONOMY_GROUPS
 from .paths import is_ignored, relative_inbound_path, safe_child
@@ -160,9 +160,9 @@ def _is_active(name: str, active_paths: set[str]) -> bool:
 
 def scan_inbound(settings: Settings, active_paths: set[str] | None = None) -> list[InboundItem]:
     """List direct children of _inbound with size, source and modification time."""
-    inbound = settings.inbound_dir
-    if not inbound.is_dir():
+    if not ensure_inbound_dir(settings):
         return []
+    inbound = settings.inbound_dir
     active = active_paths or set()
     jobs = _load_done_jobs()
     try:

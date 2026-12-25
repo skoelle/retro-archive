@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from pydantic import ValidationError
 
-from app.config import Settings, ensure_dirs
+from app.config import Settings, ensure_dirs, ensure_inbound_dir
 
 
 def test_defaults(clean_env):
@@ -67,3 +67,17 @@ def test_archive_not_writable(tmp_path, clean_env):
     blocked.write_text("file", encoding="utf-8")
     cfg = Settings(archive_root=blocked, config_dir=tmp_path / "config")
     assert cfg.archive_writable() is False
+
+
+def test_ensure_inbound_dir_creates_on_demand_and_handles_failure(tmp_path, clean_env):
+    cfg = Settings(archive_root=tmp_path / "archive", config_dir=tmp_path / "config")
+    assert ensure_inbound_dir(cfg) is True
+    assert cfg.inbound_dir.is_dir()
+    cfg.inbound_dir.rmdir()
+    assert ensure_inbound_dir(cfg) is True
+    assert cfg.inbound_dir.is_dir()
+
+    blocked = tmp_path / "blocked"
+    blocked.write_text("file", encoding="utf-8")
+    bad = Settings(archive_root=blocked, config_dir=tmp_path / "config")
+    assert ensure_inbound_dir(bad) is False

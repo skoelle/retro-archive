@@ -3,6 +3,7 @@
 """Settings loaded from environment variables."""
 from __future__ import annotations
 
+import logging
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -10,6 +11,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+log = logging.getLogger(__name__)
 
 
 class Settings(BaseSettings):
@@ -77,3 +80,13 @@ def get_settings() -> Settings:
 def ensure_dirs(settings: Settings) -> None:
     for d in (settings.config_dir, settings.logs_dir, settings.archive_root, settings.inbound_dir):
         os.makedirs(d, exist_ok=True)
+
+
+def ensure_inbound_dir(settings: Settings) -> bool:
+    """Create _inbound on demand; return False and log on failure."""
+    try:
+        settings.inbound_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        log.warning("cannot create inbound directory %s: %s", settings.inbound_dir, exc)
+        return False
+    return True
