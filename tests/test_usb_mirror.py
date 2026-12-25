@@ -228,8 +228,10 @@ def test_target_paths_stay_below_target_folder_and_create_only_on_apply():
 
 
 def test_drive_listing_filters_network_system_and_source_drives():
-    assert "Get-CimInstance Win32_LogicalDisk" in PS1
-    assert "$_.DriveType -in @(2, 3)" in PS1
+    assert "function Get-EligibleDriveIds" in PS1
+    assert "SELECT DeviceID FROM Win32_LogicalDisk WHERE (DriveType = 2 OR DriveType = 3)" in PS1
+    assert "FROM Win32_LogicalDisk WHERE (" in PS1
+    assert "AND (DriveType = 2 OR DriveType = 3)" in PS1
     assert "$systemDrive = $env:SystemDrive" in PS1
     assert "$_.DeviceID -ine $systemDrive" in PS1
     assert "[System.IO.Path]::GetPathRoot($SourcePath)" in PS1
@@ -242,6 +244,35 @@ def test_drive_listing_filters_network_system_and_source_drives():
     assert "exit 1" in PS1
     assert not re.search(r"['\"][A-Za-z]:", PS1)
     assert not re.search(r"\b[A-Za-z]:\\", PS1)
+
+
+def test_marker_first_fast_path_queries_only_the_marker_drive():
+    assert "function Get-MarkerDriveIds" in PS1
+    assert "function Get-DriveDiskDetails" in PS1
+    assert "$eligibleDriveIds = @(Get-EligibleDriveIds -SourcePath $Source)" in PS1
+    assert "$markerDriveIds = @(Get-MarkerDriveIds -DeviceIds $eligibleDriveIds -MarkerName $Marker)" in PS1
+    assert "if ($markerDriveIds.Count -eq 1)" in PS1
+    assert "$candidatesToQuery = $markerDriveIds" in PS1
+    assert "$header = 'Available local drive (marker drive only; other drives were not queried):'" in PS1
+    assert "-DeviceIds $candidatesToQuery" in PS1
+    assert "foreach ($deviceId in $DeviceIds)" in PS1
+    assert "foreach ($disk in $disks)" in PS1
+
+
+def test_marker_creation_prompt_is_explicit_and_never_overwrites():
+    assert "function Confirm-MarkerFile" in PS1
+    assert "function Assert-SafeSourceAndDrive" in PS1
+    assert "function Assert-MarkerFile" in PS1
+    assert "Marker file not found: $markerPath. Create it? (y/N)" in PS1
+    assert "if ($answer -ne 'y')" in PS1
+    assert "[System.IO.FileMode]::CreateNew" in PS1
+    assert "USB marker path exists but is not a file" in PS1
+    assert "Confirm-MarkerFile -DriveRootValue $DriveRoot -MarkerName $Marker" in PS1
+    source_check = PS1.index("Assert-SafeSourceAndDrive -SourcePath $Source -DriveRootValue $DriveRoot")
+    confirm_marker = PS1.index("Confirm-MarkerFile -DriveRootValue $DriveRoot -MarkerName $Marker")
+    preview = PS1.index("Dry-run preview (robocopy /L)")
+    assert source_check < confirm_marker < preview
+    assert "Assert-SafeToWrite -SourcePath $Source -DriveRootValue $DriveRoot" in PS1
 
 
 def test_drive_prompt_preselects_single_marker_drive():
@@ -314,6 +345,7 @@ def test_readme_documents_usb_mirror_parameters_and_checklist():
         "exFAT",
         "Manual Windows test checklist",
         "`usb: true`",
+        "Create it? (y/N)",
     ):
         assert token in README
 
@@ -329,8 +361,11 @@ def test_spec_and_plan_document_usb_target_folder_and_drive_list():
         "reserved Windows device names",
         "/MIR",
         "v0.15",
+        "v0.22",
+        "Create it? (y/N)",
     ):
         assert token in SPEC
     assert "-TargetFolder" in PLAN
     assert "Win32_LogicalDisk" in PLAN
     assert "USB mirror target folder and drive selection" in PLAN
+    assert "v0.22" in PLAN

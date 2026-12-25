@@ -187,11 +187,10 @@ function Test-DeleteSourceSafe {
     return ($inboundItems.Count -gt 0)
 }
 
-function Assert-SafeToWrite {
+function Assert-SafeSourceAndDrive {
     param(
         [string]$SourcePath,
         [string]$DriveRootValue,
-        [string]$MarkerName,
         [bool]$SourcePopulated
     )
     if (-not (Test-Path -LiteralPath $SourcePath -PathType Container)) {
@@ -203,10 +202,62 @@ function Assert-SafeToWrite {
     if (-not (Test-Path -LiteralPath $DriveRootValue -PathType Container)) {
         throw "USB drive does not exist: $DriveRootValue"
     }
+}
+
+function Assert-MarkerFile {
+    param(
+        [string]$DriveRootValue,
+        [string]$MarkerName
+    )
     $markerPath = Join-Path $DriveRootValue $MarkerName
     if (-not (Test-Path -LiteralPath $markerPath -PathType Leaf)) {
         throw "USB marker file not found: $markerPath. Refusing to write."
     }
+}
+
+function Confirm-MarkerFile {
+    param(
+        [string]$DriveRootValue,
+        [string]$MarkerName
+    )
+    $markerPath = Join-Path $DriveRootValue $MarkerName
+    if (Test-Path -LiteralPath $markerPath -PathType Leaf) {
+        return
+    }
+    if (Test-Path -LiteralPath $markerPath) {
+        throw "USB marker path exists but is not a file: $markerPath. Refusing to write."
+    }
+    $answer = (Read-Host "Marker file not found: $markerPath. Create it? (y/N)").Trim().ToLowerInvariant()
+    if ($answer -ne 'y') {
+        throw "USB marker file not found: $markerPath. Refusing to write."
+    }
+    $stream = $null
+    try {
+        $stream = [System.IO.File]::Open(
+            $markerPath,
+            [System.IO.FileMode]::CreateNew,
+            [System.IO.FileAccess]::Write,
+            [System.IO.FileShare]::None)
+    } catch {
+        throw "Cannot create USB marker file ${markerPath}: $($_.Exception.Message)"
+    } finally {
+        if ($null -ne $stream) {
+            $stream.Dispose()
+        }
+    }
+    Write-Host "Created USB marker file: $markerPath"
+}
+
+function Assert-SafeToWrite {
+    param(
+        [string]$SourcePath,
+        [string]$DriveRootValue,
+        [string]$MarkerName,
+        [bool]$SourcePopulated
+    )
+    Assert-SafeSourceAndDrive -SourcePath $SourcePath -DriveRootValue $DriveRootValue `
+        -SourcePopulated $SourcePopulated
+    Assert-MarkerFile -DriveRootValue $DriveRootValue -MarkerName $MarkerName
 }
 
 function Get-NormalizedDirectoryPath {
@@ -282,11 +333,8 @@ function Format-SizeGB {
     return ('{0:N1} GB' -f ([double]$Bytes / 1GB))
 }
 
-function Get-DriveCandidates {
-    param(
-        [string]$SourcePath,
-        [string]$MarkerName
-    )
+function Get-EligibleDriveIds {
+    param([string]$SourcePath)
     $systemDrive = $env:SystemDrive
     if (-not [string]::IsNullOrWhiteSpace($systemDrive)) {
         $systemDrive = $systemDrive.TrimEnd('\')
@@ -295,13 +343,59 @@ function Get-DriveCandidates {
     if (-not [string]::IsNullOrWhiteSpace($sourceRoot)) {
         $sourceRoot = $sourceRoot.TrimEnd('\')
     }
-    $disks = @(Get-CimInstance Win32_LogicalDisk | Where-Object {
-        $_.DriveType -in @(2, 3) -and
-        $_.DeviceID -ine $systemDrive -and
-        $_.DeviceID -ine $sourceRoot
-    })
+    $query = 'SELECT DeviceID FROM Win32_LogicalDisk WHERE (DriveType = 2 OR DriveType = 3)'
+    $disks = @(Get-CimInstance -Query $query)
+    return @($disks |
+        Where-Object {
+            $_.DeviceID -ine $systemDrive -and
+            $_.DeviceID -ine $sourceRoot
+        } |
+        Sort-Object DeviceID |
+        ForEach-Object { $_.DeviceID })
+}
+
+function Get-MarkerDriveIds {
+    param(
+        [string[]]$DeviceIds,
+        [string]$MarkerName
+    )
+    $matches = New-Object System.Collections.Generic.List[string]
+    foreach ($deviceId in $DeviceIds) {
+        $markerPath = Join-Path ($deviceId + '\') $MarkerName
+        if (Test-Path -LiteralPath $markerPath -PathType Leaf) {
+            $matches.Add($deviceId)
+        }
+    }
+    return $matches.ToArray()
+}
+
+function Get-DriveDiskDetails {
+    param([string[]]$DeviceIds)
+    $conditions = New-Object System.Collections.Generic.List[string]
+    foreach ($deviceId in $DeviceIds) {
+        $escaped = $deviceId.Replace("'", "''")
+        $conditions.Add("DeviceID = '$escaped'")
+    }
+    if ($conditions.Count -eq 0) {
+        return @()
+    }
+    $query = 'SELECT DeviceID,VolumeName,FileSystem,Size,FreeSpace FROM Win32_LogicalDisk WHERE (' +
+        ($conditions.ToArray() -join ' OR ') + ') AND (DriveType = 2 OR DriveType = 3)'
+    return @(Get-CimInstance -Query $query | Sort-Object DeviceID)
+}
+
+function Get-DriveCandidates {
+    param(
+        [string]$SourcePath,
+        [string]$MarkerName,
+        [string[]]$DeviceIds = @()
+    )
+    if ($DeviceIds.Count -eq 0) {
+        $DeviceIds = @(Get-EligibleDriveIds -SourcePath $SourcePath)
+    }
+    $disks = @(Get-DriveDiskDetails -DeviceIds $DeviceIds)
     $candidates = New-Object System.Collections.Generic.List[object]
-    foreach ($disk in ($disks | Sort-Object DeviceID)) {
+    foreach ($disk in $disks) {
         $driveRoot = $disk.DeviceID + '\'
         $markerPath = Join-Path $driveRoot $MarkerName
         $candidates.Add([pscustomobject]@{
@@ -317,8 +411,11 @@ function Get-DriveCandidates {
 }
 
 function Show-DriveCandidates {
-    param([object[]]$Candidates)
-    Write-Host 'Available local drives:'
+    param(
+        [object[]]$Candidates,
+        [string]$Header = 'Available local drives:'
+    )
+    Write-Host $Header
     Write-Host ("  {0,-7} {1,-20} {2,-10} {3,-12} {4,-12} {5}" -f `
         'Letter', 'VolumeName', 'FileSystem', 'Size', 'Free', 'Marker')
     foreach ($candidate in $Candidates) {
@@ -467,12 +564,20 @@ if ($Marker -notmatch '^[A-Za-z0-9._-]+$' -or $Marker -eq '.' -or $Marker -eq '.
 $TargetFolder = Assert-TargetFolderName -Name $TargetFolder
 
 if ([string]::IsNullOrWhiteSpace($Drive)) {
-    $driveCandidates = @(Get-DriveCandidates -SourcePath $Source -MarkerName $Marker)
-    if ($driveCandidates.Count -eq 0) {
+    $eligibleDriveIds = @(Get-EligibleDriveIds -SourcePath $Source)
+    if ($eligibleDriveIds.Count -eq 0) {
         Write-Host 'No eligible local drives found (fixed/removable only; network, system and source drives are hidden).'
         exit 1
     }
-    Show-DriveCandidates -Candidates $driveCandidates
+    $markerDriveIds = @(Get-MarkerDriveIds -DeviceIds $eligibleDriveIds -MarkerName $Marker)
+    $candidatesToQuery = $eligibleDriveIds
+    $header = 'Available local drives:'
+    if ($markerDriveIds.Count -eq 1) {
+        $candidatesToQuery = $markerDriveIds
+        $header = 'Available local drive (marker drive only; other drives were not queried):'
+    }
+    $driveCandidates = @(Get-DriveCandidates -SourcePath $Source -MarkerName $Marker -DeviceIds $candidatesToQuery)
+    Show-DriveCandidates -Candidates $driveCandidates -Header $header
     $markerCandidates = @($driveCandidates | Where-Object { $_.HasMarker -eq $true })
     $suggestedDrive = ''
     if ($markerCandidates.Count -eq 1) {
@@ -502,11 +607,14 @@ if ($Delete) {
     $deleteSourceSafe = Test-DeleteSourceSafe -SourcePath $Source -HasEntries $hasEntries
 }
 
-Assert-SafeToWrite -SourcePath $Source -DriveRootValue $DriveRoot `
-    -MarkerName $Marker -SourcePopulated $sourcePopulated
+Assert-SafeSourceAndDrive -SourcePath $Source -DriveRootValue $DriveRoot `
+    -SourcePopulated $sourcePopulated
 if ($Delete -and -not $deleteSourceSafe) {
     throw '-Delete refused: source looks empty (no meta.yaml entries and an empty _inbound folder).'
 }
+Confirm-MarkerFile -DriveRootValue $DriveRoot -MarkerName $Marker
+Assert-SafeToWrite -SourcePath $Source -DriveRootValue $DriveRoot `
+    -MarkerName $Marker -SourcePopulated $sourcePopulated
 
 $archiveRootExcludes = @(Get-ArchiveRootExcludes -SourceRoot $Source)
 $driveRootExcludes = @(Get-DriveRootExcludes -DriveRootValue $DriveRoot)
