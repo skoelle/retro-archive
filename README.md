@@ -217,7 +217,7 @@ folder of the script (`<archive-root>`); `-Source <path>` overrides it.
   the source must contain `_inbound` or at least one entry with `meta.yaml`; errors abort
   without changes. The script also refuses to run when the target is on the same drive
   as the source or when source and destination paths overlap or are nested inside each
-  other.
+  other. The source scan is computed once per run and reused.
 - Excluded directories are root-only: every direct child of `<archive-root>` whose name
   starts with `_` (read at runtime, for example `_inbound` and `_tools`) plus `@eaDir`
   and `#recycle` at the archive root. Nested folders inside entries (such as `__MACOSX`,

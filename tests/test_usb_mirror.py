@@ -127,10 +127,11 @@ def test_archive_root_excludes_are_root_only_and_dynamic():
 def test_mirror_mode_is_wired_to_delete_only():
     preview = (
         "Invoke-MirrorPreview -Jobs $jobs -SourceRoot $Source "
-        "-DriveRootValue $DriveRoot -MarkerName $Marker"
+        "-SourcePopulated $sourcePopulated"
     )
-    assert f"{preview} -MirrorMode $false" in PS1
-    assert f"{preview} -MirrorMode $true" in PS1
+    assert f"{preview} " in PS1
+    assert "DriveRootValue $DriveRoot -MarkerName $Marker -MirrorMode $false" in PS1
+    assert "DriveRootValue $DriveRoot -MarkerName $Marker -MirrorMode $true" in PS1
     assert "-MirrorMode $Delete" in PS1
     assert "if ($Delete) {" in PS1
     assert "Assert-SafeToWrite -SourcePath $SourceRoot" in PS1
@@ -161,7 +162,35 @@ def test_usb_only_builds_separate_jobs_and_keeps_delete_guard():
     assert "foreach ($entry in $selectedEntries)" in PS1
     assert "Join-Path $DriveRoot $entry.RelativePath" in PS1
     assert "Source = $entry.FullName" in PS1
-    assert "if ($MirrorMode -and -not (Test-DeleteSourceSafe -SourcePath $SourceRoot))" in PS1
+    assert "if ($MirrorMode -and -not $DeleteSourceSafe)" in PS1
+    assert "-DeleteSourceSafe $deleteSourceSafe" in PS1
+
+
+def test_archive_scan_is_computed_once_and_reused():
+    assert PS1.count("Get-ArchiveEntries -RootPath $Source") == 1
+    assert "$allEntries = @(Get-ArchiveEntries -RootPath $Source)" in PS1
+    for name in (
+        "Test-SourceLooksPopulated",
+        "Test-DeleteSourceSafe",
+        "Assert-SafeToWrite",
+        "Invoke-MirrorPreview",
+        "Invoke-MirrorApply",
+    ):
+        start = PS1.index(f"function {name} {{")
+        block = PS1[start:]
+        end = block.find("\n}\n", 1)
+        if end != -1:
+            block = block[: end + 2]
+        assert "Get-ArchiveEntries" not in block, name
+    assert "param([string]$SourcePath, [bool]$HasEntries)" in PS1
+    assert "[bool]$SourcePopulated" in PS1
+    assert "[bool]$DeleteSourceSafe" in PS1
+    assert "$sourcePopulated = Test-SourceLooksPopulated -SourcePath $Source -HasEntries $hasEntries" in PS1
+    assert "$deleteSourceSafe = Test-DeleteSourceSafe -SourcePath $Source -HasEntries $hasEntries" in PS1
+    assert "-SourcePopulated $sourcePopulated" in PS1
+    assert "-DeleteSourceSafe $deleteSourceSafe" in PS1
+    assert "if ($MirrorMode -and -not $DeleteSourceSafe)" in PS1
+    assert "Assert-SafeToWrite -SourcePath $SourceRoot -DriveRootValue $DriveRootValue" in PS1
 
 
 def test_cmd_starter_invokes_powershell():

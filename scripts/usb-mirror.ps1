@@ -167,17 +167,16 @@ function Format-RobocopyResult {
 }
 
 function Test-SourceLooksPopulated {
-    param([string]$SourcePath)
-    if (Test-Path -LiteralPath (Join-Path $SourcePath '_inbound') -PathType Container) {
+    param([string]$SourcePath, [bool]$HasEntries)
+    if ($HasEntries) {
         return $true
     }
-    return (@(Get-ArchiveEntries -RootPath $SourcePath).Count -gt 0)
+    return (Test-Path -LiteralPath (Join-Path $SourcePath '_inbound') -PathType Container)
 }
 
 function Test-DeleteSourceSafe {
-    param([string]$SourcePath)
-    $entries = @(Get-ArchiveEntries -RootPath $SourcePath)
-    if ($entries.Count -gt 0) {
+    param([string]$SourcePath, [bool]$HasEntries)
+    if ($HasEntries) {
         return $true
     }
     $inboundPath = Join-Path $SourcePath '_inbound'
@@ -192,12 +191,13 @@ function Assert-SafeToWrite {
     param(
         [string]$SourcePath,
         [string]$DriveRootValue,
-        [string]$MarkerName
+        [string]$MarkerName,
+        [bool]$SourcePopulated
     )
     if (-not (Test-Path -LiteralPath $SourcePath -PathType Container)) {
         throw "Source is not available: $SourcePath"
     }
-    if (-not (Test-SourceLooksPopulated -SourcePath $SourcePath)) {
+    if (-not $SourcePopulated) {
         throw 'Source does not look like an archive root: _inbound or at least one entry with meta.yaml is required.'
     }
     if (-not (Test-Path -LiteralPath $DriveRootValue -PathType Container)) {
@@ -295,13 +295,15 @@ function Invoke-MirrorPreview {
     param(
         [object[]]$Jobs,
         [string]$SourceRoot,
+        [bool]$SourcePopulated,
         [string]$DriveRootValue,
         [string]$MarkerName,
         [bool]$MirrorMode
     )
     $failed = $false
     foreach ($job in $Jobs) {
-        Assert-SafeToWrite -SourcePath $SourceRoot -DriveRootValue $DriveRootValue -MarkerName $MarkerName
+        Assert-SafeToWrite -SourcePath $SourceRoot -DriveRootValue $DriveRootValue `
+            -MarkerName $MarkerName -SourcePopulated $SourcePopulated
         if (-not (Test-Path -LiteralPath $job.Source -PathType Container)) {
             throw "Source is not available: $($job.Source)"
         }
@@ -321,16 +323,19 @@ function Invoke-MirrorApply {
     param(
         [object[]]$Jobs,
         [string]$SourceRoot,
+        [bool]$SourcePopulated,
+        [bool]$DeleteSourceSafe,
         [string]$DriveRootValue,
         [string]$MarkerName,
         [bool]$MirrorMode
     )
-    if ($MirrorMode -and -not (Test-DeleteSourceSafe -SourcePath $SourceRoot)) {
+    if ($MirrorMode -and -not $DeleteSourceSafe) {
         throw '-Delete refused: source looks empty (no meta.yaml entries and an empty _inbound folder).'
     }
     $failed = $false
     foreach ($job in $Jobs) {
-        Assert-SafeToWrite -SourcePath $SourceRoot -DriveRootValue $DriveRootValue -MarkerName $MarkerName
+        Assert-SafeToWrite -SourcePath $SourceRoot -DriveRootValue $DriveRootValue `
+            -MarkerName $MarkerName -SourcePopulated $SourcePopulated
         if (-not (Test-Path -LiteralPath $job.Source -PathType Container)) {
             throw "Source is not available: $($job.Source)"
         }
@@ -381,15 +386,18 @@ if (-not (Test-Path -LiteralPath $DriveRoot -PathType Container)) {
     throw "USB drive does not exist: $DriveRoot"
 }
 Assert-TargetDisjoint -SourcePath $Source -DriveRootValue $DriveRoot
-Assert-SafeToWrite -SourcePath $Source -DriveRootValue $DriveRoot -MarkerName $Marker
 
 $allEntries = @(Get-ArchiveEntries -RootPath $Source)
-$inboundPath = Join-Path $Source '_inbound'
-$hasInbound = Test-Path -LiteralPath $inboundPath -PathType Container
-if (-not $hasInbound -and $allEntries.Count -eq 0) {
-    throw 'Source does not look like an archive root: _inbound or at least one entry with meta.yaml is required.'
+$hasEntries = $allEntries.Count -gt 0
+$sourcePopulated = Test-SourceLooksPopulated -SourcePath $Source -HasEntries $hasEntries
+$deleteSourceSafe = $false
+if ($Delete) {
+    $deleteSourceSafe = Test-DeleteSourceSafe -SourcePath $Source -HasEntries $hasEntries
 }
-if ($Delete -and -not (Test-DeleteSourceSafe -SourcePath $Source)) {
+
+Assert-SafeToWrite -SourcePath $Source -DriveRootValue $DriveRoot `
+    -MarkerName $Marker -SourcePopulated $sourcePopulated
+if ($Delete -and -not $deleteSourceSafe) {
     throw '-Delete refused: source looks empty (no meta.yaml entries and an empty _inbound folder).'
 }
 
@@ -420,7 +428,8 @@ if ($UsbOnly) {
 }
 
 Write-Host 'Dry-run preview (robocopy /L):'
-Invoke-MirrorPreview -Jobs $jobs -SourceRoot $Source -DriveRootValue $DriveRoot -MarkerName $Marker -MirrorMode $false
+Invoke-MirrorPreview -Jobs $jobs -SourceRoot $Source -SourcePopulated $sourcePopulated `
+    -DriveRootValue $DriveRoot -MarkerName $Marker -MirrorMode $false
 
 if (-not $Apply) {
     $answer = (Read-Host 'Apply? (y/N)').Trim().ToLowerInvariant()
@@ -432,7 +441,8 @@ if (-not $Apply) {
 
 if ($Delete) {
     Write-Host 'Delete preview (robocopy /MIR /L):'
-    Invoke-MirrorPreview -Jobs $jobs -SourceRoot $Source -DriveRootValue $DriveRoot -MarkerName $Marker -MirrorMode $true
+    Invoke-MirrorPreview -Jobs $jobs -SourceRoot $Source -SourcePopulated $sourcePopulated `
+        -DriveRootValue $DriveRoot -MarkerName $Marker -MirrorMode $true
     $answer = (Read-Host 'Delete extraneous files on the USB drive? (y/N)').Trim().ToLowerInvariant()
     if ($answer -ne 'y') {
         Write-Host 'Aborted; nothing was deleted or written.'
@@ -440,7 +450,8 @@ if ($Delete) {
     }
 }
 
-$success = Invoke-MirrorApply -Jobs $jobs -SourceRoot $Source -DriveRootValue $DriveRoot `
+$success = Invoke-MirrorApply -Jobs $jobs -SourceRoot $Source -SourcePopulated $sourcePopulated `
+    -DeleteSourceSafe $deleteSourceSafe -DriveRootValue $DriveRoot `
     -MarkerName $Marker -MirrorMode $Delete
 if (-not $success) {
     Write-Host 'Mirror finished with robocopy errors.'
