@@ -44,6 +44,11 @@
         <option value="{{ name }}"></option>
         {% endfor %}
       </datalist>
+      <datalist id="device-options">
+        {% for name in devices %}
+        <option value="{{ name }}"></option>
+        {% endfor %}
+      </datalist>
       <div class="download-fields">
         <label class="download-url">
           Download URL
@@ -85,7 +90,7 @@
       <p class="muted">Download again only applies when the URL is already finished; active jobs still return a conflict.</p>
       <fieldset class="category-prefill">
         <legend>Optional categorization</legend>
-        <p class="muted">Set all three fields to move the downloaded item automatically after completion. Leave all three empty to categorize it later under Inbound.</p>
+        <p class="muted">Set all three fields to move the downloaded item automatically after completion. Leave all three empty to categorize it later under Inbound. Target device is optional and only allowed with the three classification fields.</p>
         <div class="download-category-fields">
           <label>
             Platform
@@ -96,6 +101,17 @@
               list="platform-options"
               maxlength="150"
               placeholder="e.g. Amiga"
+            >
+          </label>
+          <label>
+            Target device (optional)
+            <input
+              type="text"
+              name="target_device"
+              value="{{ form.target_device }}"
+              list="device-options"
+              maxlength="100"
+              placeholder="e.g. Pi400"
             >
           </label>
           <label>

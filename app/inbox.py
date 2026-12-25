@@ -8,7 +8,11 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .guides import MAX_GUIDE_URL_LENGTH, GuideValidationError, normalize_optional_guide_url
-from .inbound import InboundValidationError, normalize_category
+from .inbound import (
+    InboundValidationError,
+    normalize_category,
+    normalize_target_device,
+)
 
 ALLOWED_SCHEMES = frozenset({"http", "https", "ftp"})
 MAX_URL_LENGTH = 2048
@@ -28,6 +32,7 @@ class InboxRequest(BaseModel):
     platform: str = Field(default="", max_length=MAX_PLATFORM_LENGTH)
     kind: str = Field(default="", max_length=100)
     group: str = Field(default="", max_length=100)
+    target_device: str = Field(default="")
 
     @field_validator("url")
     @classmethod
@@ -56,7 +61,13 @@ class InboxRequest(BaseModel):
         except InboundValidationError as exc:
             raise ValueError(str(exc)) from exc
         if category is None:
+            if self.target_device:
+                raise ValueError("target_device requires platform, kind and group")
             self.platform = self.kind = self.group = ""
         else:
             self.platform, self.kind, self.group = category
+            try:
+                self.target_device = normalize_target_device(self.target_device) or ""
+            except InboundValidationError as exc:
+                raise ValueError(str(exc)) from exc
         return self

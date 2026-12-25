@@ -325,7 +325,8 @@ def _rollback_move(source_path: Path, moved_to: Path, target_dir: Path, is_dir: 
         log.error("rollback failed for %s: %s", moved_to, exc)
 
 
-def _clean_device_override(value: str) -> str | None:
+def normalize_target_device(value: str | None) -> str | None:
+    """Trim and validate an optional target_device override."""
     cleaned = (value or "").strip()
     if not cleaned:
         return None
@@ -401,7 +402,7 @@ def _categorize_locked(
     notes = source_job["note"] if source_job else ""
     source_url = (source_job["url"] or None) if source_job else None
     guide_url = (source_job["guide_url"] or "").strip() if source_job else ""
-    override = _clean_device_override(target_device)
+    override = normalize_target_device(target_device)
     clean_device = _resolve_device(
         settings,
         kind=kind,

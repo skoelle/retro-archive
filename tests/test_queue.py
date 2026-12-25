@@ -912,3 +912,85 @@ def test_guide_fetch_failure_keeps_download_and_source_url(
     meta = sidecar.read_meta(target)
     assert meta["getting_started"]["url"] == guide_url
     assert meta["getting_started"]["file"] is None
+
+
+def test_enqueue_stores_target_device_only_with_category(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    client = fake_aria2.client()
+    queue = JobQueue(cfg, client)
+    try:
+        job, created = queue.enqueue(
+            URL,
+            platform="Amiga",
+            kind="device_image",
+            group="11_Device_Images",
+            target_device="  Pi400  ",
+        )
+        assert created and job["target_device"] == "Pi400"
+        plain, created_plain = queue.enqueue("https://example.org/plain.zip")
+        assert created_plain and plain["target_device"] is None
+        with pytest.raises(InboundValidationError):
+            queue.enqueue(
+                "https://example.org/device-only.zip",
+                target_device="Pi400",
+            )
+        assert len(queue.list_jobs()) == 2
+    finally:
+        asyncio.run(client.aclose())
+
+
+def test_auto_categorization_uses_explicit_target_device(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    cfg.config_dir.mkdir(parents=True, exist_ok=True)
+    (cfg.config_dir / "devices.yaml").write_text(
+        "devices:\n  - name: Pi400\n    aliases: [pi400, pi 400]\n",
+        encoding="utf-8",
+    )
+    db.init_db(cfg.db_path)
+    source = _write_inbound(cfg, "boot.img")
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(cfg.inbound_dir),
+            files=[{"path": str(source)}],
+        ),
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            queued, created = queue.enqueue(
+                URL,
+                title="Boot Image",
+                platform="Amiga",
+                kind="device_image",
+                group="11_Device_Images",
+                target_device="pi400",
+            )
+            assert created and queued["target_device"] == "pi400"
+            assert await queue.process_one() is True
+            return queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    done = asyncio.run(scenario())
+    assert done["category_status"] == "done"
+    assert done["category_path"] == "11_Device_Images/Amiga/boot"
+    assert done["target_device"] == "pi400"
+    target = cfg.archive_root / "11_Device_Images" / "Amiga" / "boot"
+    assert sidecar.read_meta(target)["target_device"] == "Pi400"
+    with db.session_scope() as conn:
+        row = conn.execute(
+            "SELECT target_device FROM entries "
+            "WHERE path = '11_Device_Images/Amiga/boot'"
+        ).fetchone()
+    assert row["target_device"] == "Pi400"

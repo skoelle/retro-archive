@@ -13,7 +13,13 @@ from . import guides
 from .aria2 import Aria2Client
 from .config import Settings, ensure_inbound_dir
 from .db import session_scope, utc_iso
-from .inbound import InboundError, categorize_item, normalize_category
+from .inbound import (
+    InboundError,
+    InboundValidationError,
+    categorize_item,
+    normalize_category,
+    normalize_target_device,
+)
 from .models import (
     ACTIVE_JOB_STATUSES,
     DUPLICATE_JOB_STATUSES,
@@ -85,12 +91,17 @@ class JobQueue:
         kind: str | None = None,
         group: str | None = None,
         guide_url: str = "",
+        target_device: str = "",
     ) -> tuple[dict[str, Any], bool]:
         """Add a job, or return the existing duplicate unless force allows a finished URL."""
         category = normalize_category(platform, kind, group)
+        clean_device = normalize_target_device(target_device)
+        if category is None and clean_device:
+            raise InboundValidationError("target_device requires platform, kind and group")
         category_group = category[2] if category else None
         category_platform = category[0] if category else None
         category_kind = category[1] if category else None
+        category_device = clean_device if category else None
         category_status = "pending" if category else None
         ensure_inbound_dir(self.settings)
         created = False
@@ -101,8 +112,9 @@ class JobQueue:
                 try:
                     cur = conn.execute(
                         "INSERT INTO jobs (url, title, note, guide_url, status, created_at, "
-                        "category_group, category_platform, category_kind, category_status) "
-                        "VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)",
+                        "category_group, category_platform, category_kind, "
+                        "category_target_device, category_status) "
+                        "VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?)",
                         (
                             url,
                             title,
@@ -112,6 +124,7 @@ class JobQueue:
                             category_group,
                             category_platform,
                             category_kind,
+                            category_device,
                             category_status,
                         ),
                     )
@@ -254,7 +267,13 @@ class JobQueue:
             return True
         try:
             result = await categorize_item(
-                self.settings, self.client, items[0], platform, kind, group
+                self.settings,
+                self.client,
+                items[0],
+                platform,
+                kind,
+                group,
+                job["target_device"] or "",
             )
         except asyncio.CancelledError:
             raise

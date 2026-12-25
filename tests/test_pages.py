@@ -25,10 +25,21 @@ def test_index_page_has_download_form(client):
     r = client.get("/")
     assert r.status_code == 200
     assert 'action="/downloads"' in r.text
-    for name in ("url", "title", "note", "force", "platform", "kind", "group"):
+    for name in (
+        "url",
+        "title",
+        "note",
+        "force",
+        "platform",
+        "kind",
+        "group",
+        "target_device",
+    ):
         assert f'name="{name}"' in r.text
     assert "Download again" in r.text
     assert 'list="platform-options"' in r.text
+    assert 'list="device-options"' in r.text
+    assert "Target device (optional)" in r.text
     assert "Optional categorization" in r.text
     assert 'value="collection"' in r.text
     assert 'value="01_Collections"' in r.text
@@ -70,6 +81,7 @@ def test_download_form_queues_job_with_category(client):
             "platform": "Amiga",
             "kind": "collection",
             "group": "01_Collections",
+            "target_device": "Pi400",
         },
         follow_redirects=False,
     )
@@ -77,6 +89,7 @@ def test_download_form_queues_job_with_category(client):
     job = client.app.state.queue.list_jobs()[0]
     assert job["platform"] == "Amiga" and job["kind"] == "collection"
     assert job["group"] == "01_Collections"
+    assert job["target_device"] == "Pi400"
     assert job["category_status"] == "pending"
     page = client.get(r.headers["location"])
     assert "will be categorized after the download" in page.text
@@ -109,6 +122,15 @@ def test_download_form_rejects_invalid_input_and_keeps_values(client):
     assert partial.status_code == 400
     assert "platform, kind and group must be set together" in partial.text
     assert 'value="Amiga"' in partial.text
+    assert client.app.state.queue.list_jobs() == []
+
+    device_only = client.post(
+        "/downloads",
+        data={"url": "https://example.org/device.zip", "target_device": "Pi400"},
+    )
+    assert device_only.status_code == 400
+    assert "target_device requires platform, kind and group" in device_only.text
+    assert 'value="Pi400"' in device_only.text
     assert client.app.state.queue.list_jobs() == []
 
 

@@ -212,7 +212,32 @@ def test_inbox_response_has_job_fields(client):
         "platform",
         "kind",
         "group",
+        "target_device",
         "category_status",
         "category_path",
         "category_error",
     }
+
+
+def test_inbox_accepts_optional_target_device_with_category(client):
+    r = client.post(
+        "/api/inbox",
+        json={
+            "url": URL,
+            "platform": "Amiga",
+            "kind": "device_image",
+            "group": "11_Device_Images",
+            "target_device": "  Pi400  ",
+        },
+    )
+    assert r.status_code == 202
+    body = r.json()
+    assert body["platform"] == "Amiga"
+    assert body["kind"] == "device_image"
+    assert body["group"] == "11_Device_Images"
+    assert body["target_device"] == "Pi400"
+    assert body["category_status"] == "pending"
+
+    plain = client.post("/api/inbox", json={"url": "https://example.org/plain.zip"})
+    assert plain.status_code == 202
+    assert plain.json()["target_device"] is None

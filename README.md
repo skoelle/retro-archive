@@ -95,6 +95,10 @@ group`):
 - Set all three to move and index the downloaded item automatically when the job
   completes, using the same wrapping, `meta.yaml` defaults and conflict rules as
   `/inbound`. A single URL is expected to produce one file.
+- **Target device (optional)** is only allowed together with all three classification
+  fields. It overrides automatic device derivation (for example platform `Amiga`,
+  kind `device_image`, target device `Pi400`) and uses the same suggestions and
+  `devices.yaml` alias canonicalization as the inbound form.
 - If automatic categorization fails (for example because the target already exists),
   the download remains `done`, the file stays in `_inbound/`, and the job shows the
   categorization error for manual follow-up.
@@ -111,8 +115,8 @@ group`):
    - Method: `POST`
    - Request Body: `JSON`
    - Add fields: `url` = the Shortcut Input URL, and optionally `title`, `note`,
-     `guide_url` and the classification fields `platform`, `kind` and `group` (all
-     three or none).
+     `guide_url`, `target_device` and the classification fields `platform`, `kind` and
+     `group` (all three or none; `target_device` requires all three).
 3. Share a link from Safari to the shortcut. A new job is queued and downloaded into
    `_inbound/`; a duplicate active or finished URL returns `409` with the existing
    `job_id`.
@@ -126,8 +130,9 @@ Example request body:
   "note": "optional",
   "guide_url": "https://example.org/getting-started/",
   "platform": "Amiga",
-  "kind": "collection",
-  "group": "01_Collections"
+  "kind": "device_image",
+  "group": "11_Device_Images",
+  "target_device": "Pi400"
 }
 ```
 
@@ -145,19 +150,22 @@ Example request body:
 | `platform` | no | classification platform; must be combined with `kind` and `group` |
 | `kind` | no | classification kind; must be combined with `platform` and `group` |
 | `group` | no | target taxonomy group; must be combined with `platform` and `kind` |
+| `target_device` | no | explicit target device override; only allowed with all three classification fields, at most 100 characters |
 
 - A valid request queues a job and returns `202` with the job object.
 - The job object contains `id`, `url`, `title`, `note`, `guide_url`, `status`, `gid`,
   `total_bytes`, `completed_bytes`, `error`, `created_at`, `started_at`,
-  `finished_at`, `files`, `platform`, `kind`, `group`, `category_status`,
-  `category_path` and `category_error`.
+  `finished_at`, `files`, `platform`, `kind`, `group`, `target_device`,
+  `category_status`, `category_path` and `category_error`.
 - `files` is a list of paths relative to `_inbound/`. It is populated when the job
   reaches `done`; it is empty before that and for failed or cancelled jobs. Paths that
   resolve outside `_inbound/` are discarded.
 - `platform`, `kind` and `group` are all-or-nothing: set all three for automatic
   categorization after `done`, or leave all empty for manual categorization. Invalid
-  or partial selections return `422`. `category_status` is `pending`, `done`, `failed`
-  or `null`; automatic success fills `category_path`, while failure fills
+  or partial selections return `422`. `target_device` is optional but requires those
+  three fields; it overrides automatic device derivation and is canonicalized via
+  `devices.yaml` when the item is categorized. `category_status` is `pending`, `done`,
+  `failed` or `null`; automatic success fills `category_path`, while failure fills
   `category_error` and leaves the item in `_inbound/`. Pending categorization is retried
   after restart.
 - Duplicate URLs return `409` with `{"detail": "duplicate url", "job_id": <id>}`:

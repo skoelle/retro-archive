@@ -121,6 +121,7 @@ def test_jobs_partial_renders_category_states(client):
         platform="Amiga",
         kind="collection",
         group="01_Collections",
+        target_device="Pi400",
     )
     categorizing, _ = queue.enqueue(
         "https://example.org/categorizing.zip",
@@ -161,7 +162,7 @@ def test_jobs_partial_renders_category_states(client):
     assert r.status_code == 200
     assert "auto-categorize after download" in r.text
     assert "categorizing" in r.text
-    assert "01_Collections / Amiga / collection" in r.text
+    assert "01_Collections / Amiga / collection / Pi400" in r.text
     assert "categorized" in r.text
     assert "01_Collections/Amiga/categorized" in r.text
     assert "categorization failed" in r.text

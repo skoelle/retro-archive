@@ -25,6 +25,7 @@ async def post_inbox(payload: InboxRequest, request: Request) -> JSONResponse:
         kind=payload.kind,
         group=payload.group,
         guide_url=payload.guide_url,
+        target_device=payload.target_device,
     )
     if not created:
         return JSONResponse(

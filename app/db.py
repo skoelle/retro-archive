@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 MIGRATIONS: dict[int, tuple[str, ...]] = {
     2: (
@@ -117,6 +117,9 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         "ALTER TABLE jobs ADD COLUMN guide_url TEXT NOT NULL DEFAULT ''",
         "ALTER TABLE entries ADD COLUMN has_guide INTEGER NOT NULL DEFAULT 0 "
         "CHECK (has_guide IN (0, 1))",
+    ),
+    8: (
+        "ALTER TABLE jobs ADD COLUMN category_target_device TEXT",
     ),
 }
 

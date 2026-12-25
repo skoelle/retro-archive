@@ -34,7 +34,7 @@
     {% endif %}
     {% if job.category_status %}
     <p class="job-category">
-      <span class="category-target">{{ job.group }} / {{ job.platform }} / {{ job.kind }}</span>
+      <span class="category-target">{{ job.group }} / {{ job.platform }} / {{ job.kind }}{% if job.target_device %} / {{ job.target_device }}{% endif %}</span>
       {% if job.category_status == "pending" %}
       <span class="badge category-status pending">{% if job.status == "done" %}categorizing{% else %}auto-categorize after download{% endif %}</span>
       {% elif job.category_status == "done" %}

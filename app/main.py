@@ -206,6 +206,7 @@ def _download_form() -> dict[str, object]:
         "platform": "",
         "kind": "",
         "group": "",
+        "target_device": "",
     }
 
 
@@ -246,6 +247,7 @@ def _index_context(
         "platforms": search.list_platforms(),
         "kinds": ENTRY_KINDS,
         "groups": TAXONOMY_GROUPS,
+        "devices": _device_options(cfg),
         "form": form or _download_form(),
         "message": message,
         "error": error,
@@ -388,6 +390,7 @@ def create_app(
         platform: str = Form(""),
         kind: str = Form(""),
         group: str = Form(""),
+        target_device: str = Form(""),
     ):
         form = {
             "url": url,
@@ -398,6 +401,7 @@ def create_app(
             "platform": platform,
             "kind": kind,
             "group": group,
+            "target_device": target_device,
         }
         try:
             payload = InboxRequest(
@@ -409,6 +413,7 @@ def create_app(
                 platform=platform,
                 kind=kind,
                 group=group,
+                target_device=target_device,
             )
         except ValidationError as exc:
             return templates.TemplateResponse(
@@ -427,6 +432,7 @@ def create_app(
             kind=payload.kind,
             group=payload.group,
             guide_url=payload.guide_url,
+            target_device=payload.target_device,
         )
         if not created:
             return templates.TemplateResponse(
