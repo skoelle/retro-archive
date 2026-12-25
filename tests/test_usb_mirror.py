@@ -136,8 +136,8 @@ def test_target_on_source_drive_or_overlapping_paths_is_refused():
     assert "target and source paths overlap" in PS1
     assert "StartsWith($targetPrefix" in PS1
     assert "StartsWith($sourcePrefix" in PS1
-    assert "Assert-TargetDisjoint -SourcePath $Source -DriveRootValue $DriveRoot" in PS1
-    call_at = PS1.index("Assert-TargetDisjoint -SourcePath $Source -DriveRootValue $DriveRoot")
+    assert "Assert-TargetDisjoint -SourcePath $Source -TargetPath $TargetRoot" in PS1
+    call_at = PS1.index("Assert-TargetDisjoint -SourcePath $Source -TargetPath $TargetRoot")
     assert call_at < PS1.index("Dry-run preview (robocopy /L)")
     assert call_at < PS1.index("$archiveRootExcludes = @(Get-ArchiveRootExcludes")
 
@@ -189,7 +189,7 @@ def test_usb_only_uses_simple_top_level_text_match():
 
 def test_usb_only_builds_separate_jobs_and_keeps_delete_guard():
     assert "foreach ($entry in $selectedEntries)" in PS1
-    assert "Join-Path $DriveRoot $entry.RelativePath" in PS1
+    assert "Join-Path $TargetRoot $entry.RelativePath" in PS1
     assert "Source = $entry.FullName" in PS1
     assert "if ($MirrorMode -and -not $DeleteSourceSafe)" in PS1
     assert "-DeleteSourceSafe $deleteSourceSafe" in PS1

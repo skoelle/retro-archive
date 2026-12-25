@@ -14,6 +14,7 @@ param(
     [string]$Source = '',
     [string]$Drive = '',
     [string]$Marker = '.retro-archive-usb',
+    [string]$TargetFolder = 'RetroArchive',
     [switch]$Apply,
     [switch]$Delete,
     [switch]$UsbOnly
@@ -220,10 +221,10 @@ function Get-NormalizedDirectoryPath {
 function Assert-TargetDisjoint {
     param(
         [string]$SourcePath,
-        [string]$DriveRootValue
+        [string]$TargetPath
     )
     $sourceFull = Get-NormalizedDirectoryPath -PathValue $SourcePath
-    $targetFull = Get-NormalizedDirectoryPath -PathValue $DriveRootValue
+    $targetFull = Get-NormalizedDirectoryPath -PathValue $TargetPath
     $sourceRoot = [System.IO.Path]::GetPathRoot($sourceFull)
     $targetRoot = [System.IO.Path]::GetPathRoot($targetFull)
     if ($sourceRoot -and $targetRoot -and
@@ -237,6 +238,25 @@ function Assert-TargetDisjoint {
         $targetFull.StartsWith($sourcePrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
         throw 'Refusing to mirror: target and source paths overlap.'
     }
+}
+
+function Assert-TargetFolderName {
+    param([string]$Name)
+    if ([string]::IsNullOrWhiteSpace($Name)) {
+        throw 'Target folder must not be empty.'
+    }
+    $value = $Name.Trim()
+    if ($value -eq '.' -or $value -eq '..' -or $value.Contains('..')) {
+        throw "Target folder must be a simple folder name without '..' (got '$Name')."
+    }
+    if ($value -notmatch '^[A-Za-z0-9][A-Za-z0-9._ -]*$' -or $value -match '[. ]$') {
+        throw "Target folder must be a simple folder name without path separators, wildcards or invalid characters (got '$Name')."
+    }
+    $baseName = $value.Split('.')[0]
+    if ($baseName -match '^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$') {
+        throw "Target folder must not use a reserved Windows device name (got '$Name')."
+    }
+    return $value
 }
 
 function Normalize-DriveRoot {
@@ -325,11 +345,15 @@ function Invoke-MirrorApply {
         [bool]$SourcePopulated,
         [bool]$DeleteSourceSafe,
         [string]$DriveRootValue,
+        [string]$TargetRoot,
         [string]$MarkerName,
         [bool]$MirrorMode
     )
     if ($MirrorMode -and -not $DeleteSourceSafe) {
         throw '-Delete refused: source looks empty (no meta.yaml entries and an empty _inbound folder).'
+    }
+    if (-not (Test-Path -LiteralPath $TargetRoot -PathType Container)) {
+        [System.IO.Directory]::CreateDirectory($TargetRoot) | Out-Null
     }
     $failed = $false
     foreach ($job in $Jobs) {
@@ -377,6 +401,8 @@ if ($Marker -notmatch '^[A-Za-z0-9._-]+$' -or $Marker -eq '.' -or $Marker -eq '.
     throw 'Marker must be a simple file name without path separators or wildcards.'
 }
 
+$TargetFolder = Assert-TargetFolderName -Name $TargetFolder
+
 if ([string]::IsNullOrWhiteSpace($Drive)) {
     $Drive = Read-Host 'USB drive letter (for example E)'
 }
@@ -384,7 +410,8 @@ $DriveRoot = Normalize-DriveRoot -DriveValue $Drive
 if (-not (Test-Path -LiteralPath $DriveRoot -PathType Container)) {
     throw "USB drive does not exist: $DriveRoot"
 }
-Assert-TargetDisjoint -SourcePath $Source -DriveRootValue $DriveRoot
+$TargetRoot = Join-Path $DriveRoot $TargetFolder
+Assert-TargetDisjoint -SourcePath $Source -TargetPath $TargetRoot
 
 $allEntries = @(Get-ArchiveEntries -RootPath $Source)
 $hasEntries = $allEntries.Count -gt 0
@@ -412,7 +439,7 @@ if ($UsbOnly) {
     }
     $jobs = @()
     foreach ($entry in $selectedEntries) {
-        $destination = Join-Path $DriveRoot $entry.RelativePath
+        $destination = Join-Path $TargetRoot $entry.RelativePath
         $jobs += [pscustomobject]@{
             Source = $entry.FullName
             Destination = $destination
@@ -422,7 +449,7 @@ if ($UsbOnly) {
 } else {
     $jobs = @([pscustomobject]@{
         Source = $Source
-        Destination = $DriveRoot
+        Destination = $TargetRoot
         DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes + $alwaysExcludes)
     })
 }
@@ -451,7 +478,7 @@ if ($Delete) {
 }
 
 $success = Invoke-MirrorApply -Jobs $jobs -SourceRoot $Source -SourcePopulated $sourcePopulated `
-    -DeleteSourceSafe $deleteSourceSafe -DriveRootValue $DriveRoot `
+    -DeleteSourceSafe $deleteSourceSafe -DriveRootValue $DriveRoot -TargetRoot $TargetRoot `
     -MarkerName $Marker -MirrorMode $Delete
 if (-not $success) {
     Write-Host 'Mirror finished with robocopy errors.'
