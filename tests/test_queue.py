@@ -167,6 +167,56 @@ def test_auto_categorizes_after_download(tmp_path, clean_env, fake_aria2: FakeAr
     assert row["source_url"] == URL and row["notes"] == "auto note"
 
 
+def test_auto_categorizes_device_image_target_device(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    cfg.config_dir.mkdir(parents=True, exist_ok=True)
+    (cfg.config_dir / "devices.yaml").write_text(
+        "devices:\n  - name: MiSTer\n    aliases: [mister]\n", encoding="utf-8"
+    )
+    db.init_db(cfg.db_path)
+    source = _write_inbound(cfg, "boot.img")
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(cfg.inbound_dir),
+            files=[{"path": str(source)}],
+        ),
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            queued, created = queue.enqueue(
+                URL,
+                title="Boot Image",
+                platform="MiSTer",
+                kind="device_image",
+                group="11_Device_Images",
+            )
+            assert created
+            assert await queue.process_one() is True
+            return queued, queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    _queued, done = asyncio.run(scenario())
+    assert done["category_status"] == "done"
+    assert done["category_path"] == "11_Device_Images/MiSTer/boot"
+    target = cfg.archive_root / "11_Device_Images" / "MiSTer" / "boot"
+    assert (target / "boot.img").is_file()
+    with db.session_scope() as conn:
+        row = conn.execute(
+            "SELECT target_device FROM entries WHERE path = '11_Device_Images/MiSTer/boot'"
+        ).fetchone()
+    assert row["target_device"] == "MiSTer"
+
+
 def test_auto_categorizes_hidden_prefixed_download(
     tmp_path, clean_env, fake_aria2: FakeAria2
 ):

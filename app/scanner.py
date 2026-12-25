@@ -19,7 +19,7 @@ from .sidecar import META_NAME, SidecarError, read_meta
 log = logging.getLogger(__name__)
 
 
-def _iter_entry_dirs(archive_root: Path) -> Iterator[Path]:
+def iter_entry_dirs(archive_root: Path) -> Iterator[Path]:
     """Yield folders containing meta.yaml without descending into entries or ignored trees."""
     if not archive_root.is_dir():
         log.warning("archive root %s does not exist", archive_root)
@@ -136,8 +136,8 @@ def _insert_entry(conn: sqlite3.Connection, row: dict[str, Any]) -> int:
     )
     entry_id = cur.lastrowid
     conn.execute(
-        "INSERT INTO entries_fts (rowid, title, platform, kind, tags, notes, folder_name) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO entries_fts (rowid, title, platform, kind, tags, notes, folder_name, "
+        "target_device) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (
             entry_id,
             row["title"],
@@ -146,6 +146,7 @@ def _insert_entry(conn: sqlite3.Connection, row: dict[str, Any]) -> int:
             " ".join(row["tags"]),
             row["notes"],
             row["folder_name"],
+            row["target_device"] or "",
         ),
     )
     return int(entry_id)
@@ -170,7 +171,7 @@ def rebuild_index(archive_root: Path) -> int | None:
         return None
     rows: list[dict[str, Any]] = []
     try:
-        for entry_dir in _iter_entry_dirs(archive_root):
+        for entry_dir in iter_entry_dirs(archive_root):
             row = parse_entry(archive_root, entry_dir)
             if row is not None:
                 rows.append(row)

@@ -17,7 +17,7 @@ from .paths import safe_child, validate_segment
 from .sidecar import SidecarError, read_meta, update_meta
 
 log = logging.getLogger(__name__)
-_ENTRY_LOCK = threading.Lock()
+ENTRY_LOCK = threading.Lock()
 MAX_TITLE_LENGTH = 200
 MAX_DEVICE_LENGTH = 100
 MAX_DUPLICATE_LENGTH = 500
@@ -252,7 +252,7 @@ def update_entry(
         raise EntryValidationError("notes must not contain NUL bytes")
     clean_device = _validate_optional(target_device, "target device", MAX_DEVICE_LENGTH)
     clean_duplicate = _validate_optional(duplicate_of, "duplicate_of", MAX_DUPLICATE_LENGTH)
-    with _ENTRY_LOCK:
+    with ENTRY_LOCK:
         folder = _entry_folder(archive_root, relative_path)
         meta = _read_existing(folder)
         current_platform = _text(meta.get("platform"))

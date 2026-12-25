@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
-from . import api, scanner, search, tools
+from . import api, backfill, devices, scanner, search, tools
 from .aria2 import Aria2Client
 from .config import Settings, ensure_dirs, get_settings
 from .db import init_db, session_scope
@@ -82,7 +82,10 @@ def _run_rescan(app_state: Any) -> None:
 
 
 def _archive_context(
-    request: Request, offset: int, updated: str = ""
+    request: Request,
+    offset: int,
+    updated: str = "",
+    device_backfill: dict[str, Any] | None = None,
 ) -> dict[str, object]:
     offset = max(offset, 0)
     result = search.archive_entries(limit=ARCHIVE_LIMIT, offset=offset)
@@ -94,6 +97,7 @@ def _archive_context(
         "limit": ARCHIVE_LIMIT,
         "rescan": request.app.state.rescan,
         "updated": updated,
+        "device_backfill": device_backfill,
     }
 
 
@@ -113,10 +117,29 @@ def _edit_form_values(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _device_options(cfg: Settings) -> list[str]:
+    """Configured device names merged with values already present in the index."""
+    try:
+        names = devices.device_names(devices.load_devices(cfg.config_dir))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("could not load device suggestions: %s", exc)
+        names = []
+    options: list[str] = []
+    seen: set[str] = set()
+    for name in (*names, *search.list_devices()):
+        key = name.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        options.append(name)
+    return options
+
+
 def _edit_context(
     entry: dict[str, Any] | None,
     form: dict[str, Any] | None,
     error: str | None = None,
+    device_options: list[str] | None = None,
 ) -> dict[str, object]:
     return {
         "title": "Edit metadata",
@@ -125,6 +148,7 @@ def _edit_context(
         "error": error,
         "kinds": ENTRY_KINDS,
         "platforms": search.list_platforms(),
+        "devices": device_options or [],
         "packaging_values": PACKAGING_VALUES,
     }
 
@@ -189,7 +213,10 @@ def _index_context(
 
 
 def _inbound_context(
-    items: list[object], message: str | None = None, error: str | None = None
+    items: list[object],
+    message: str | None = None,
+    error: str | None = None,
+    device_options: list[str] | None = None,
 ) -> dict[str, object]:
     return {
         "title": "Retro Archive",
@@ -197,24 +224,29 @@ def _inbound_context(
         "kinds": ENTRY_KINDS,
         "groups": TAXONOMY_GROUPS,
         "platforms": search.list_platforms(),
+        "devices": device_options or [],
         "message": message,
         "error": error,
     }
 
 
 def _search_context(
-    q: str, platform: str, kind: str, offset: int
+    q: str, platform: str, kind: str, device: str, offset: int
 ) -> dict[str, object]:
     offset = max(offset, 0)
-    result = search.search_entries(q, platform, kind, limit=SEARCH_LIMIT, offset=offset)
+    result = search.search_entries(
+        q, platform, kind, device, limit=SEARCH_LIMIT, offset=offset
+    )
     return {
         "title": "Retro Archive",
         "q": q,
         "platform": platform,
         "kind": kind,
+        "device": device,
         "result": result,
         "platforms": search.list_platforms(),
         "kinds": search.list_kinds(),
+        "devices": search.list_devices(),
         "offset": offset,
         "limit": SEARCH_LIMIT,
     }
@@ -378,7 +410,11 @@ def create_app(
         st = request.app.state
         items = await list_inbound(st.settings, st.aria2)
         return templates.TemplateResponse(
-            request, "inbound.html", _inbound_context(items)
+            request,
+            "inbound.html",
+            _inbound_context(
+                items, device_options=_device_options(st.settings)
+            ),
         )
 
     @app.get("/partials/inbound", response_class=HTMLResponse)
@@ -386,7 +422,11 @@ def create_app(
         st = request.app.state
         items = await list_inbound(st.settings, st.aria2)
         return templates.TemplateResponse(
-            request, "partials/inbound.html", _inbound_context(items)
+            request,
+            "partials/inbound.html",
+            _inbound_context(
+                items, device_options=_device_options(st.settings)
+            ),
         )
 
     @app.post("/inbound/categorize", response_class=HTMLResponse)
@@ -396,13 +436,14 @@ def create_app(
         platform: str = Form(""),
         kind: str = Form(""),
         group: str = Form(""),
+        target_device: str = Form(""),
     ) -> HTMLResponse:
         st = request.app.state
         message: str | None = None
         error: str | None = None
         try:
             result = await categorize_item(
-                st.settings, st.aria2, item, platform, kind, group
+                st.settings, st.aria2, item, platform, kind, group, target_device
             )
         except InboundError as exc:
             error = str(exc)
@@ -415,7 +456,12 @@ def create_app(
         return templates.TemplateResponse(
             request,
             "partials/inbound.html",
-            _inbound_context(items, message, error),
+            _inbound_context(
+                items,
+                message,
+                error,
+                device_options=_device_options(st.settings),
+            ),
         )
 
     @app.get("/search", response_class=HTMLResponse)
@@ -424,10 +470,11 @@ def create_app(
         q: str = "",
         platform: str = "",
         kind: str = "",
+        device: str = "",
         offset: int = 0,
     ) -> HTMLResponse:
         return templates.TemplateResponse(
-            request, "search.html", _search_context(q, platform, kind, offset)
+            request, "search.html", _search_context(q, platform, kind, device, offset)
         )
 
     @app.get("/partials/search", response_class=HTMLResponse)
@@ -436,10 +483,13 @@ def create_app(
         q: str = "",
         platform: str = "",
         kind: str = "",
+        device: str = "",
         offset: int = 0,
     ) -> HTMLResponse:
         return templates.TemplateResponse(
-            request, "partials/search.html", _search_context(q, platform, kind, offset)
+            request,
+            "partials/search.html",
+            _search_context(q, platform, kind, device, offset),
         )
 
     @app.get("/archive", response_class=HTMLResponse)
@@ -459,20 +509,34 @@ def create_app(
             return templates.TemplateResponse(
                 request,
                 "archive_edit.html",
-                _edit_context(None, None, str(exc)),
+                _edit_context(
+                    None,
+                    None,
+                    str(exc),
+                    device_options=_device_options(cfg),
+                ),
                 status_code=404,
             )
         except EntryValidationError as exc:
             return templates.TemplateResponse(
                 request,
                 "archive_edit.html",
-                _edit_context(None, None, str(exc)),
+                _edit_context(
+                    None,
+                    None,
+                    str(exc),
+                    device_options=_device_options(cfg),
+                ),
                 status_code=400,
             )
         return templates.TemplateResponse(
             request,
             "archive_edit.html",
-            _edit_context(entry, _edit_form_values(entry)),
+            _edit_context(
+                entry,
+                _edit_form_values(entry),
+                device_options=_device_options(cfg),
+            ),
         )
 
     @app.post("/archive/edit")
@@ -528,7 +592,12 @@ def create_app(
             return templates.TemplateResponse(
                 request,
                 "archive_edit.html",
-                _edit_context(entry, form, str(exc)),
+                _edit_context(
+                    entry,
+                    form,
+                    str(exc),
+                    device_options=_device_options(cfg),
+                ),
                 status_code=404,
             )
         except EntryValidationError as exc:
@@ -540,7 +609,12 @@ def create_app(
             return templates.TemplateResponse(
                 request,
                 "archive_edit.html",
-                _edit_context(entry, form, str(exc)),
+                _edit_context(
+                    entry,
+                    form,
+                    str(exc),
+                    device_options=_device_options(cfg),
+                ),
                 status_code=400,
             )
         location = f"/archive?{urlencode({'updated': updated['path']})}"
@@ -566,6 +640,46 @@ def create_app(
             background_tasks.add_task(_run_rescan, request.app.state)
         return templates.TemplateResponse(
             request, "partials/archive.html", _archive_context(request, 0)
+        )
+
+    @app.post("/archive/backfill-devices/preview", response_class=HTMLResponse)
+    async def archive_device_backfill_preview(request: Request) -> HTMLResponse:
+        cfg = request.app.state.settings
+        result: dict[str, Any]
+        try:
+            preview = backfill.preview_device_backfill(cfg)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("device backfill preview failed: %s", exc)
+            result = {
+                "mode": "preview",
+                "error": "Device backfill preview failed; see logs.",
+            }
+        else:
+            result = {"mode": "preview", **preview}
+        return templates.TemplateResponse(
+            request,
+            "partials/archive.html",
+            _archive_context(request, 0, device_backfill=result),
+        )
+
+    @app.post("/archive/backfill-devices/apply", response_class=HTMLResponse)
+    async def archive_device_backfill_apply(request: Request) -> HTMLResponse:
+        cfg = request.app.state.settings
+        result: dict[str, Any]
+        try:
+            applied = backfill.apply_device_backfill(cfg)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("device backfill apply failed: %s", exc)
+            result = {
+                "mode": "apply",
+                "error": "Device backfill apply failed; see logs.",
+            }
+        else:
+            result = {"mode": "apply", **applied}
+        return templates.TemplateResponse(
+            request,
+            "partials/archive.html",
+            _archive_context(request, 0, device_backfill=result),
         )
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

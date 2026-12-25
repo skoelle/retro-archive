@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import scanner, search
+from . import devices, scanner, search
 from .aria2 import Aria2Client, Aria2Error
 from .config import Settings, ensure_inbound_dir
 from .db import session_scope
@@ -26,6 +26,7 @@ _ARCHIVE_SUFFIXES = frozenset({".zip", ".7z", ".rar"})
 _IMAGE_SUFFIXES = frozenset({".iso", ".img"})
 _INBOUND_IGNORED_NAMES = frozenset({".DS_Store", "@eaDir", "#recycle"})
 _CATEGORIZE_LOCK = threading.Lock()
+MAX_DEVICE_LENGTH = 100
 
 
 class InboundError(RuntimeError):
@@ -323,8 +324,50 @@ def _rollback_move(source_path: Path, moved_to: Path, target_dir: Path, is_dir: 
         log.error("rollback failed for %s: %s", moved_to, exc)
 
 
+def _clean_device_override(value: str) -> str | None:
+    cleaned = (value or "").strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > MAX_DEVICE_LENGTH:
+        raise InboundValidationError(
+            f"target device must be at most {MAX_DEVICE_LENGTH} characters"
+        )
+    if any(ord(char) < 32 or ord(char) == 127 for char in cleaned):
+        raise InboundValidationError("target device must not contain control characters")
+    return cleaned
+
+
+def _resolve_device(
+    settings: Settings,
+    *,
+    kind: str,
+    relative_path: str,
+    entry_name: str,
+    title: str,
+    source_url: str | None,
+    override: str | None,
+) -> str | None:
+    catalog = devices.load_devices(settings.config_dir)
+    if override is not None:
+        return devices.canonical_device(catalog, override)
+    if kind != "device_image":
+        return None
+    return devices.derive_device(
+        catalog,
+        relative_path=relative_path,
+        entry_name=entry_name,
+        title=title,
+        source_url=source_url,
+    )
+
+
 def _categorize_locked(
-    settings: Settings, item: str, platform: str, kind: str, group: str
+    settings: Settings,
+    item: str,
+    platform: str,
+    kind: str,
+    group: str,
+    target_device: str = "",
 ) -> dict[str, Any]:
     source_path = safe_child(settings.inbound_dir, item, allow_hidden=True)
     try:
@@ -356,12 +399,22 @@ def _categorize_locked(
     )
     notes = source_job["note"] if source_job else ""
     source_url = (source_job["url"] or None) if source_job else None
+    override = _clean_device_override(target_device)
+    clean_device = _resolve_device(
+        settings,
+        kind=kind,
+        relative_path=target_dir.relative_to(settings.archive_root).as_posix(),
+        entry_name=entry_name,
+        title=title,
+        source_url=source_url,
+        override=override,
+    )
     fields: dict[str, Any] = {
         "schema": 1,
         "title": title,
         "kind": kind,
         "platform": platform,
-        "target_device": None,
+        "target_device": clean_device,
         "packaging": packaging,
         "needs_extract": False,
         "size_bytes": size_bytes,
@@ -413,6 +466,7 @@ def _categorize_locked(
         "title": title,
         "kind": kind,
         "platform": platform,
+        "target_device": clean_device,
         "packaging": packaging,
         "size_bytes": size_bytes,
         "source_url": source_url,
@@ -427,6 +481,7 @@ async def categorize_item(
     platform: str,
     kind: str,
     group: str,
+    target_device: str = "",
 ) -> dict[str, Any]:
     """Move one inbound item into the taxonomy, write meta.yaml and update the index."""
     if kind not in ENTRY_KINDS:
@@ -441,4 +496,6 @@ async def categorize_item(
     if _is_active(item_name, active):
         raise InboundConflict("item is still being downloaded")
     with _CATEGORIZE_LOCK:
-        return _categorize_locked(settings, item_name, platform_name, kind, group)
+        return _categorize_locked(
+            settings, item_name, platform_name, kind, group, target_device
+        )

@@ -40,6 +40,7 @@ def search_entries(
     query: str = "",
     platform: str = "",
     kind: str = "",
+    device: str = "",
     limit: int = DEFAULT_LIMIT,
     offset: int = 0,
 ) -> dict[str, Any]:
@@ -48,6 +49,7 @@ def search_entries(
     offset = _bounded_int(offset, 0, 0)
     platform = platform.strip() if isinstance(platform, str) else ""
     kind = kind.strip() if isinstance(kind, str) else ""
+    device = device.strip() if isinstance(device, str) else ""
     fts_query = build_fts_query(query if isinstance(query, str) else "")
     where: list[str] = []
     params: list[Any] = []
@@ -63,6 +65,9 @@ def search_entries(
     if kind:
         where.append("entries.kind = ?")
         params.append(kind)
+    if device:
+        where.append("entries.target_device = ?")
+        params.append(device)
     where_sql = f" WHERE {' AND '.join(where)}" if where else ""
     columns = ", ".join(f"entries.{column}" for column in ENTRY_COLUMNS)
     if fts_query is not None:
@@ -85,7 +90,7 @@ def search_entries(
 
 
 def _distinct(column: str) -> list[str]:
-    if column not in ("platform", "kind"):
+    if column not in ("platform", "kind", "target_device"):
         raise ValueError("unsupported filter column")
     try:
         with session_scope() as conn:
@@ -125,6 +130,11 @@ def list_platforms() -> list[str]:
 def list_kinds() -> list[str]:
     """Return the kinds present in the index for filter selects."""
     return _distinct("kind")
+
+
+def list_devices() -> list[str]:
+    """Return the target devices present in the index for filter selects."""
+    return _distinct("target_device")
 
 
 _GROUP_EXPR = (

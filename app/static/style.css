@@ -518,12 +518,12 @@ footer a {
 
 @media (min-width: 640px) {
   .inbound-form {
-    grid-template-columns: 1.2fr 1fr 1.2fr auto;
+    grid-template-columns: 1.2fr 1fr 1.2fr 1fr auto;
     align-items: end;
   }
 
   .search-form {
-    grid-template-columns: 2fr 1fr 1fr auto;
+    grid-template-columns: 2fr 1fr 1fr 1fr auto;
     align-items: end;
   }
 }
@@ -575,6 +575,46 @@ footer a {
 .archive-group-overview,
 .archive-entries {
   margin-top: 1.25rem;
+}
+
+.device-backfill {
+  margin: 0 0 1.25rem;
+  padding: 0.8rem 0.9rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.device-backfill h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.device-backfill .section-head {
+  margin-bottom: 0;
+}
+
+.backfill-note {
+  margin: 0.25rem 0 0.5rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.backfill-list {
+  margin: 0.55rem 0;
+  padding-left: 1.2rem;
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.backfill-errors {
+  color: var(--warn-fg);
+}
+
+.badge.entry-device {
+  margin-right: 0;
+  background: var(--neutral-bg);
+  color: var(--neutral-fg);
 }
 
 .archive-group-overview h2,

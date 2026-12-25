@@ -68,6 +68,13 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   Webhook logging fix: the build workflow logs only HTTP status, `updated` and `failed`
   (never the response body or secrets); `updated=0` is a warning, while non-200 or
   `failed > 0` still fails.
+  Device image target devices: configurable `<CONFIG_DIR>/devices.yaml` (canonical names
+  and aliases) derives missing `target_device` during inbound/auto categorization by
+  path folder, entry name, title and URL, with an optional inbound override; schema v6
+  adds `target_device` to FTS5 and copies existing index rows; `/search` adds an exact
+  device filter and `/archive` + `/search` show device badges; explicit `/archive`
+  preview/apply backfill writes only missing `target_device` values, preserves unknown
+  keys, skips changed entries and reports per-entry errors without aborting.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -137,6 +144,9 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Inbound listing hides only aria2/system names, while target entry names are sanitized.** Reason: downloads and imports may legitimately start with `_` or `.`, so hiding every hidden-prefix name loses user items; the scanner still skips hidden-prefix archive folders, so categorization strips leading `_`, `.` and spaces from the target entry name and rejects an empty result.
 - **The web download form exposes `force` as a Download again checkbox.** Reason: re-downloading a finished URL should not require the API; the form passes the flag to the same queue duplicate rules, so only `done` jobs are re-queued and active jobs remain conflicts.
 - **The build workflow logs only the webhook summary fields.** Reason: the response body may contain deployment details and must not leak into logs; HTTP status, `updated` and `failed` are enough to decide success. `updated=0` is a warning because no matching container needed an update, while non-200 or `failed > 0` remains a real failure.
+- **Device images derive missing `target_device` from a configurable `devices.yaml`.** Reason: the device is not always the level-2 folder (for example `Amiga/theA1200-fw-upgrade-v1.0.5` → `The A1200`), and new devices should not require a code deploy. Directory exact matches are checked before entry name/title/URL containment, longest aliases win, and existing non-empty metadata always takes precedence.
+- **Device backfill is an explicit `/archive` preview/apply action, never automatic.** Reason: `meta.yaml` is only written on explicit user action; the preview scans filesystem metadata without writing, apply re-reads each entry under the entry lock, updates only still-missing `device_image` target devices, preserves unknown keys and continues after per-entry failures.
+- **Schema v6 indexes `target_device` in FTS5 and copies existing FTS rows during migration.** Reason: device filtering and search are required, and copying preserves a working index during upgrade even when `ARCHIVE_ROOT` is temporarily unavailable; the index remains disposable and rebuildable.
 
 ## Open points
 

@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 MIGRATIONS: dict[int, tuple[str, ...]] = {
     2: (
@@ -91,6 +91,27 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         "ALTER TABLE jobs ADD COLUMN category_error TEXT",
         "CREATE INDEX idx_jobs_pending_category ON jobs(id) "
         "WHERE status = 'done' AND category_status = 'pending'",
+    ),
+    6: (
+        "DROP TABLE IF EXISTS entries_fts",
+        """
+        CREATE VIRTUAL TABLE entries_fts USING fts5(
+            title,
+            platform,
+            kind,
+            tags,
+            notes,
+            folder_name,
+            target_device,
+            tokenize = 'unicode61 remove_diacritics 2'
+        )
+        """,
+        """
+        INSERT INTO entries_fts (rowid, title, platform, kind, tags, notes, folder_name, target_device)
+        SELECT id, title, platform, kind, tags, notes, folder_name, COALESCE(target_device, '')
+        FROM entries
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_entries_target_device ON entries(target_device)",
     ),
 }
 

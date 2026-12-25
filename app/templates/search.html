@@ -58,6 +58,24 @@
       {% endif %}
     </select>
   </label>
+  <label>
+    Device
+    <select
+      name="device"
+      hx-get="/partials/search"
+      hx-trigger="change"
+      hx-target="#search-results"
+      hx-include="#search-form"
+    >
+      <option value="">All devices</option>
+      {% for name in devices %}
+      <option value="{{ name }}" {% if name == device %}selected{% endif %}>{{ name }}</option>
+      {% endfor %}
+      {% if device and device not in devices %}
+      <option value="{{ device }}" selected>{{ device }}</option>
+      {% endif %}
+    </select>
+  </label>
   <button type="submit" class="button">Search</button>
 </form>
 

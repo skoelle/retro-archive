@@ -90,3 +90,23 @@ def test_list_platforms_and_kinds(tmp_path, sample_archive):
     _indexed(tmp_path, sample_archive)
     assert search.list_platforms() == ["Amiga", "DOS_WIN", "Dreamcast", "MiSTer"]
     assert search.list_kinds() == ["collection", "device_image", "emulator", "game"]
+
+
+def test_device_filter_and_fts_index(tmp_path, sample_archive):
+    _indexed(tmp_path, sample_archive)
+    assert search.list_devices() == []
+    folder = sample_archive / "11_Device_Images" / "MiSTer" / "ImagePack"
+    meta = folder / "meta.yaml"
+    meta.write_text(
+        meta.read_text(encoding="utf-8") + "\ntarget_device: Pi400\n",
+        encoding="utf-8",
+    )
+    assert scanner.rebuild_index(sample_archive) == 4
+    assert search.list_devices() == ["Pi400"]
+    result = search.search_entries(device="Pi400")
+    assert result["total"] == 1
+    assert result["items"][0]["title"] == "MiSTer Image Pack"
+    assert result["items"][0]["target_device"] == "Pi400"
+    assert search.search_entries(device="MiSTer")["total"] == 0
+    assert search.search_entries("Pi400")["total"] == 1
+    assert search.search_entries("Pi400", device="Pi400")["total"] == 1

@@ -5,6 +5,7 @@
   <li class="entry">
     <div class="entry-head">
       <span class="badge entry-kind">{{ entry.kind or "entry" }}</span>
+      {% if entry.target_device %}<span class="badge entry-device">{{ entry.target_device }}</span>{% endif %}
       <span class="entry-title">{{ entry.title }}</span>
     </div>
     <p class="entry-meta">
@@ -27,27 +28,27 @@
 {% if offset > 0 or offset + result["items"]|length < result.total %}
 <nav class="pager" aria-label="Search result pages">
   {% if offset > 0 %}
-  <a
-    class="button secondary"
-    href="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;offset={{ prev_offset }}"
-    hx-get="/partials/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;offset={{ prev_offset }}"
-    hx-target="#search-results"
-    hx-swap="innerHTML"
-  >Previous</a>
+      <a
+        class="button secondary"
+        href="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;offset={{ prev_offset }}"
+        hx-get="/partials/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;offset={{ prev_offset }}"
+        hx-target="#search-results"
+        hx-swap="innerHTML"
+      >Previous</a>
   {% endif %}
   {% if offset + result["items"]|length < result.total %}
-  <a
-    class="button secondary"
-    href="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;offset={{ next_offset }}"
-    hx-get="/partials/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;offset={{ next_offset }}"
-    hx-target="#search-results"
-    hx-swap="innerHTML"
-  >Next</a>
+      <a
+        class="button secondary"
+        href="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;offset={{ next_offset }}"
+        hx-get="/partials/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;offset={{ next_offset }}"
+        hx-target="#search-results"
+        hx-swap="innerHTML"
+      >Next</a>
   {% endif %}
 </nav>
 {% endif %}
 {% else %}
 <p class="empty">
-  {% if q or platform or kind %}No entries match this search.{% else %}No entries indexed yet.{% endif %}
+  {% if q or platform or kind or device %}No entries match this search.{% else %}No entries indexed yet.{% endif %}
 </p>
 {% endif %}

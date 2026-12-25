@@ -65,7 +65,7 @@ addresses and credentials out of the repository.
 
 | Container path | Purpose |
 |---|---|
-| `/config` | SQLite index and logs. Local volume, never NFS (SQLite locking). |
+| `/config` | SQLite index, logs and `devices.yaml`. Local volume, never NFS (SQLite locking). |
 | `/archive` | Archive root with `_inbound/` and the numbered taxonomy groups. Shared with aria2. |
 | `/usb` | Optional exFAT USB disk for the on-demand mirror. |
 
@@ -173,7 +173,9 @@ Open `/inbound` to categorize items in `_inbound/`:
 - `_inbound/` is created at startup and recreated on demand before every download and
   whenever `/inbound` is read, so it can recover if removed while the app is running.
 - Pick a platform (suggestions come from indexed entries), a kind and a target group,
-  then **Categorize**.
+  then **Categorize**. For `device_image` entries an optional **Target device** field
+  overrides the automatic device derivation (see below); leaving it empty derives the
+  device from the configured device list.
 - A single file is wrapped into a new folder named after its stem and keeps its original
   filename; a folder is moved with its contents. Leading `_`, `.` and spaces are removed
   from the target entry folder name so the scanner indexes it; if nothing remains, the
@@ -184,8 +186,9 @@ Open `/inbound` to categorize items in `_inbound/`:
   `packaging` is `folder`, `archive` (`.zip`, `.7z`, `.rar`), `image` (`.iso`, `.img`) or
   `file`; `size_bytes` is measured; `source.url`, `title` and `notes` come from the newest
   matching finished download job when present; `source.added` is the current UTC date;
-  `tags` is empty, `usb` false and `duplicate_of` null. Unknown keys in an existing
-  `meta.yaml` are preserved; an invalid `meta.yaml` stops categorization before any move.
+  `target_device` is derived as described under **Device images**; `tags` is empty,
+  `usb` false and `duplicate_of` null. Unknown keys in an existing `meta.yaml` are
+  preserved; an invalid `meta.yaml` stops categorization before any move.
 - After a successful move the entry is added to the SQLite index immediately.
 - Downloads started with all three classification fields on `/` or `POST /api/inbox`
   use the same move and metadata rules automatically after completion. If that fails,
@@ -196,21 +199,62 @@ The index is rebuilt from all `meta.yaml` files on startup. Folders starting wit
 
 ## Search
 
-Open `/search` to search titles, platforms, kinds, tags, notes and folder names. Each
-word is a prefix term and all words must match. Platform and kind filters can be combined;
-an empty query lists all indexed entries. Results are paginated (50 per page) with
+Open `/search` to search titles, platforms, kinds, target devices, tags, notes and
+folder names. Each word is a prefix term and all words must match. Platform, kind and
+device filters can be combined; an empty query lists all indexed entries. Results show
+a device badge when `target_device` is set and are paginated (50 per page) with
 Previous/Next controls. Typing and filter changes use HTMX fragments and update only the
 result list.
+
+## Device images
+
+`device_image` entries can carry a `target_device` (for example `MiSTer`, `Pi400` or
+`The A1200`). Configure the known device names and aliases in
+`<CONFIG_DIR>/devices.yaml`:
+
+```yaml
+devices:
+  - name: MiSTer
+    aliases: [mister]
+  - name: Pi400
+    aliases: [pi400, pi 400]
+  - name: The A1200
+    aliases: [thea1200, a1200]
+```
+
+Matching is case-insensitive and ignores punctuation and spaces. When a `device_image`
+entry has no `target_device`, categorization derives it in this order:
+
+1. the level-2 path folder (exact name/alias match, for example
+   `11_Device_Images/MiSTer/...` or `.../Pi400/...`);
+2. the entry folder name (for example `theA1200-fw-upgrade-v1.0.5` → `The A1200`);
+3. the title, then the source URL.
+
+The longest matching alias wins; no match leaves `target_device` null. An existing
+non-empty `target_device` is never overwritten. The Inbound form also accepts an
+optional **Target device** value, and `/archive/edit` can always change it later. Missing
+or malformed `devices.yaml` files are logged and treated as an empty device list.
+
+### Device backfill
+
+Existing entries are not changed automatically. `/archive` has **Preview device
+backfill**, which scans `meta.yaml` files and lists suggested devices, unmatched entries
+and unreadable metadata without writing anything. After reviewing the list, **Apply**
+writes `target_device` only for `device_image` entries where it is still missing,
+preserves unknown `meta.yaml` keys, reports per-entry failures and updates the index.
+Startup and **Rescan** never write metadata.
 
 ## Archive
 
 Open `/archive` for the indexed catalog overview. It groups indexed entries by top-level
 group and platform with entry counts and accumulated size, and lists entries with title,
-path, size, tags and notes (50 per page with Previous/Next controls).
+device badge (when set), path, size, tags and notes (50 per page with Previous/Next
+controls).
 
 The **Rescan** button rebuilds the index from `meta.yaml` files in the background
 (`scanner.rebuild_index`). While it runs, the panel polls `/partials/archive` via HTMX
-and then shows the updated indexed count. No JSON endpoints are involved.
+and then shows the updated indexed count. No JSON endpoints are involved. **Preview
+device backfill** and **Apply** use the device rules above; preview is read-only.
 
 ## Edit metadata
 
@@ -218,6 +262,7 @@ Each entry in `/archive` has an **Edit metadata** link to `/archive/edit?path=..
 The form edits `title`, `kind`, `packaging`, `target_device`, `tags` (comma separated),
 `notes`, `duplicate_of`, `usb` and `needs_extract`. The `platform`, folder path, size,
 source and `schema` are read-only, and unknown keys in `meta.yaml` are preserved.
+`target_device` offers known indexed devices as suggestions and accepts any value.
 
 Invalid values or invalid existing `meta.yaml` files leave the file unchanged. A valid
 save writes `meta.yaml` atomically, refreshes the SQLite/FTS5 index immediately and

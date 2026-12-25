@@ -29,6 +29,21 @@ def _cfg(tmp_path: Path, sample_archive: Path) -> Settings:
     return Settings(archive_root=sample_archive, config_dir=tmp_path / "config")
 
 
+DEVICES_YAML = """devices:
+  - name: MiSTer
+    aliases: [mister]
+  - name: Pi400
+    aliases: [pi400, pi 400]
+  - name: The A1200
+    aliases: [thea1200, a1200]
+"""
+
+
+def _write_devices(cfg: Settings) -> None:
+    cfg.config_dir.mkdir(parents=True, exist_ok=True)
+    (cfg.config_dir / "devices.yaml").write_text(DEVICES_YAML, encoding="utf-8")
+
+
 def _insert_job(
     cfg: Settings,
     url: str,
@@ -56,11 +71,19 @@ async def _list(cfg: Settings, fake: FakeAria2):
 
 
 async def _categorize(
-    cfg: Settings, fake: FakeAria2, item: str, platform: str, kind: str, group: str
+    cfg: Settings,
+    fake: FakeAria2,
+    item: str,
+    platform: str,
+    kind: str,
+    group: str,
+    target_device: str = "",
 ):
     client = fake.client()
     try:
-        return await categorize_item(cfg, client, item, platform, kind, group)
+        return await categorize_item(
+            cfg, client, item, platform, kind, group, target_device
+        )
     finally:
         await client.aclose()
 
@@ -510,3 +533,99 @@ def test_categorize_rolls_back_when_meta_write_fails(
         )
     assert source.read_bytes() == original
     assert not (sample_archive / "01_Collections" / "Amiga" / "lone").exists()
+
+
+def test_categorize_derives_target_device_for_device_images(
+    tmp_path, sample_archive, fake_aria2
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    _write_devices(cfg)
+    db.init_db(cfg.db_path)
+
+    result = asyncio.run(
+        _categorize(
+            cfg, fake_aria2, "boot.img", "MiSTer", "device_image", "11_Device_Images"
+        )
+    )
+    target = sample_archive / "11_Device_Images" / "MiSTer" / "boot"
+    assert result["target_device"] == "MiSTer"
+    assert sidecar.read_meta(target)["target_device"] == "MiSTer"
+
+    result = asyncio.run(
+        _categorize(
+            cfg, fake_aria2, "Pack Folder", "Pi400", "device_image", "11_Device_Images"
+        )
+    )
+    target = sample_archive / "11_Device_Images" / "Pi400" / "Pack Folder"
+    assert result["target_device"] == "Pi400"
+    assert sidecar.read_meta(target)["target_device"] == "Pi400"
+
+    folder = sample_archive / "_inbound" / "theA1200-fw-upgrade-v1.0.5"
+    folder.mkdir()
+    (folder / "firmware.bin").write_bytes(b"fw")
+    result = asyncio.run(
+        _categorize(
+            cfg,
+            fake_aria2,
+            "theA1200-fw-upgrade-v1.0.5",
+            "Amiga",
+            "device_image",
+            "11_Device_Images",
+        )
+    )
+    target = (
+        sample_archive
+        / "11_Device_Images"
+        / "Amiga"
+        / "theA1200-fw-upgrade-v1.0.5"
+    )
+    assert result["target_device"] == "The A1200"
+    assert sidecar.read_meta(target)["target_device"] == "The A1200"
+
+
+def test_categorize_target_device_override_is_canonicalized(
+    tmp_path, sample_archive, fake_aria2
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    _write_devices(cfg)
+    db.init_db(cfg.db_path)
+    result = asyncio.run(
+        _categorize(
+            cfg,
+            fake_aria2,
+            "boot.img",
+            "Pi400",
+            "device_image",
+            "11_Device_Images",
+            target_device="  mister  ",
+        )
+    )
+    target = sample_archive / "11_Device_Images" / "Pi400" / "boot"
+    assert result["target_device"] == "MiSTer"
+    assert sidecar.read_meta(target)["target_device"] == "MiSTer"
+
+
+@pytest.mark.parametrize(
+    "bad_device", ["x" * 101, "bad\x00device", "bad\ndevice"]
+)
+def test_categorize_rejects_invalid_target_device(
+    tmp_path, sample_archive, fake_aria2, bad_device
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    _write_devices(cfg)
+    db.init_db(cfg.db_path)
+    source = sample_archive / "_inbound" / "boot.img"
+    with pytest.raises(InboundValidationError, match="target device"):
+        asyncio.run(
+            _categorize(
+                cfg,
+                fake_aria2,
+                "boot.img",
+                "MiSTer",
+                "device_image",
+                "11_Device_Images",
+                target_device=bad_device,
+            )
+        )
+    assert source.exists()
+    assert not (sample_archive / "11_Device_Images" / "MiSTer" / "boot").exists()

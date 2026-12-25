@@ -214,6 +214,8 @@ def test_inbound_page_lists_items_and_htmx_forms(sample_client):
     assert 'hx-target="#inbound-panel"' in r.text
     assert 'name="item" value="lone.zip"' in r.text
     assert 'list="platform-options"' in r.text
+    assert 'list="device-options"' in r.text
+    assert 'name="target_device"' in r.text
     assert 'name="kind"' in r.text and 'name="group"' in r.text
     assert 'value="collection"' in r.text and 'value="01_Collections"' in r.text
     assert 'value="metadata"' in r.text and 'value="07_Metadata"' in r.text
@@ -320,6 +322,7 @@ def test_search_page_and_filters(sample_client):
     assert 'hx-trigger="input changed delay:300ms, search"' in r.text
     assert 'name="platform"' in r.text and 'value="Amiga"' in r.text
     assert 'name="kind"' in r.text and 'value="collection"' in r.text
+    assert 'name="device"' in r.text and "All devices" in r.text
 
     q = client.get("/search?q=Ami")
     assert "1 result found." in q.text and "AmigaVision 2024" in q.text
@@ -550,6 +553,67 @@ def test_archive_edit_page_prefills_and_links(sample_client):
     assert 'name="usb" value="true" checked' in r.text
     assert "Amiga" in r.text and "117.7 MB" in r.text
     assert "location.reload" not in r.text
+
+
+def test_search_device_filter_and_badge(sample_client):
+    client, _cfg, _fake = sample_client
+    with db.session_scope() as conn:
+        conn.execute(
+            "UPDATE entries SET target_device = 'MiSTer' "
+            "WHERE path = '11_Device_Images/MiSTer/ImagePack'"
+        )
+        conn.execute(
+            "UPDATE entries_fts SET target_device = 'MiSTer' "
+            "WHERE rowid = (SELECT id FROM entries WHERE path = '11_Device_Images/MiSTer/ImagePack')"
+        )
+    page = client.get("/search")
+    assert 'name="device"' in page.text
+    assert 'value="MiSTer"' in page.text
+    filtered = client.get("/search?device=MiSTer")
+    assert "1 result found." in filtered.text and "MiSTer Image Pack" in filtered.text
+    assert '<span class="badge entry-device">MiSTer</span>' in filtered.text
+    none = client.get("/search?device=Pi400")
+    assert "No entries match this search." in none.text
+    partial = client.get("/partials/search?device=MiSTer")
+    assert "1 result found." in partial.text
+    assert '<span class="badge entry-device">MiSTer</span>' in partial.text
+
+
+def test_archive_device_backfill_preview_and_apply(sample_client):
+    client, cfg, _fake = sample_client
+    cfg.config_dir.mkdir(parents=True, exist_ok=True)
+    (cfg.config_dir / "devices.yaml").write_text(
+        "devices:\n  - name: MiSTer\n    aliases: [mister]\n", encoding="utf-8"
+    )
+    package = cfg.archive_root / "11_Device_Images" / "MiSTer" / "ImagePack"
+    before = (package / "meta.yaml").read_bytes()
+    preview = client.post("/archive/backfill-devices/preview")
+    assert preview.status_code == 200
+    assert "1 suggestion" in preview.text
+    assert "11_Device_Images/MiSTer/ImagePack" in preview.text
+    assert "Apply 1 device update" in preview.text
+    assert (package / "meta.yaml").read_bytes() == before
+
+    applied = client.post("/archive/backfill-devices/apply")
+    assert applied.status_code == 200
+    assert "Device backfill applied: 1 updated" in applied.text
+    assert "11_Device_Images/MiSTer/ImagePack" in applied.text
+    assert sidecar.read_meta(package)["target_device"] == "MiSTer"
+
+    archive = client.get("/archive")
+    assert '<span class="badge entry-device">MiSTer</span>' in archive.text
+    search = client.get("/search?device=MiSTer")
+    assert "1 result found." in search.text and "MiSTer Image Pack" in search.text
+    edit = client.get("/archive/edit?path=11_Device_Images/MiSTer/ImagePack")
+    assert 'list="device-options"' in edit.text
+    assert '<option value="MiSTer"></option>' in edit.text
+    inbound = client.get("/inbound")
+    assert 'list="device-options"' in inbound.text
+    assert '<option value="MiSTer"></option>' in inbound.text
+
+    again = client.post("/archive/backfill-devices/preview")
+    assert "0 suggestions" in again.text
+    assert "02_Games/PS2/Broken" in again.text
 
 
 def test_archive_edit_save_updates_archive_and_search(sample_client):

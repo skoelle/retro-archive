@@ -76,8 +76,14 @@
 
   <label>
     Target device
-    <input type="text" name="target_device" value="{{ form.target_device }}" maxlength="100">
+    <input type="text" name="target_device" value="{{ form.target_device }}" list="device-options" maxlength="100">
   </label>
+
+  <datalist id="device-options">
+    {% for name in devices %}
+    <option value="{{ name }}"></option>
+    {% endfor %}
+  </datalist>
 
   <label>
     Tags (comma separated)

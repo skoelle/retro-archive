@@ -23,6 +23,12 @@
     {% endfor %}
   </datalist>
 
+  <datalist id="device-options">
+    {% for name in devices %}
+    <option value="{{ name }}"></option>
+    {% endfor %}
+  </datalist>
+
   {% if items %}
   <ul class="inbound-list">
     {% for item in items %}
@@ -78,6 +84,16 @@
             <option value="{{ value }}">{{ value }}</option>
             {% endfor %}
           </select>
+        </label>
+        <label>
+          Target device (optional)
+          <input
+            type="text"
+            name="target_device"
+            list="device-options"
+            maxlength="100"
+            placeholder="e.g. MiSTer"
+          >
         </label>
         <button type="submit" class="button">Categorize</button>
       </form>
