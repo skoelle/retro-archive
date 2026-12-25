@@ -618,16 +618,29 @@ footer a {
 }
 
 .entity-logo {
-  width: 1.15em;
+  width: auto;
   height: 1.15em;
+  max-width: 4.5em;
   flex: none;
   object-fit: contain;
   vertical-align: -0.18em;
 }
 
+.badge .entity-logo {
+  max-width: 3.5em;
+}
+
 .badge .entity-logo,
 .group-logo {
   margin-right: 0.25rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  .entity-logo {
+    padding: 0.12em;
+    border-radius: 0.2em;
+    background: #f6f5f1;
+  }
 }
 
 .logo-label {
