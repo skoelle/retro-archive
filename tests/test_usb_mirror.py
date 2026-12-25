@@ -71,11 +71,31 @@ def test_robocopy_options_and_exclusions():
         "/L",
     ):
         assert f"'{option}'" in PS1
-    assert "$options.Add('_*')" in PS1
-    assert "$options.Add('@eaDir')" in PS1
-    assert "$options.Add('#recycle')" in PS1
+    assert "$options.Add('_*')" not in PS1
+    assert "'_*'" not in PS1
+    assert "function Get-ArchiveRootExcludes" in PS1
+    assert "Join-Path $SourceRoot '@eaDir'" in PS1
+    assert "Join-Path $SourceRoot '#recycle'" in PS1
+    assert "$childInfo.Name.StartsWith('_')" in PS1
+    assert "$excludes.Add($childPath)" in PS1
+    assert "if ($DirectoryExcludes.Count -gt 0)" in PS1
+    assert "foreach ($excluded in $DirectoryExcludes)" in PS1
+    assert "$options.Add($excluded)" in PS1
+    assert "$archiveRootExcludes = @(Get-ArchiveRootExcludes -SourceRoot $Source)" in PS1
+    assert "DirectoryExcludes = $archiveRootExcludes" in PS1
+    assert "DirectoryExcludes = @()" in PS1
     assert "$options.Add($MarkerName)" in PS1
     assert "if ($MirrorMode) {" in PS1
+
+
+def test_archive_root_excludes_are_root_only_and_dynamic():
+    assert "_*" not in PS1
+    assert "Get-ArchiveRootExcludes -SourceRoot $Source" in PS1
+    assert "$childInfo.Name.StartsWith('_')" in PS1
+    assert "$excludes.Add((Join-Path $SourceRoot '@eaDir'))" in PS1
+    assert "$excludes.Add((Join-Path $SourceRoot '#recycle'))" in PS1
+    assert "$childInfo.Name.StartsWith('_')" in PS1
+    assert "$options.Add('/XD')" in PS1
 
 
 def test_mirror_mode_is_wired_to_delete_only():

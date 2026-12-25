@@ -106,6 +106,26 @@ function Get-ArchiveEntries {
     return $results.ToArray()
 }
 
+function Get-ArchiveRootExcludes {
+    param([string]$SourceRoot)
+    $excludes = New-Object System.Collections.Generic.List[string]
+    $excludes.Add((Join-Path $SourceRoot '@eaDir'))
+    $excludes.Add((Join-Path $SourceRoot '#recycle'))
+    try {
+        $children = @([System.IO.Directory]::GetDirectories($SourceRoot))
+    } catch {
+        Write-Warning "Cannot list archive root for exclusions: $($_.Exception.Message)"
+        return $excludes.ToArray()
+    }
+    foreach ($childPath in ($children | Sort-Object)) {
+        $childInfo = New-Object System.IO.DirectoryInfo($childPath)
+        if ($childInfo.Name.StartsWith('_')) {
+            $excludes.Add($childPath)
+        }
+    }
+    return $excludes.ToArray()
+}
+
 function Format-RobocopyResult {
     param([int]$Code, [bool]$DryRun)
     $mode = if ($DryRun) { 'dry-run' } else { 'apply' }
@@ -201,6 +221,7 @@ function Invoke-RobocopyRun {
         [string]$SourcePath,
         [string]$DestinationPath,
         [string]$MarkerName,
+        [string[]]$DirectoryExcludes,
         [bool]$MirrorMode,
         [bool]$ListOnly
     )
@@ -213,10 +234,12 @@ function Invoke-RobocopyRun {
     foreach ($option in @('/FFT', '/XJ', '/R:1', '/W:1', '/DCOPY:T', '/COPY:DAT', '/NP')) {
         $options.Add($option)
     }
-    $options.Add('/XD')
-    $options.Add('_*')
-    $options.Add('@eaDir')
-    $options.Add('#recycle')
+    if ($DirectoryExcludes.Count -gt 0) {
+        $options.Add('/XD')
+        foreach ($excluded in $DirectoryExcludes) {
+            $options.Add($excluded)
+        }
+    }
     $options.Add('/XF')
     $options.Add($MarkerName)
     if ($ListOnly) {
@@ -244,7 +267,8 @@ function Invoke-MirrorPreview {
             throw "Source is not available: $($job.Source)"
         }
         $code = Invoke-RobocopyRun -SourcePath $job.Source -DestinationPath $job.Destination `
-            -MarkerName $MarkerName -MirrorMode $MirrorMode -ListOnly $true
+            -MarkerName $MarkerName -DirectoryExcludes $job.DirectoryExcludes `
+            -MirrorMode $MirrorMode -ListOnly $true
         if ($code -ge 8) {
             $failed = $true
         }
@@ -275,7 +299,8 @@ function Invoke-MirrorApply {
             [System.IO.Directory]::CreateDirectory($job.Destination) | Out-Null
         }
         $code = Invoke-RobocopyRun -SourcePath $job.Source -DestinationPath $job.Destination `
-            -MarkerName $MarkerName -MirrorMode $MirrorMode -ListOnly $false
+            -MarkerName $MarkerName -DirectoryExcludes $job.DirectoryExcludes `
+            -MirrorMode $MirrorMode -ListOnly $false
         if ($code -ge 8) {
             $failed = $true
         }
@@ -328,6 +353,8 @@ if ($Delete -and -not (Test-DeleteSourceSafe -SourcePath $Source)) {
     throw '-Delete refused: source looks empty (no meta.yaml entries and an empty _inbound folder).'
 }
 
+$archiveRootExcludes = @(Get-ArchiveRootExcludes -SourceRoot $Source)
+
 if ($UsbOnly) {
     $selectedEntries = @($allEntries | Where-Object { $_.Usb -eq $true })
     if ($selectedEntries.Count -eq 0) {
@@ -340,12 +367,14 @@ if ($UsbOnly) {
         $jobs += [pscustomobject]@{
             Source = $entry.FullName
             Destination = $destination
+            DirectoryExcludes = @()
         }
     }
 } else {
     $jobs = @([pscustomobject]@{
         Source = $Source
         Destination = $DriveRoot
+        DirectoryExcludes = $archiveRootExcludes
     })
 }
 
