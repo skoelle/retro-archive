@@ -2,12 +2,15 @@
 # Licensed under the MIT License. See LICENSE file in project root for details.
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PS1 = (ROOT / "scripts" / "usb-mirror.ps1").read_text(encoding="utf-8")
 CMD = (ROOT / "scripts" / "usb-mirror.cmd").read_text(encoding="utf-8")
 README = (ROOT / "README.md").read_text(encoding="utf-8")
+SPEC = (ROOT / "SPEC.md").read_text(encoding="utf-8")
+PLAN = (ROOT / "PLAN.md").read_text(encoding="utf-8")
 
 
 def test_powershell_script_header_and_parameters():
@@ -17,6 +20,7 @@ def test_powershell_script_header_and_parameters():
         "[string]$Source = ''",
         "[string]$Drive = ''",
         "[string]$Marker = '.retro-archive-usb'",
+        "[string]$TargetFolder = 'RetroArchive'",
         "[switch]$Apply",
         "[switch]$Delete",
         "[switch]$UsbOnly",
@@ -195,6 +199,62 @@ def test_usb_only_builds_separate_jobs_and_keeps_delete_guard():
     assert "-DeleteSourceSafe $deleteSourceSafe" in PS1
 
 
+def test_target_folder_validates_simple_and_reserved_names():
+    assert "function Assert-TargetFolderName" in PS1
+    assert "$TargetFolder = Assert-TargetFolderName -Name $TargetFolder" in PS1
+    assert "Target folder must not be empty." in PS1
+    assert "$value.Contains('..')" in PS1
+    assert "path separators, wildcards or invalid characters" in PS1
+    assert "'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$'" in PS1
+    assert "reserved Windows device name" in PS1
+
+
+def test_target_paths_stay_below_target_folder_and_create_only_on_apply():
+    assert "$TargetRoot = Join-Path $DriveRoot $TargetFolder" in PS1
+    assert "Assert-TargetDisjoint -SourcePath $Source -TargetPath $TargetRoot" in PS1
+    assert "Destination = $TargetRoot" in PS1
+    assert "Join-Path $TargetRoot $entry.RelativePath" in PS1
+    assert "Destination = $DriveRoot" not in PS1
+    assert "Join-Path $DriveRoot $entry.RelativePath" not in PS1
+    assert "Join-Path $DriveRootValue $MarkerName" in PS1
+    preview_start = PS1.index("function Invoke-MirrorPreview {")
+    preview_end = PS1.index("\n}\n", preview_start) + 3
+    assert "CreateDirectory" not in PS1[preview_start:preview_end]
+    apply_start = PS1.index("function Invoke-MirrorApply {")
+    apply_end = PS1.index("\n}\n", apply_start) + 3
+    apply_block = PS1[apply_start:apply_end]
+    assert "Test-Path -LiteralPath $TargetRoot -PathType Container" in apply_block
+    assert "[System.IO.Directory]::CreateDirectory($TargetRoot)" in apply_block
+
+
+def test_drive_listing_filters_network_system_and_source_drives():
+    assert "Get-CimInstance Win32_LogicalDisk" in PS1
+    assert "$_.DriveType -in @(2, 3)" in PS1
+    assert "$systemDrive = $env:SystemDrive" in PS1
+    assert "$_.DeviceID -ine $systemDrive" in PS1
+    assert "[System.IO.Path]::GetPathRoot($SourcePath)" in PS1
+    assert "$_.DeviceID -ine $sourceRoot" in PS1
+    assert "HasMarker = (Test-Path -LiteralPath $markerPath -PathType Leaf)" in PS1
+    for label in ("Letter", "VolumeName", "FileSystem", "Size", "Free", "Marker"):
+        assert label in PS1
+    assert "No eligible local drives found" in PS1
+    assert "network, system and source drives are hidden" in PS1
+    assert "exit 1" in PS1
+    assert not re.search(r"['\"][A-Za-z]:", PS1)
+    assert not re.search(r"\b[A-Za-z]:\\", PS1)
+
+
+def test_drive_prompt_preselects_single_marker_drive():
+    assert "function Get-DriveCandidates" in PS1
+    assert "$markerCandidates = @($driveCandidates | Where-Object { $_.HasMarker -eq $true })" in PS1
+    assert "if ($markerCandidates.Count -eq 1)" in PS1
+    assert "$suggestedDrive = $markerCandidates[0].Letter" in PS1
+    assert "$promptText = \"USB drive letter [$suggestedDrive]\"" in PS1
+    assert "Read-Host $promptText" in PS1
+    assert "if ([string]::IsNullOrWhiteSpace($Drive) -and $suggestedDrive -ne '')" in PS1
+    assert "$Drive = $suggestedDrive" in PS1
+
+
 def test_archive_scan_is_computed_once_and_reused():
     assert PS1.count("Get-ArchiveEntries -RootPath $Source") == 1
     assert "$allEntries = @(Get-ArchiveEntries -RootPath $Source)" in PS1
@@ -243,6 +303,11 @@ def test_readme_documents_usb_mirror_parameters_and_checklist():
         "-Drive",
         "-Marker",
         "-Source",
+        "-TargetFolder",
+        "RetroArchive",
+        "reserved Windows",
+        "No eligible local drives",
+        "`-Delete` only affects the target folder",
         "robocopy /L",
         "Apply? (y/N)",
         ".retro-archive-usb",
@@ -251,3 +316,21 @@ def test_readme_documents_usb_mirror_parameters_and_checklist():
         "`usb: true`",
     ):
         assert token in README
+
+
+def test_spec_and_plan_document_usb_target_folder_and_drive_list():
+    for token in (
+        "-TargetFolder",
+        "RetroArchive",
+        "Win32_LogicalDisk",
+        "`DriveType` 2",
+        "`DriveType` 4",
+        "SystemDrive",
+        "reserved Windows device names",
+        "/MIR",
+        "v0.15",
+    ):
+        assert token in SPEC
+    assert "-TargetFolder" in PLAN
+    assert "Win32_LogicalDisk" in PLAN
+    assert "USB mirror target folder and drive selection" in PLAN

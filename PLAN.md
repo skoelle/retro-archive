@@ -4,7 +4,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 
 ## Status
 
-- **Done:** SPEC v0.14, repository created. Phase 0 skeleton: infrastructure, app
+- **Done:** SPEC v0.15, repository created. Phase 0 skeleton: infrastructure, app
   skeleton with plain `sqlite3` index layer, `/healthz`, tests, README, MIT license.
   Phase 0b minimal UI: landing page on `/`, retro joystick favicon, and a live status
   badge (`ok`/`degraded`) derived from the database and archive folder checks.
@@ -34,6 +34,11 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   USB mirror review fixes: root-only runtime underscore excludes, drive-root system
   directory excludes, same-drive/overlap guard, and one cached archive source scan;
   bare `@eaDir` excluded at every level.
+  USB mirror target folder and drive selection: `-TargetFolder` (default `RetroArchive`,
+  validated simple name including reserved Windows device names), destination and
+  `/MIR` scope below the target folder, apply-only target creation, local drive
+  enumeration from `Win32_LogicalDisk` with unique marker preselection, and a `.cmd`
+  pause at the end so errors stay visible.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -91,6 +96,8 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Categorization reuses existing platform spelling case-insensitively.** Reason: prevents case-only duplicate level-2 folders without renaming existing archive folders; canonical renames remain a migration task.
 - **USB mirror excludes are explicit root-only paths and the source scan runs once.** Reason: nested content folders such as `_extras` and OS directories at the USB drive root must be handled separately, and repeated NAS scans per job are avoided. Mirrors to the source drive or overlapping paths are refused to prevent destructive `/MIR` runs.
 - **`@eaDir` is excluded as a bare name everywhere; underscore dirs and `#recycle` stay root-only.** Reason: Synology creates `@eaDir` in every folder, while `_inbound`/`_tools` and `#recycle` only matter at the archive root.
+- **USB mirror writes into `<DriveRoot>\<TargetFolder>` while the marker stays in the drive root.** Reason: keeps the USB root clean and limits `/MIR`/`-Delete` to the target folder; `-TargetFolder` is validated as a simple name including reserved Windows device names, and the folder is created only during a real run.
+- **Omitting `-Drive` lists only local fixed/removable drives and preselects a unique marker drive.** Reason: network, system and source drives must not be offered for destructive mirror runs; marker presence makes the right USB drive recognizable without hardcoded letters. The `.cmd` starter pauses at the end so messages such as `No eligible local drives` remain readable.
 
 ## Open points
 
