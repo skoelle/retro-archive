@@ -4,7 +4,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 
 ## Status
 
-- **Done:** SPEC v0.13, repository created. Phase 0 skeleton: infrastructure, app
+- **Done:** SPEC v0.14, repository created. Phase 0 skeleton: infrastructure, app
   skeleton with plain `sqlite3` index layer, `/healthz`, tests, README, MIT license.
   Phase 0b minimal UI: landing page on `/`, retro joystick favicon, and a live status
   badge (`ok`/`degraded`) derived from the database and archive folder checks.
@@ -32,7 +32,8 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   editing with index refresh, preserved unknown keys and read-only taxonomy path/source;
   case-insensitive reuse of existing platform spellings during categorization.
   USB mirror review fixes: root-only runtime underscore excludes, drive-root system
-  directory excludes, same-drive/overlap guard, and one cached archive source scan.
+  directory excludes, same-drive/overlap guard, and one cached archive source scan;
+  bare `@eaDir` excluded at every level.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -89,6 +90,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Meta editing only changes editable metadata fields and refreshes the index.** Reason: platform/group folder paths remain the filesystem taxonomy, unknown keys/source/schema/size stay untouched, invalid input leaves `meta.yaml` unchanged, and a valid save updates SQLite/FTS5 immediately.
 - **Categorization reuses existing platform spelling case-insensitively.** Reason: prevents case-only duplicate level-2 folders without renaming existing archive folders; canonical renames remain a migration task.
 - **USB mirror excludes are explicit root-only paths and the source scan runs once.** Reason: nested content folders such as `_extras` and OS directories at the USB drive root must be handled separately, and repeated NAS scans per job are avoided. Mirrors to the source drive or overlapping paths are refused to prevent destructive `/MIR` runs.
+- **`@eaDir` is excluded as a bare name everywhere; underscore dirs and `#recycle` stay root-only.** Reason: Synology creates `@eaDir` in every folder, while `_inbound`/`_tools` and `#recycle` only matter at the archive root.
 
 ## Open points
 

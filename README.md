@@ -218,12 +218,13 @@ folder of the script (`<archive-root>`); `-Source <path>` overrides it.
   without changes. The script also refuses to run when the target is on the same drive
   as the source or when source and destination paths overlap or are nested inside each
   other. The source scan is computed once per run and reused.
-- Excluded directories are root-only: every direct child of `<archive-root>` whose name
-  starts with `_` (read at runtime, for example `_inbound` and `_tools`) plus `@eaDir`
-  and `#recycle` at the archive root. Nested folders inside entries (such as `__MACOSX`,
-  `_extras`, `@eaDir` or `#recycle`) are copied. At the USB drive root,
-  `System Volume Information` and `$RECYCLE.BIN` are excluded by full path as well.
-  The marker is protected with `/XF`; symlinks and junctions are not copied.
+- Excluded directories: `@eaDir` as a bare name at every level (Synology metadata).
+  At the archive root only: every direct child whose name starts with `_` (read at
+  runtime, for example `_inbound` and `_tools`) and `#recycle`. Other nested folders
+  inside entries (such as `__MACOSX`, `_extras`, or a nested `#recycle`) are copied. At
+  the USB drive root, `System Volume Information` and `$RECYCLE.BIN` are excluded by
+  full path as well. The marker is protected with `/XF`; symlinks and junctions are not
+  copied.
 - robocopy runs with `/FFT /XJ /R:1 /W:1 /DCOPY:T /COPY:DAT /NP` for exFAT. Exit codes
   0 to 7 are success; 8 or higher is an error and the script exits non-zero.
 
@@ -234,15 +235,17 @@ Use a temporary test folder as `<archive-root>` and an expendable exFAT USB driv
 1. Create a test folder with `_inbound\loose.txt`, `_skip\skip.txt`, `@eaDir\thumb.dat`,
    `#recycle\old.bin`, an entry `01_Collections\TestPlatform\UsbEntry\meta.yaml` with
    `usb: true`, and an entry `01_Collections\TestPlatform\LocalEntry\meta.yaml` with
-   `usb: false`; put files in both entries, including `UsbEntry\_extras\keep.txt`. Copy
-   `usb-mirror.ps1` and `usb-mirror.cmd` to `<archive-root>\_tools\`.
+   `usb: false`; put files in both entries, including `UsbEntry\_extras\keep.txt` and
+   `UsbEntry\@eaDir\thumb.dat`. Copy `usb-mirror.ps1` and `usb-mirror.cmd` to
+   `<archive-root>\_tools\`.
 2. On the USB drive create the marker `.retro-archive-usb` and an extra file
    `stale.txt`; note the drive letter (for example `E`).
 3. Double-click `usb-mirror.cmd`, enter the drive letter, check the `/L` dry-run
    output and answer `N` to `Apply? (y/N)`: the drive stays unchanged.
 4. Run `usb-mirror.cmd -Drive E -Apply -UsbOnly`: only `UsbEntry` is copied, including
-   its nested `_extras\keep.txt`; `LocalEntry` is absent, `_inbound`, `_skip`, `_tools`,
-   root `@eaDir` and root `#recycle` are not copied, and the marker remains.
+   its nested `_extras\keep.txt` but not `UsbEntry\@eaDir`; `LocalEntry` is absent,
+   `_inbound`, `_skip`, `_tools`, root `@eaDir` and root `#recycle` are not copied, and
+   the marker remains.
 5. Add an extra file to a copied entry and run `usb-mirror.cmd -Drive E -Apply -Delete`:
    the deletion preview and second confirmation appear; answer `N` first (nothing
    changes), then repeat and answer `y` (extras removed, marker remains).

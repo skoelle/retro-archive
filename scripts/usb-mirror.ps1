@@ -109,7 +109,6 @@ function Get-ArchiveEntries {
 function Get-ArchiveRootExcludes {
     param([string]$SourceRoot)
     $excludes = New-Object System.Collections.Generic.List[string]
-    $excludes.Add((Join-Path $SourceRoot '@eaDir'))
     $excludes.Add((Join-Path $SourceRoot '#recycle'))
     try {
         $children = @([System.IO.Directory]::GetDirectories($SourceRoot))
@@ -403,6 +402,7 @@ if ($Delete -and -not $deleteSourceSafe) {
 
 $archiveRootExcludes = @(Get-ArchiveRootExcludes -SourceRoot $Source)
 $driveRootExcludes = @(Get-DriveRootExcludes -DriveRootValue $DriveRoot)
+$alwaysExcludes = @('@eaDir')
 
 if ($UsbOnly) {
     $selectedEntries = @($allEntries | Where-Object { $_.Usb -eq $true })
@@ -416,14 +416,14 @@ if ($UsbOnly) {
         $jobs += [pscustomobject]@{
             Source = $entry.FullName
             Destination = $destination
-            DirectoryExcludes = $driveRootExcludes
+            DirectoryExcludes = @($alwaysExcludes + $driveRootExcludes)
         }
     }
 } else {
     $jobs = @([pscustomobject]@{
         Source = $Source
         Destination = $DriveRoot
-        DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes)
+        DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes + $alwaysExcludes)
     })
 }
 

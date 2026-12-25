@@ -74,7 +74,7 @@ def test_robocopy_options_and_exclusions():
     assert "$options.Add('_*')" not in PS1
     assert "'_*'" not in PS1
     assert "function Get-ArchiveRootExcludes" in PS1
-    assert "Join-Path $SourceRoot '@eaDir'" in PS1
+    assert "Join-Path $SourceRoot '@eaDir'" not in PS1
     assert "Join-Path $SourceRoot '#recycle'" in PS1
     assert "$childInfo.Name.StartsWith('_')" in PS1
     assert "$excludes.Add($childPath)" in PS1
@@ -83,8 +83,9 @@ def test_robocopy_options_and_exclusions():
     assert "$options.Add($excluded)" in PS1
     assert "$archiveRootExcludes = @(Get-ArchiveRootExcludes -SourceRoot $Source)" in PS1
     assert "$driveRootExcludes = @(Get-DriveRootExcludes -DriveRootValue $DriveRoot)" in PS1
-    assert "DirectoryExcludes = $driveRootExcludes" in PS1
-    assert "DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes)" in PS1
+    assert "$alwaysExcludes = @('@eaDir')" in PS1
+    assert "DirectoryExcludes = @($alwaysExcludes + $driveRootExcludes)" in PS1
+    assert "DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes + $alwaysExcludes)" in PS1
     assert "$options.Add($MarkerName)" in PS1
     assert "if ($MirrorMode) {" in PS1
 
@@ -94,8 +95,18 @@ def test_drive_root_system_directories_are_excluded():
     assert "Join-Path $DriveRootValue 'System Volume Information'" in PS1
     assert "Join-Path $DriveRootValue '$RECYCLE.BIN'" in PS1
     assert "$driveRootExcludes = @(Get-DriveRootExcludes -DriveRootValue $DriveRoot)" in PS1
-    assert "DirectoryExcludes = $driveRootExcludes" in PS1
-    assert "DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes)" in PS1
+    assert "DirectoryExcludes = @($alwaysExcludes + $driveRootExcludes)" in PS1
+    assert "DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes + $alwaysExcludes)" in PS1
+
+
+def test_ea_dir_excluded_everywhere_and_recycle_only_at_root():
+    assert "Join-Path $SourceRoot '@eaDir'" not in PS1
+    assert "$excludes.Add((Join-Path $SourceRoot '@eaDir'))" not in PS1
+    assert "$alwaysExcludes = @('@eaDir')" in PS1
+    assert "DirectoryExcludes = @($alwaysExcludes + $driveRootExcludes)" in PS1
+    assert "DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes + $alwaysExcludes)" in PS1
+    assert "$excludes.Add((Join-Path $SourceRoot '#recycle'))" in PS1
+    assert "'_*'" not in PS1
 
 
 def test_target_on_source_drive_or_overlapping_paths_is_refused():
@@ -118,10 +129,11 @@ def test_archive_root_excludes_are_root_only_and_dynamic():
     assert "_*" not in PS1
     assert "Get-ArchiveRootExcludes -SourceRoot $Source" in PS1
     assert "$childInfo.Name.StartsWith('_')" in PS1
-    assert "$excludes.Add((Join-Path $SourceRoot '@eaDir'))" in PS1
+    assert "$excludes.Add((Join-Path $SourceRoot '@eaDir'))" not in PS1
     assert "$excludes.Add((Join-Path $SourceRoot '#recycle'))" in PS1
     assert "$childInfo.Name.StartsWith('_')" in PS1
     assert "$options.Add('/XD')" in PS1
+    assert "$alwaysExcludes = @('@eaDir')" in PS1
 
 
 def test_mirror_mode_is_wired_to_delete_only():
