@@ -90,8 +90,10 @@ async def run_job(
     inbound_dir: Path,
     gid: str | None = None,
     interval: float = POLL_INTERVAL,
+    directory: Path | None = None,
 ) -> AsyncIterator[JobProgress]:
     """Yield progress updates for one job until it reaches a terminal status."""
+    target_dir = directory or inbound_dir
     if gid is not None:
         try:
             status = await client.tell_status(gid)
@@ -104,7 +106,7 @@ async def run_job(
                 return
     if gid is None:
         try:
-            gid = await client.add_uri(url, inbound_dir)
+            gid = await client.add_uri(url, target_dir)
         except Aria2Error as exc:
             yield JobProgress(status="failed", error=str(exc))
             return

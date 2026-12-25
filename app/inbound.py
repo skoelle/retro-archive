@@ -17,7 +17,7 @@ from . import devices, guides, scanner, search
 from .aria2 import Aria2Client, Aria2Error
 from .config import Settings, ensure_inbound_dir
 from .db import session_scope
-from .models import ENTRY_KINDS, TAXONOMY_GROUPS
+from .models import ENTRY_KINDS, TAXONOMY_GROUPS, decode_job_items
 from .paths import relative_inbound_path, safe_child, validate_segment
 from .sidecar import SidecarError, read_meta, update_meta
 
@@ -126,14 +126,15 @@ def _load_done_jobs() -> list[dict[str, Any]]:
     try:
         with session_scope() as conn:
             rows = conn.execute(
-                "SELECT id, url, title, note, guide_url, files FROM jobs WHERE status = 'done' "
-                "ORDER BY id DESC"
+                "SELECT id, url, title, note, guide_url, files, items FROM jobs "
+                "WHERE status = 'done' ORDER BY id DESC"
             ).fetchall()
     except Exception as exc:  # noqa: BLE001
         log.warning("could not load finished jobs: %s", exc)
         return []
     jobs: list[dict[str, Any]] = []
     for row in rows:
+        items = decode_job_items(row)
         jobs.append(
             {
                 "id": row["id"],
@@ -142,6 +143,7 @@ def _load_done_jobs() -> list[dict[str, Any]]:
                 "note": row["note"] or "",
                 "guide_url": row["guide_url"] or "",
                 "files": _parse_files(row["files"]),
+                "multi": len(items) > 1,
             }
         )
     return jobs
@@ -214,24 +216,31 @@ async def active_inbound_paths(settings: Settings, client: Aria2Client) -> set[s
     try:
         with session_scope() as conn:
             rows = conn.execute(
-                "SELECT gid FROM jobs WHERE status = 'running' AND gid IS NOT NULL"
+                "SELECT gid, title, items, url, status, total_bytes, completed_bytes, "
+                "error, files FROM jobs WHERE status = 'running'"
             ).fetchall()
     except Exception as exc:  # noqa: BLE001
         log.warning("could not load running jobs: %s", exc)
         return set()
     paths: set[str] = set()
     for row in rows:
-        gid = str(row["gid"])
-        try:
-            status = await client.tell_status(gid)
-        except Aria2Error as exc:
-            log.warning("active download check failed for %s: %s", gid, exc)
-            continue
-        for raw in status.files:
+        items = decode_job_items(row)
+        if len(items) > 1 and row["title"]:
+            paths.add(str(row["title"]))
+        gids = {item["gid"] for item in items if item["gid"]}
+        if row["gid"]:
+            gids.add(str(row["gid"]))
+        for gid in gids:
             try:
-                paths.add(relative_inbound_path(settings.inbound_dir, status.directory, raw))
-            except ValueError:
-                log.warning("ignoring aria2 file outside inbound directory: %s", raw)
+                status = await client.tell_status(gid)
+            except Aria2Error as exc:
+                log.warning("active download check failed for %s: %s", gid, exc)
+                continue
+            for raw in status.files:
+                try:
+                    paths.add(relative_inbound_path(settings.inbound_dir, status.directory, raw))
+                except ValueError:
+                    log.warning("ignoring aria2 file outside inbound directory: %s", raw)
     return paths
 
 
@@ -400,7 +409,11 @@ def _categorize_locked(
         else entry_name
     )
     notes = source_job["note"] if source_job else ""
-    source_url = (source_job["url"] or None) if source_job else None
+    source_url = (
+        None
+        if source_job and source_job.get("multi")
+        else ((source_job["url"] or None) if source_job else None)
+    )
     guide_url = (source_job["guide_url"] or "").strip() if source_job else ""
     override = normalize_target_device(target_device)
     clean_device = _resolve_device(

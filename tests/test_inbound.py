@@ -143,6 +143,46 @@ def test_list_inbound_shows_hidden_prefix_and_hides_system_names(
     assert "#recycle" not in names
 
 
+def test_list_inbound_hides_running_multi_staging_folder(
+    tmp_path, sample_archive, fake_aria2
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    items = [
+        {
+            "url": "https://example.org/one.zip",
+            "gid": None,
+            "status": "queued",
+            "total_bytes": 0,
+            "completed_bytes": 0,
+            "error": None,
+            "files": [],
+        },
+        {
+            "url": "https://example.org/two.zip",
+            "gid": None,
+            "status": "queued",
+            "total_bytes": 0,
+            "completed_bytes": 0,
+            "error": None,
+            "files": [],
+        },
+    ]
+    with db.session_scope() as conn:
+        conn.execute(
+            "INSERT INTO jobs (url, title, status, items, created_at) "
+            "VALUES (?, ?, 'running', ?, '2026-12-24T00:00:00Z')",
+            ("https://example.org/one.zip", "Multi Pack", json.dumps(items)),
+        )
+    inbound_dir = sample_archive / "_inbound"
+    (inbound_dir / "Multi Pack").mkdir()
+    (inbound_dir / "Multi Pack" / "one.zip").write_bytes(b"one")
+    listed = asyncio.run(_list(cfg, fake_aria2))
+    names = {item.name for item in listed}
+    assert "Multi Pack" not in names
+    assert "lone.zip" in names
+
+
 def test_list_inbound_hides_active_downloads(tmp_path, sample_archive, fake_aria2):
     cfg = _cfg(tmp_path, sample_archive)
     db.init_db(cfg.db_path)

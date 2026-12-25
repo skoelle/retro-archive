@@ -25,7 +25,7 @@ from .entries import (
     load_entry,
     update_entry,
 )
-from .inbound import InboundError, categorize_item, human_age, list_inbound
+from .inbound import InboundConflict, InboundError, categorize_item, human_age, list_inbound
 from .inbox import InboxRequest
 from .jobqueue import JobQueue
 from .models import ENTRY_KINDS, PACKAGING_VALUES, TAXONOMY_GROUPS
@@ -459,17 +459,33 @@ def create_app(
                 status_code=400,
             )
         queue = request.app.state.queue
-        job, created = queue.enqueue(
-            payload.url,
-            payload.title,
-            payload.note,
-            force=payload.force,
-            platform=payload.platform,
-            kind=payload.kind,
-            group=payload.group,
-            guide_url=payload.guide_url,
-            target_device=payload.target_device,
-        )
+        try:
+            job, created = queue.enqueue(
+                payload.url,
+                payload.title,
+                payload.note,
+                force=payload.force,
+                platform=payload.platform,
+                kind=payload.kind,
+                group=payload.group,
+                guide_url=payload.guide_url,
+                target_device=payload.target_device,
+                urls=payload.urls,
+            )
+        except InboundConflict as exc:
+            return templates.TemplateResponse(
+                request,
+                "index.html",
+                _index_context(request, form=form, error=str(exc)),
+                status_code=409,
+            )
+        except InboundError as exc:
+            return templates.TemplateResponse(
+                request,
+                "index.html",
+                _index_context(request, form=form, error=str(exc)),
+                status_code=400,
+            )
         if not created:
             return templates.TemplateResponse(
                 request,

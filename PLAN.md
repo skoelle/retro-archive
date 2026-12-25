@@ -97,6 +97,11 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   All entries reset and group-aware pager/HTMX/Rescan/backfill; `/archive/entry` lists
   read-only entry contents with folder navigation and pagination, and allowlisted
   audio/video files open inline players or stream via `/archive/file` with range support.
+  Multi-URL download jobs: schema v9 `jobs.items` per-URL state, multiline URL field or
+  `urls` array, safe title folder as staging/entry name, sequential downloads into one
+  `_inbound/<title>/` folder, active-folder hiding, per-URL duplicate checks, recovery
+  that skips completed items, and failure handling that keeps completed files without
+  automatic categorization.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -182,8 +187,9 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Group overview cards link to a `<group>/`-prefix archive filter instead of fragile page anchors.** Reason: with more entries than one page, groups beyond the current page were not reachable from the overview; a query parameter stays bookmarkable, keeps pagination total and empty states correct, and is preserved by Rescan, polling and backfill requests. The links add an `#archive-entries` fragment so the filtered entries section is scrolled into view after navigation.
 - **Entry contents are listed read-only on demand and never indexed per file.** Reason: users need to see and play files inside an entry without weakening the folder-level index or rebuildability. Direct folder listings with breadcrumbs and bounded pagination keep huge entries usable, while skipping ignored names, symlinks, special files and app `meta.yaml` avoids unsafe or noisy output.
 - **Inline media uses an extension allowlist and the existing archive tree only.** Reason: serving arbitrary archive files inline on the authenticated web origin could expose HTML/SVG active content. Allowlisted audio/video MIME types with regular non-symlink file checks, `Content-Disposition: inline`, `nosniff`, Range/HEAD support and a download fallback make playback practical without introducing a transcoder or per-file database; browser codec limits such as MKV remain documented.
-- **Canonical platform names are `DOS_WIN`, `Windows 11`, `Atari ST` and `GameCube_Wii`.** Reason: `DOS_WIN` covers retro DOS and Windows through Windows 98 and never modern Windows; `Windows 11` labels modern Windows 10/11-era content; `Atari ST` keeps its established spelling with the space; `GameCube_Wii` reflects one emulator covering both consoles and avoids introducing a separate multiplatform label. Existing `Windows` folders remain legacy names until Phase 6 normalization.
+- **Canonical platform names are `DOS_WIN`, `Windows`, `Atari ST` and `GameCube_Wii` (corrected from `Windows 11`).** Reason: `DOS_WIN` covers retro DOS and Windows through Windows 98 and never modern Windows; `Windows` stays the established label for modern Windows 10/11-era content, so no folder or metadata rename is needed; `Atari ST` keeps its established spelling with the space; `GameCube_Wii` reflects one emulator covering both consoles and avoids introducing a separate multiplatform label.
+- **Multi-URL jobs download sequentially into one title folder and store per-URL state in `jobs.items` (schema v9).** Reason: one entry can contain many files without creating one job per file; the safe title is both staging folder and entry name, sequential downloads keep progress predictable and reuse the single worker, and per-URL GIDs/status/files allow recovery and precise duplicate checks. Active staging folders are hidden as a whole, and any failed URL keeps completed files for manual handling instead of partially categorizing the entry.
 
 ## Open points
 
-1. Phase 6 normalization: rename legacy `Windows` platform folders and metadata to canonical `Windows 11`, check remaining level-2 names against the canonical platform rules in SPEC section 4 (for example keep `Atari ST` and `GameCube_Wii`), and audit existing `02_Games/DOS_WIN` entries for modern Windows content (for example `Transformers Devastation`, `Fan Games`) that belongs under `Windows 11`.
+1. Deferred special backlog (later): audit existing `02_Games/DOS_WIN` entries for modern Windows content (for example `Transformers Devastation`, `Fan Games`); canonical naming is documented in SPEC section 4 (`DOS_WIN` retro through Windows 98, `Windows` modern, `Atari ST`, `GameCube_Wii`) and no platform-folder rename is planned.

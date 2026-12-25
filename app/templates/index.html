@@ -51,16 +51,16 @@
       </datalist>
       <div class="download-fields">
         <label class="download-url">
-          Download URL
-          <input
-            type="url"
+          Download URL(s)
+          <textarea
             name="url"
-            value="{{ form.url }}"
-            maxlength="2048"
-            placeholder="https://example.org/file.7z"
+            rows="5"
+            maxlength="1000000"
+            placeholder="https://example.org/file.7z&#10;https://example.org/file2.7z"
             autocomplete="off"
             required
-          >
+          >{{ form.url }}</textarea>
+          <small>One URL per line for a multi-file entry; title becomes the entry folder.</small>
         </label>
         <label>
           Title (optional)

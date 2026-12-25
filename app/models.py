@@ -85,6 +85,7 @@ JOB_COLUMNS = (
     "category_status",
     "category_path",
     "category_error",
+    "items",
 )
 
 _JOB_CATEGORY_FIELDS = (
@@ -97,21 +98,82 @@ _JOB_CATEGORY_FIELDS = (
     ("category_error", "category_error"),
 )
 _JOB_DATA_COLUMNS = tuple(
-    name for name in JOB_COLUMNS if name not in {"files", *(db for db, _ in _JOB_CATEGORY_FIELDS)}
+    name
+    for name in JOB_COLUMNS
+    if name not in {"files", "items", *(db for db, _ in _JOB_CATEGORY_FIELDS)}
 )
+
+
+def _parse_json_list(raw: Any) -> list[Any]:
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) else raw
+    except (TypeError, ValueError):
+        return []
+    return parsed if isinstance(parsed, list) else []
+
+
+def _to_non_negative_int(value: Any) -> int:
+    try:
+        return max(int(value), 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _clean_job_item(item: Any) -> dict[str, Any] | None:
+    if not isinstance(item, dict):
+        return None
+    url = item.get("url")
+    if not isinstance(url, str) or not url:
+        return None
+    files = item.get("files")
+    return {
+        "url": url,
+        "gid": item.get("gid") if isinstance(item.get("gid"), str) and item.get("gid") else None,
+        "status": str(item.get("status") or "queued"),
+        "total_bytes": _to_non_negative_int(item.get("total_bytes")),
+        "completed_bytes": _to_non_negative_int(item.get("completed_bytes")),
+        "error": item.get("error") if isinstance(item.get("error"), str) else None,
+        "files": [entry for entry in files if isinstance(entry, str)]
+        if isinstance(files, list)
+        else [],
+    }
+
+
+def decode_job_items(row: sqlite3.Row | dict[str, Any]) -> list[dict[str, Any]]:
+    """Return normalized per-URL item states, falling back to legacy job columns."""
+    keys = row.keys() if hasattr(row, "keys") else ()
+    raw = row["items"] if "items" in keys else "[]"
+    parsed = _parse_json_list(raw)
+    items = [cleaned for item in parsed if (cleaned := _clean_job_item(item)) is not None]
+    if items:
+        return items
+    url = row["url"] if "url" in keys else ""
+    if not isinstance(url, str) or not url:
+        return []
+    files = row["files"] if "files" in keys else []
+    return [
+        {
+            "url": url,
+            "gid": row["gid"] if "gid" in keys else None,
+            "status": str(row["status"] or "queued") if "status" in keys else "queued",
+            "total_bytes": _to_non_negative_int(row["total_bytes"])
+            if "total_bytes" in keys
+            else 0,
+            "completed_bytes": _to_non_negative_int(row["completed_bytes"])
+            if "completed_bytes" in keys
+            else 0,
+            "error": row["error"] if "error" in keys else None,
+            "files": [entry for entry in _parse_json_list(files) if isinstance(entry, str)],
+        }
+    ]
 
 
 def job_to_dict(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
     """Convert a jobs row into the API/UI dictionary."""
     data = {name: row[name] for name in _JOB_DATA_COLUMNS}
     raw = row["files"] if "files" in row.keys() else "[]"
-    try:
-        parsed = json.loads(raw) if isinstance(raw, str) else raw
-    except (TypeError, ValueError):
-        parsed = []
-    if not isinstance(parsed, list):
-        parsed = []
-    data["files"] = [item for item in parsed if isinstance(item, str)]
+    data["files"] = [item for item in _parse_json_list(raw) if isinstance(item, str)]
+    data["urls"] = [item["url"] for item in decode_job_items(row)]
     keys = row.keys() if hasattr(row, "keys") else ()
     for db_name, output_name in _JOB_CATEGORY_FIELDS:
         data[output_name] = row[db_name] if db_name in keys else None

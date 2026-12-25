@@ -18,7 +18,9 @@
       </form>
       {% endif %}
     </div>
-    {% if job.title %}
+    {% if job.urls|length > 1 %}
+    <p class="job-url">{{ job.urls|length }} URLs: {{ job.url }} (+{{ job.urls|length - 1 }} more)</p>
+    {% else %}
     <p class="job-url">{{ job.url }}</p>
     {% endif %}
     <p class="job-meta">

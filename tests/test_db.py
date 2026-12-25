@@ -38,7 +38,7 @@ def test_init_db_is_idempotent(tmp_path):
         rows = conn.execute("SELECT key, value FROM schema_meta").fetchall()
     finally:
         conn.close()
-    assert rows == [("schema_version", "8")]
+    assert rows == [("schema_version", "9")]
 
 
 def test_migrates_v1_database(tmp_path):
@@ -56,7 +56,7 @@ def test_migrates_v1_database(tmp_path):
         table = conn.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'jobs'"
         ).fetchone()
-    assert version["value"] == "8"
+    assert version["value"] == "9"
     assert table is not None
 
 
@@ -80,7 +80,7 @@ def test_migrates_v2_to_v3_and_keeps_jobs(tmp_path):
         version = conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'schema_version'"
         ).fetchone()
-    assert version["value"] == "8"
+    assert version["value"] == "9"
     assert row is not None
     assert row["title"] == "Old" and row["note"] == "Keep"
     assert row["status"] == "done" and row["gid"] == "gid-old"
@@ -192,7 +192,7 @@ def test_migrates_v5_to_v6_preserves_index_rows(tmp_path):
         fts_sql = conn.execute(
             "SELECT sql FROM sqlite_master WHERE name = 'entries_fts'"
         ).fetchone()["sql"]
-    assert version == "8"
+    assert version == "9"
     assert "target_device" in fts_sql
     assert [(row["title"], row["target_device"]) for row in rows] == [
         ("MiSTer Pack", "MiSTer")

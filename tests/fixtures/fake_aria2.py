@@ -16,6 +16,7 @@ class FakeAria2:
 
     def __init__(self, file_name: str = "download.zip") -> None:
         self.file_name = file_name
+        self.file_names: list[str] = []
         self.calls: list[dict[str, Any]] = []
         self.statuses: dict[str, dict[str, Any]] = {}
         self.steps: dict[str, list[dict[str, Any]]] = {}
@@ -84,7 +85,8 @@ class FakeAria2:
         gid = f"gid-{self._next_id}"
         self._next_id += 1
         directory = str(options.get("dir", ""))
-        path = f"{directory}/{self.file_name}" if directory else self.file_name
+        file_name = self.file_names.pop(0) if self.file_names else self.file_name
+        path = f"{directory}/{file_name}" if directory else file_name
         self.statuses[gid] = {
             "gid": gid,
             "status": "active",

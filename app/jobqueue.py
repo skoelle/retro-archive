@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import sqlite3
 from typing import Any
 
@@ -14,6 +15,7 @@ from .aria2 import Aria2Client
 from .config import Settings, ensure_inbound_dir
 from .db import session_scope, utc_iso
 from .inbound import (
+    InboundConflict,
     InboundError,
     InboundValidationError,
     categorize_item,
@@ -24,9 +26,11 @@ from .models import (
     ACTIVE_JOB_STATUSES,
     DUPLICATE_JOB_STATUSES,
     JOB_COLUMNS,
+    decode_job_items,
     job_to_dict,
 )
-from .runner import POLL_INTERVAL, TERMINAL_STATUSES, JobProgress, run_job
+from .paths import validate_segment
+from .runner import POLL_INTERVAL, TERMINAL_STATUSES, run_job
 
 log = logging.getLogger(__name__)
 WAKEUP_TIMEOUT = 2.0
@@ -87,6 +91,7 @@ class JobQueue:
         note: str = "",
         force: bool = False,
         *,
+        urls: list[str] | None = None,
         platform: str | None = None,
         kind: str | None = None,
         group: str | None = None,
@@ -98,6 +103,37 @@ class JobQueue:
         clean_device = normalize_target_device(target_device)
         if category is None and clean_device:
             raise InboundValidationError("target_device requires platform, kind and group")
+        url_list = list(urls) if urls is not None else ([url] if url else [])
+        if not url_list or any(not isinstance(item, str) or not item.strip() for item in url_list):
+            raise InboundValidationError("url is required")
+        url_list = [item.strip() for item in url_list]
+        if len(set(url_list)) != len(url_list):
+            raise InboundValidationError("duplicate url in request")
+        if len(url_list) > 1:
+            if not title.strip():
+                raise InboundValidationError("title is required for multiple urls")
+            try:
+                title = validate_segment(title, "title", max_length=150)
+            except ValueError as exc:
+                raise InboundValidationError(
+                    f"title must be a safe folder name for multiple urls: {exc}"
+                ) from exc
+            ensure_inbound_dir(self.settings)
+            if os.path.lexists(self.settings.inbound_dir / title):
+                raise InboundConflict(f"inbound folder already exists: {title}")
+        url = url_list[0]
+        items = [
+            {
+                "url": item,
+                "gid": None,
+                "status": "queued",
+                "total_bytes": 0,
+                "completed_bytes": 0,
+                "error": None,
+                "files": [],
+            }
+            for item in url_list
+        ]
         category_group = category[2] if category else None
         category_platform = category[0] if category else None
         category_kind = category[1] if category else None
@@ -107,20 +143,21 @@ class JobQueue:
         created = False
         with session_scope() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            row = self._find_duplicate(conn, url, force)
+            row = self._find_duplicate(conn, url_list, force)
             if row is None:
                 try:
                     cur = conn.execute(
                         "INSERT INTO jobs (url, title, note, guide_url, status, created_at, "
-                        "category_group, category_platform, category_kind, "
+                        "items, category_group, category_platform, category_kind, "
                         "category_target_device, category_status) "
-                        "VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?)",
+                        "VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?)",
                         (
                             url,
                             title,
                             note,
                             guide_url,
                             utc_iso(),
+                            json.dumps(items),
                             category_group,
                             category_platform,
                             category_kind,
@@ -129,7 +166,7 @@ class JobQueue:
                         ),
                     )
                 except sqlite3.IntegrityError:
-                    row = self._find_duplicate(conn, url, force)
+                    row = self._find_duplicate(conn, url_list, force)
                     if row is None:
                         raise
                 else:
@@ -146,15 +183,20 @@ class JobQueue:
 
     @staticmethod
     def _find_duplicate(
-        conn: sqlite3.Connection, url: str, force: bool
+        conn: sqlite3.Connection, urls: list[str], force: bool
     ) -> sqlite3.Row | None:
         statuses = ACTIVE_JOB_STATUSES if force else DUPLICATE_JOB_STATUSES
         placeholders = ", ".join("?" for _ in statuses)
-        return conn.execute(
-            f"{_JOB_SELECT} WHERE url = ? AND status IN ({placeholders}) "
-            "ORDER BY id LIMIT 1",
-            (url, *statuses),
-        ).fetchone()
+        rows = conn.execute(
+            f"{_JOB_SELECT} WHERE status IN ({placeholders}) ORDER BY id",
+            statuses,
+        ).fetchall()
+        wanted = set(urls)
+        for row in rows:
+            existing = {item["url"] for item in decode_job_items(row)}
+            if wanted & existing:
+                return row
+        return None
 
     def list_jobs(self, limit: int = 50) -> list[dict[str, Any]]:
         with session_scope() as conn:
@@ -197,26 +239,196 @@ class JobQueue:
         job = self._claim_next()
         if job is None:
             return False
-        log.info("started job %s", job["id"])
+        job_id = job["id"]
+        log.info("started job %s", job_id)
+        items = self._load_items(job_id)
+        multi = len(items) > 1
+        download_dir = self.settings.inbound_dir
+        if multi:
+            ensure_inbound_dir(self.settings)
+            download_dir = self.settings.inbound_dir / job["title"]
+            try:
+                if download_dir.is_symlink():
+                    raise OSError("inbound staging path is a symlink")
+                download_dir.mkdir(exist_ok=True)
+                if not download_dir.is_dir():
+                    raise OSError("inbound staging path is not a directory")
+            except OSError as exc:
+                message = f"could not create inbound folder: {exc}"
+                for item in items:
+                    if item["status"] not in TERMINAL_STATUSES:
+                        item["status"] = "failed"
+                        item["error"] = message
+                self._save_items(
+                    job_id,
+                    items,
+                    status="failed",
+                    error=message,
+                    gid=job["gid"],
+                    final=True,
+                )
+                await self._categorize_job(job_id)
+                return True
+        current_gid = job["gid"]
         try:
-            async for progress in run_job(
-                self.client,
-                job["url"],
-                self.settings.inbound_dir,
-                gid=job["gid"],
-                interval=self.poll_interval,
-            ):
-                self._persist(job["id"], progress)
+            for item in items:
+                if item["status"] in TERMINAL_STATUSES:
+                    continue
+                async for progress in run_job(
+                    self.client,
+                    item["url"],
+                    self.settings.inbound_dir,
+                    gid=item["gid"],
+                    interval=self.poll_interval,
+                    directory=download_dir,
+                ):
+                    if progress.gid:
+                        item["gid"] = progress.gid
+                        current_gid = progress.gid
+                    item["status"] = (
+                        progress.status if progress.status in TERMINAL_STATUSES else "running"
+                    )
+                    item["total_bytes"] = progress.total_bytes
+                    item["completed_bytes"] = progress.completed_bytes
+                    item["error"] = (
+                        progress.error
+                        if progress.status in ("failed", "cancelled")
+                        else None
+                    )
+                    if progress.status == "done":
+                        item["files"] = list(progress.files)
+                    final_status, _files, final_error = self._item_result(items)
+                    if final_status is not None:
+                        self._save_items(
+                            job_id,
+                            items,
+                            status=final_status,
+                            error=final_error,
+                            gid=current_gid,
+                            final=True,
+                        )
+                    else:
+                        self._save_items(
+                            job_id,
+                            items,
+                            status="running",
+                            error=None,
+                            gid=current_gid,
+                            final=False,
+                        )
+            final_status, _files, final_error = self._item_result(items)
+            if final_status is None:
+                final_status, final_error = "failed", "download did not complete"
+            self._save_items(
+                job_id,
+                items,
+                status=final_status,
+                error=final_error,
+                gid=current_gid,
+                final=True,
+            )
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001
-            log.exception("job %s crashed", job["id"])
-            self._persist(
-                job["id"],
-                JobProgress(status="failed", gid=job["gid"], error=f"internal error: {exc}"),
+            log.exception("job %s crashed", job_id)
+            message = f"internal error: {exc}"
+            for item in items:
+                if item["status"] not in TERMINAL_STATUSES:
+                    item["status"] = "failed"
+                    item["error"] = message
+            self._save_items(
+                job_id,
+                items,
+                status="failed",
+                error=message,
+                gid=job["gid"],
+                final=True,
             )
-        await self._categorize_job(job["id"])
+        await self._categorize_job(job_id)
         return True
+
+    def _load_items(self, job_id: int) -> list[dict[str, Any]]:
+        with session_scope() as conn:
+            row = conn.execute(
+                "SELECT items, url, gid, status, total_bytes, completed_bytes, error, files "
+                "FROM jobs WHERE id = ?",
+                (job_id,),
+            ).fetchone()
+        return decode_job_items(row) if row is not None else []
+
+    @staticmethod
+    def _item_result(
+        items: list[dict[str, Any]],
+    ) -> tuple[str | None, list[str], str | None]:
+        if any(item["status"] not in TERMINAL_STATUSES for item in items):
+            return None, [], None
+        files: list[str] = []
+        errors: list[str] = []
+        for item in items:
+            if item["status"] == "done":
+                for relative in item["files"]:
+                    if relative not in files:
+                        files.append(relative)
+            else:
+                message = item["error"] or (
+                    "download failed" if item["status"] == "failed" else "removed from aria2"
+                )
+                if len(items) > 1:
+                    message = f"{item['url']}: {message}"
+                errors.append(message)
+        if not errors:
+            return "done", files, None
+        status = "failed" if any(item["status"] == "failed" for item in items) else "cancelled"
+        return status, [], "; ".join(errors)
+
+    def _save_items(
+        self,
+        job_id: int,
+        items: list[dict[str, Any]],
+        *,
+        status: str,
+        error: str | None,
+        gid: str | None,
+        final: bool,
+    ) -> None:
+        now = utc_iso()
+        total = sum(int(item["total_bytes"]) for item in items)
+        completed = sum(int(item["completed_bytes"]) for item in items)
+        files: list[str] = []
+        if final and status == "done":
+            for item in items:
+                for relative in item["files"]:
+                    if relative not in files:
+                        files.append(relative)
+        items_json = json.dumps(items)
+        with session_scope() as conn:
+            if final:
+                conn.execute(
+                    "UPDATE jobs SET status = ?, gid = COALESCE(?, gid), total_bytes = ?, "
+                    "completed_bytes = ?, error = ?, files = ?, items = ?, finished_at = ?, "
+                    "started_at = COALESCE(started_at, ?), category_status = CASE WHEN ? IN "
+                    "('failed', 'cancelled') THEN NULL ELSE category_status END WHERE id = ?",
+                    (
+                        status,
+                        gid,
+                        total,
+                        completed,
+                        error,
+                        json.dumps(files),
+                        items_json,
+                        now,
+                        now,
+                        status,
+                        job_id,
+                    ),
+                )
+            else:
+                conn.execute(
+                    "UPDATE jobs SET status = 'running', gid = COALESCE(?, gid), "
+                    "total_bytes = ?, completed_bytes = ?, error = NULL, items = ?, "
+                    "started_at = COALESCE(started_at, ?) WHERE id = ?",
+                    (gid, total, completed, items_json, now, job_id),
+                )
 
     @staticmethod
     def _result_items(files: list[str]) -> list[str]:
@@ -305,44 +517,6 @@ class JobQueue:
         if row is None:
             return False
         return await self._categorize_job(row["id"])
-
-    def _persist(self, job_id: int, progress: JobProgress) -> None:
-        now = utc_iso()
-        files_json = json.dumps(list(progress.files)) if progress.status == "done" else "[]"
-        with session_scope() as conn:
-            if progress.status in TERMINAL_STATUSES:
-                conn.execute(
-                    "UPDATE jobs SET status = ?, gid = COALESCE(?, gid), total_bytes = ?, "
-                    "completed_bytes = ?, error = ?, files = ?, finished_at = ?, "
-                    "started_at = COALESCE(started_at, ?), category_status = CASE WHEN ? IN "
-                    "('failed', 'cancelled') THEN NULL ELSE category_status END WHERE id = ?",
-                    (
-                        progress.status,
-                        progress.gid,
-                        progress.total_bytes,
-                        progress.completed_bytes,
-                        progress.error,
-                        files_json,
-                        now,
-                        now,
-                        progress.status,
-                        job_id,
-                    ),
-                )
-            else:
-                conn.execute(
-                    "UPDATE jobs SET status = ?, gid = COALESCE(?, gid), total_bytes = ?, "
-                    "completed_bytes = ?, error = NULL, started_at = COALESCE(started_at, ?) "
-                    "WHERE id = ?",
-                    (
-                        progress.status,
-                        progress.gid,
-                        progress.total_bytes,
-                        progress.completed_bytes,
-                        now,
-                        job_id,
-                    ),
-                )
 
     async def _worker(self) -> None:
         while True:

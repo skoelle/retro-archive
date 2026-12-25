@@ -28,4 +28,4 @@ def test_startup_prepares_dirs_and_db(client, cfg):
     with session_scope() as conn:
         row = conn.execute("SELECT value FROM schema_meta WHERE key = 'schema_version'").fetchone()
     assert row is not None
-    assert row["value"] == "8"
+    assert row["value"] == "9"

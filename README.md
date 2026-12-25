@@ -87,25 +87,31 @@ queued, running or completed jobs untouched.
 Open `/` and enter the download URL; optionally add a title, note and a **Getting
 started URL**. The guide URL is stored on the job and, after automatic or manual
 categorization, becomes the entry's guide source URL; its text is fetched in the
-background. The form also offers optional classification (`platform`, `kind`, `target
-group`):
+background. For a multi-file entry, enter **one URL per line** in the URL field (or
+send an array as `urls` to `POST /api/inbox`): all files are downloaded sequentially
+into `_inbound/<title>/`, the title is required as a safe folder name, and the folder
+is categorized as one entry. `source.url` stays empty for multi-URL entries. The form
+also offers optional classification (`platform`, `kind`, `target group`):
 
 - Leave all three classification fields empty to download into `_inbound/` and
   categorize manually later under `/inbound`.
 - Set all three to move and index the downloaded item automatically when the job
   completes, using the same wrapping, `meta.yaml` defaults and conflict rules as
-  `/inbound`. A single URL is expected to produce one file.
+  `/inbound`. A single URL produces one file; multiple URLs produce the title folder
+  with all files.
 - **Target device (optional)** is only allowed together with all three classification
   fields. It overrides automatic device derivation (for example platform `Amiga`,
   kind `device_image`, target device `Pi400`) and uses the same suggestions and
   `devices.yaml` alias canonicalization as the inbound form.
 - If automatic categorization fails (for example because the target already exists),
-  the download remains `done`, the file stays in `_inbound/`, and the job shows the
-  categorization error for manual follow-up.
+  the download remains `done`, the file or folder stays in `_inbound/`, and the job
+  shows the categorization error for manual follow-up. If any URL of a multi-URL job
+  fails, the job ends `failed`, completed files stay in the folder in `_inbound/`, and
+  no automatic categorization happens.
 - Partial classification selections are rejected. Duplicate URLs show the existing job
-  number. Tick **Download again** to queue a URL whose previous job is `done`; active
-  `queued` or `running` jobs still return a conflict. The same `force` behavior is
-  available on `POST /api/inbox`.
+  number; for multi-URL jobs every URL is checked. Tick **Download again** to queue a
+  URL whose previous job is `done`; active `queued` or `running` jobs still return a
+  conflict. The same `force` behavior is available on `POST /api/inbox`.
 
 ### iPhone Shortcut
 
@@ -142,8 +148,9 @@ Example request body:
 
 | Field | Required | Meaning |
 |---|---|---|
-| `url` | yes | download URL; only `http`, `https` and `ftp` with a host are accepted |
-| `title` | no | display title (default empty) |
+| `url` | yes (or `urls`) | one download URL, or newline-separated URLs for one multi-file entry; only `http`, `https` and `ftp` with a host are accepted; at most 500 URLs and 2048 characters each |
+| `urls` | no | JSON array alternative to `url`; provide `url` or `urls`, not both |
+| `title` | no (multi: yes) | display title; for multiple URLs it must be a safe folder name (1-150 characters) and becomes the entry folder |
 | `note` | no | free-form note (default empty) |
 | `guide_url` | no | optional public HTTP(S) getting started page for the downloaded entry |
 | `force` | no | boolean, default `false`; with `true`, a URL with an existing `done` job is queued again |
@@ -152,14 +159,18 @@ Example request body:
 | `group` | no | target taxonomy group; must be combined with `platform` and `kind` |
 | `target_device` | no | explicit target device override; only allowed with all three classification fields, at most 100 characters |
 
-- A valid request queues a job and returns `202` with the job object.
-- The job object contains `id`, `url`, `title`, `note`, `guide_url`, `status`, `gid`,
-  `total_bytes`, `completed_bytes`, `error`, `created_at`, `started_at`,
-  `finished_at`, `files`, `platform`, `kind`, `group`, `target_device`,
-  `category_status`, `category_path` and `category_error`.
+- A valid request queues a job and returns `202` with the job object. Blank lines are
+  ignored in multiline `url`; duplicate URLs inside one request return `422`; a
+  multi-URL title that already exists as an `_inbound/` folder returns `409`.
+- The job object contains `id`, `url` (first URL), `urls` (all URLs in order), `title`,
+  `note`, `guide_url`, `status`, `gid`, `total_bytes`, `completed_bytes`, `error`,
+  `created_at`, `started_at`, `finished_at`, `files`, `platform`, `kind`, `group`,
+  `target_device`, `category_status`, `category_path` and `category_error`.
 - `files` is a list of paths relative to `_inbound/`. It is populated when the job
   reaches `done`; it is empty before that and for failed or cancelled jobs. Paths that
-  resolve outside `_inbound/` are discarded.
+  resolve outside `_inbound/` are discarded. Single-URL files land directly in
+  `_inbound/`; multi-URL jobs download sequentially into `_inbound/<title>/` so `files`
+  contains `<title>/<file>` paths and categorization sees one folder.
 - `platform`, `kind` and `group` are all-or-nothing: set all three for automatic
   categorization after `done`, or leave all empty for manual categorization. Invalid
   or partial selections return `422`. `target_device` is optional but requires those
@@ -168,7 +179,8 @@ Example request body:
   `failed` or `null`; automatic success fills `category_path`, while failure fills
   `category_error` and leaves the item in `_inbound/`. Pending categorization is retried
   after restart.
-- Duplicate URLs return `409` with `{"detail": "duplicate url", "job_id": <id>}`:
+- Duplicate URLs return `409` with `{"detail": "duplicate url", "job_id": <id>}`; for
+  multi-URL jobs any matching URL blocks the request:
   - `queued` and `running` jobs always block a duplicate, even with `force: true`;
   - a `done` job blocks a duplicate unless `force: true`, which queues a new job and
     leaves the old job untouched;
@@ -185,7 +197,8 @@ Open `/inbound` to categorize items in `_inbound/`:
 
 - Direct children (files and folders) are listed with size, modification age and source.
   `.aria2` control files, `.DS_Store`, `@eaDir`, `#recycle`, symlinks and files reported
-  by running aria2 jobs are hidden. Other names starting with `_` or `.` are listed.
+  by running aria2 jobs are hidden; a multi-URL job's staging folder is hidden as a
+  whole while it is running. Other names starting with `_` or `.` are listed.
 - `_inbound/` is created at startup and recreated on demand before every download and
   whenever `/inbound` is read, so it can recover if removed while the app is running.
 - Pick a platform (suggestions come from indexed entries), a kind and a target group,

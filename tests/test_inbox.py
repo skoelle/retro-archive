@@ -215,6 +215,7 @@ def test_inbox_response_has_job_fields(client):
     assert set(r.json()) == {
         "id",
         "url",
+        "urls",
         "title",
         "note",
         "guide_url",
@@ -259,3 +260,112 @@ def test_inbox_accepts_optional_target_device_with_category(client):
     plain = client.post("/api/inbox", json={"url": "https://example.org/plain.zip"})
     assert plain.status_code == 202
     assert plain.json()["target_device"] is None
+
+
+def test_inbox_accepts_multiline_urls_as_one_job(client):
+    second = "https://example.org/second.zip"
+    r = client.post(
+        "/api/inbox",
+        json={
+            "url": f"  {URL}\r\n\n{second}\n",
+            "title": "Multi Pack",
+        },
+    )
+    assert r.status_code == 202
+    body = r.json()
+    assert body["url"] == URL
+    assert body["urls"] == [URL, second]
+    assert body["title"] == "Multi Pack" and body["status"] == "queued"
+    jobs = client.app.state.queue.list_jobs()
+    assert len(jobs) == 1 and jobs[0]["urls"] == [URL, second]
+
+
+def test_inbox_accepts_urls_array(client):
+    second = "https://example.org/second.zip"
+    r = client.post(
+        "/api/inbox",
+        json={"urls": [URL, second], "title": "Array Pack"},
+    )
+    assert r.status_code == 202
+    body = r.json()
+    assert body["url"] == URL and body["urls"] == [URL, second]
+    assert body["title"] == "Array Pack"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"url": URL, "urls": [URL]},
+        {"urls": []},
+        {"urls": ["https://example.org/a.zip", ""]},
+        {"urls": [URL, URL], "title": "Dup"},
+        {"url": f"{URL}\nhttps://example.org/two.zip", "title": ""},
+        {"url": f"{URL}\nhttps://example.org/two.zip", "title": "bad/name"},
+        {"url": f"{URL}\nhttps://example.org/two.zip", "title": ".hidden"},
+        {"url": f"{URL}\nnot-a-url", "title": "Multi"},
+        {"url": f"{URL}\n{URL}", "title": "Multi"},
+    ],
+)
+def test_inbox_rejects_invalid_multi_url_payloads(client, payload):
+    assert client.post("/api/inbox", json=payload).status_code == 422
+    assert client.app.state.queue.list_jobs() == []
+
+
+def test_inbox_multi_url_duplicate_checks_every_url(client):
+    second = "https://example.org/second.zip"
+    first = client.post(
+        "/api/inbox",
+        json={"url": f"{URL}\n{second}", "title": "Multi Pack"},
+    )
+    assert first.status_code == 202
+    job_id = first.json()["id"]
+
+    dup = client.post(
+        "/api/inbox",
+        json={"url": "https://example.org/other.zip\n" + second, "title": "Other"},
+    )
+    assert dup.status_code == 409
+    assert dup.json() == {"detail": "duplicate url", "job_id": job_id}
+    with db.session_scope() as conn:
+        conn.execute("UPDATE jobs SET status = 'done' WHERE id = ?", (job_id,))
+    done_dup = client.post("/api/inbox", json={"url": second})
+    assert done_dup.status_code == 409 and done_dup.json()["job_id"] == job_id
+    forced = client.post(
+        "/api/inbox",
+        json={"url": f"{second}\nhttps://example.org/new.zip", "title": "Forced", "force": True},
+    )
+    assert forced.status_code == 202
+    assert forced.json()["id"] != job_id
+
+
+def test_inbox_multi_title_conflict_returns_409(client, cfg):
+    cfg.inbound_dir.mkdir(parents=True, exist_ok=True)
+    (cfg.inbound_dir / "Taken").mkdir()
+    r = client.post(
+        "/api/inbox",
+        json={
+            "url": f"{URL}\nhttps://example.org/second.zip",
+            "title": "Taken",
+        },
+    )
+    assert r.status_code == 409
+    assert "inbound folder already exists" in r.json()["detail"]
+    assert client.app.state.queue.list_jobs() == []
+
+
+def test_inbox_multi_url_requires_safe_title(client):
+    r = client.post(
+        "/api/inbox",
+        json={"url": f"{URL}\nhttps://example.org/second.zip"},
+    )
+    assert r.status_code == 422
+    assert "title is required for multiple urls" in r.text
+    bad = client.post(
+        "/api/inbox",
+        json={
+            "url": f"{URL}\nhttps://example.org/second.zip",
+            "title": "../escape",
+        },
+    )
+    assert bad.status_code == 422
+    assert "safe folder name" in bad.text

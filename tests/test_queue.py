@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 
 import pytest
 
 from app import db, guides, sidecar
 from app.config import Settings
-from app.inbound import InboundValidationError
+from app.inbound import InboundConflict, InboundValidationError
 from app.jobqueue import JobQueue
 from tests.fixtures.fake_aria2 import FakeAria2
 
@@ -994,3 +995,236 @@ def test_auto_categorization_uses_explicit_target_device(
             "WHERE path = '11_Device_Images/Amiga/boot'"
         ).fetchone()
     assert row["target_device"] == "Pi400"
+
+
+def test_enqueue_multi_url_validation_and_folder_conflict(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    client = fake_aria2.client()
+    queue = JobQueue(cfg, client)
+    second = "https://example.org/second.zip"
+    try:
+        with pytest.raises(InboundValidationError, match="title is required"):
+            queue.enqueue(URL, urls=[URL, second])
+        with pytest.raises(InboundValidationError, match="safe folder name"):
+            queue.enqueue(URL, title="../escape", urls=[URL, second])
+        with pytest.raises(InboundValidationError, match="duplicate url"):
+            queue.enqueue(URL, title="Pack", urls=[URL, URL])
+        cfg.inbound_dir.mkdir(parents=True, exist_ok=True)
+        (cfg.inbound_dir / "Taken").mkdir()
+        with pytest.raises(InboundConflict, match="already exists"):
+            queue.enqueue(URL, title="Taken", urls=[URL, second])
+        assert queue.list_jobs() == []
+    finally:
+        asyncio.run(client.aclose())
+
+
+def test_multi_url_job_downloads_sequentially_and_auto_categorizes(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    second = "https://example.org/second.zip"
+    staging = cfg.inbound_dir / "Multi Pack"
+    fake_aria2.file_names = ["one.zip", "two.zip"]
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "active",
+            completed="40",
+            directory=str(staging),
+            files=[{"path": str(staging / "one.zip")}],
+        ),
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(staging),
+            files=[{"path": str(staging / "one.zip")}],
+        ),
+    )
+    fake_aria2.script(
+        "gid-2",
+        _status(
+            "gid-2",
+            "complete",
+            completed="100",
+            directory=str(staging),
+            files=[{"path": str(staging / "two.zip")}],
+        ),
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            queued, created = queue.enqueue(
+                URL,
+                title="Multi Pack",
+                urls=[URL, second],
+                platform="Amiga",
+                kind="collection",
+                group="01_Collections",
+            )
+            assert created and queued["urls"] == [URL, second]
+            staging.mkdir()
+            (staging / "one.zip").write_bytes(b"one")
+            (staging / "two.zip").write_bytes(b"two")
+            assert await queue.process_one() is True
+            return queued, queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    queued, done = asyncio.run(scenario())
+    assert done["id"] == queued["id"] and done["status"] == "done"
+    assert done["urls"] == [URL, second] and done["url"] == URL
+    assert done["total_bytes"] == 200 and done["completed_bytes"] == 200
+    assert done["files"] == ["Multi Pack/one.zip", "Multi Pack/two.zip"]
+    assert done["gid"] == "gid-2"
+    assert done["category_status"] == "done"
+    assert done["category_path"] == "01_Collections/Amiga/Multi Pack"
+    target = cfg.archive_root / "01_Collections" / "Amiga" / "Multi Pack"
+    assert (target / "one.zip").read_bytes() == b"one"
+    assert (target / "two.zip").read_bytes() == b"two"
+    assert not staging.exists()
+    meta = sidecar.read_meta(target)
+    assert meta["title"] == "Multi Pack" and meta["packaging"] == "folder"
+    assert meta["source"]["url"] is None
+    add_calls = [c for c in fake_aria2.calls if c["method"] == "aria2.addUri"]
+    assert [call["params"][0] for call in add_calls] == [[URL], [second]]
+    second_add = fake_aria2.calls.index(add_calls[1])
+    first_poll = next(
+        i
+        for i, call in enumerate(fake_aria2.calls)
+        if call["method"] == "aria2.tellStatus" and call["params"] == ["gid-1"]
+    )
+    assert first_poll < second_add
+
+
+def test_multi_url_job_continues_after_one_failure_and_keeps_folder(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    second = "https://example.org/second.zip"
+    staging = cfg.inbound_dir / "Partial Pack"
+    fake_aria2.file_names = ["one.zip", "two.zip"]
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(staging),
+            files=[{"path": str(staging / "one.zip")}],
+        ),
+    )
+    fake_aria2.script(
+        "gid-2",
+        _status(
+            "gid-2",
+            "error",
+            completed="0",
+            directory=str(staging),
+            errorCode="13",
+            errorMessage="download aborted",
+        ),
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            queue.enqueue(
+                URL,
+                title="Partial Pack",
+                urls=[URL, second],
+                platform="Amiga",
+                kind="collection",
+                group="01_Collections",
+            )
+            staging.mkdir()
+            (staging / "one.zip").write_bytes(b"one")
+            assert await queue.process_one() is True
+            return queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    job = asyncio.run(scenario())
+    assert job["status"] == "failed"
+    assert job["error"] == f"{second}: aria2 error 13: download aborted"
+    assert job["files"] == []
+    assert job["category_status"] is None and job["category_path"] is None
+    assert (staging / "one.zip").is_file()
+    target = cfg.archive_root / "01_Collections" / "Amiga" / "Partial Pack"
+    assert not target.exists()
+    assert len([c for c in fake_aria2.calls if c["method"] == "aria2.addUri"]) == 2
+
+
+def test_multi_url_recovery_skips_completed_items_and_resumes(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    second = "https://example.org/second.zip"
+    staging = cfg.inbound_dir / "Resume Pack"
+    fake_aria2.file_names = ["two.zip"]
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(staging),
+            files=[{"path": str(staging / "two.zip")}],
+        ),
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            job, _ = queue.enqueue(URL, title="Resume Pack", urls=[URL, second])
+            staging.mkdir(parents=True)
+            (staging / "one.zip").write_bytes(b"one")
+            (staging / "two.zip").write_bytes(b"two")
+            items = [
+                {
+                    "url": URL,
+                    "gid": "gid-done",
+                    "status": "done",
+                    "total_bytes": 3,
+                    "completed_bytes": 3,
+                    "error": None,
+                    "files": ["Resume Pack/one.zip"],
+                },
+                {
+                    "url": second,
+                    "gid": None,
+                    "status": "queued",
+                    "total_bytes": 0,
+                    "completed_bytes": 0,
+                    "error": None,
+                    "files": [],
+                },
+            ]
+            with db.session_scope() as conn:
+                conn.execute(
+                    "UPDATE jobs SET status = 'running', items = ? WHERE id = ?",
+                    (json.dumps(items), job["id"]),
+                )
+            assert queue.recover() == 1
+            assert await queue.process_one() is True
+            return queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    done = asyncio.run(scenario())
+    assert done["status"] == "done"
+    assert done["files"] == ["Resume Pack/one.zip", "Resume Pack/two.zip"]
+    assert done["total_bytes"] == 103 and done["completed_bytes"] == 103
+    add_calls = [c for c in fake_aria2.calls if c["method"] == "aria2.addUri"]
+    assert [call["params"][0] for call in add_calls] == [[second]]

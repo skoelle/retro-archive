@@ -53,6 +53,48 @@ def test_index_page_has_download_form(client):
     assert "Start download" in r.text
 
 
+def test_download_form_queues_multiline_urls_as_one_job(client):
+    r = client.post(
+        "/downloads",
+        data={
+            "url": "https://example.org/one.zip\nhttps://example.org/two.zip\n",
+            "title": "Multi Pack",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    jobs = client.app.state.queue.list_jobs()
+    assert len(jobs) == 1
+    assert jobs[0]["url"] == "https://example.org/one.zip"
+    assert jobs[0]["urls"] == [
+        "https://example.org/one.zip",
+        "https://example.org/two.zip",
+    ]
+    page = client.get(r.headers["location"])
+    assert page.status_code == 200
+    assert "2 URLs: https://example.org/one.zip (+1 more)" in page.text
+
+
+def test_download_form_multi_requires_safe_title(client):
+    missing = client.post(
+        "/downloads",
+        data={"url": "https://example.org/one.zip\nhttps://example.org/two.zip"},
+    )
+    assert missing.status_code == 400
+    assert "title is required for multiple urls" in missing.text
+    assert "https://example.org/one.zip\nhttps://example.org/two.zip" in missing.text
+    bad = client.post(
+        "/downloads",
+        data={
+            "url": "https://example.org/one.zip\nhttps://example.org/two.zip",
+            "title": "bad/name",
+        },
+    )
+    assert bad.status_code == 400
+    assert "safe folder name" in bad.text
+    assert client.app.state.queue.list_jobs() == []
+
+
 def test_download_form_queues_plain_job_and_redirects(client):
     r = client.post(
         "/downloads",
@@ -114,7 +156,7 @@ def test_download_form_rejects_invalid_input_and_keeps_values(client):
     assert 'class="flash error"' in r.text
     assert "url must not contain whitespace" in r.text
     assert "&lt;b&gt;Title&lt;/b&gt;" in r.text
-    assert 'value="https://example.org/a b.zip"' in r.text
+    assert '>https://example.org/a b.zip</textarea>' in r.text
     assert client.app.state.queue.list_jobs() == []
 
     partial = client.post(
