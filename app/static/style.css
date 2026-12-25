@@ -685,6 +685,10 @@ footer a {
   margin-top: 1.25rem;
 }
 
+.archive-entries {
+  scroll-margin-top: 1rem;
+}
+
 .device-backfill {
   margin: 0 0 1.25rem;
   padding: 0.8rem 0.9rem;

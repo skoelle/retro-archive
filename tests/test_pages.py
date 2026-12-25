@@ -426,8 +426,9 @@ def test_archive_page_groups_entries_nav_and_htmx(sample_client):
     assert "02_Games / Dreamcast" in r.text
     assert "11_Device_Images / MiSTer" in r.text
     assert "81_Misc_Emulators / DOS_WIN" in r.text
-    assert 'href="/archive?group=01_Collections"' in r.text
-    assert 'href="/archive?group=81_Misc_Emulators"' in r.text
+    assert 'href="/archive?group=01_Collections#archive-entries"' in r.text
+    assert 'href="/archive?group=81_Misc_Emulators#archive-entries"' in r.text
+    assert 'id="archive-entries"' in r.text
     for text in (
         "AmigaVision 2024",
         "01_Collections/Amiga/AmigaVision",

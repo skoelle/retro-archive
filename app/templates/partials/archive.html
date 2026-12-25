@@ -4,7 +4,7 @@
   <div class="section-head">
     <p class="muted">
       {{ result.total }} entr{{ 'y' if result.total == 1 else 'ies' }} indexed.
-      {% if current_group %} &middot; group {{ current_group }} &middot; <a href="/archive">All entries</a>{% endif %}
+      {% if current_group %} &middot; group {{ current_group }} &middot; <a href="/archive#archive-entries">All entries</a>{% endif %}
     </p>
     <button
       type="button"
@@ -148,7 +148,7 @@
         {% set platform_logo = logo_catalog.platform_url(item.platform) if item.platform else None %}
         <a
           class="archive-group{% if item.group == current_group %} active{% endif %}"
-          href="/archive?group={{ item.group | urlencode }}"
+          href="/archive?group={{ item.group | urlencode }}#archive-entries"
           {% if item.group == current_group %}aria-current="true"{% endif %}
         >
           <span class="group-name">{{ item.group or "Root" }} / {% if platform_logo %}<img class="entity-logo group-logo" src="{{ platform_logo }}" alt="" width="18" height="18">{% endif %}{{ item.platform or "Unassigned" }}</span>
@@ -163,7 +163,7 @@
     {% endif %}
   </section>
 
-  <section class="archive-entries" aria-labelledby="archive-entries-heading">
+  <section class="archive-entries" id="archive-entries" aria-labelledby="archive-entries-heading">
     <h2 id="archive-entries-heading">Entries</h2>
     {% if result["sections"] %}
     {% for section in result["sections"] %}
