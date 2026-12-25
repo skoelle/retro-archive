@@ -397,6 +397,7 @@ def test_process_one_completes_download(tmp_path, clean_env, fake_aria2: FakeAri
     assert add_call["params"][2]["dir"] == str(cfg.inbound_dir)
     assert add_call["params"][2]["allow-overwrite"] == "false"
     assert add_call["params"][2]["auto-file-renaming"] == "true"
+    assert add_call["params"][2]["file-allocation"] == "none"
 
 
 def test_process_one_marks_aria2_failure(tmp_path, clean_env, fake_aria2: FakeAria2):

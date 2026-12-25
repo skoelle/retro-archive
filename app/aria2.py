@@ -40,11 +40,12 @@ def build_request(
 
 
 def download_options(directory: Path | str) -> dict[str, str]:
-    """aria2 options that never overwrite an existing file."""
+    """aria2 options that never overwrite an existing file and avoid preallocation."""
     return {
         "dir": str(directory),
         "allow-overwrite": "false",
         "auto-file-renaming": "true",
+        "file-allocation": "none",
     }
 
 

@@ -45,6 +45,7 @@ def test_download_options_use_aria2_strings(tmp_path):
         "dir": str(tmp_path / "_inbound"),
         "allow-overwrite": "false",
         "auto-file-renaming": "true",
+        "file-allocation": "none",
     }
 
 

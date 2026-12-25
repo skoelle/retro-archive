@@ -77,7 +77,8 @@ folders (`@eaDir`) are ignored by the scanner.
 Jobs are stored in SQLite and processed by one worker through aria2. Each job moves
 through `queued`, `running`, `done`, `failed` or `cancelled`, and the landing page shows
 the latest jobs with status, progress, error text and classification outcome, refreshed
-by local HTMX polling.
+by local HTMX polling. Downloads use `file-allocation=none`, so NFS/SMB/share mounts
+without `fallocate` support are accepted.
 
 ### Web form
 
@@ -331,6 +332,12 @@ If aria2 is unreachable while a queued job is being started, the worker marks th
 `failed` with the error text. The same URL can be submitted again afterwards, because
 failed jobs do not count as duplicates. A manual retry button is planned for later and
 does not exist yet.
+
+`aria2 error 17: fallocate failed` means the archive filesystem does not support
+preallocation; the app already requests `file-allocation=none` for every download, so
+update the container if you see it. Check `_inbound/` for a leftover zero-byte file or
+control file from the failed attempt before retrying, since the app never deletes
+files on its own.
 
 ## Run locally
 

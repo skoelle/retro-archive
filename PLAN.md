@@ -4,7 +4,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 
 ## Status
 
-- **Done:** SPEC v0.17, repository created. Phase 0 skeleton: infrastructure, app
+- **Done:** SPEC v0.18, repository created. Phase 0 skeleton: infrastructure, app
   skeleton with plain `sqlite3` index layer, `/healthz`, tests, README, MIT license.
   Phase 0b minimal UI: landing page on `/`, retro joystick favicon, and a live status
   badge (`ok`/`degraded`) derived from the database and archive folder checks.
@@ -48,6 +48,9 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   intent/outcome on jobs; the single worker moves one completed downloaded result,
   records path or error, leaves conflicts in `_inbound/`, and retries pending work
   after restart; `POST /api/inbox` supports the same optional fields.
+  Download compatibility fix: per-request aria2 `file-allocation=none` avoids
+  `fallocate` failures (aria2 error 17) on NFS/SMB/share mounts while preserving the
+  no-overwrite and auto-rename safety options.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -109,6 +112,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Omitting `-Drive` lists only local fixed/removable drives and preselects a unique marker drive.** Reason: network, system and source drives must not be offered for destructive mirror runs; marker presence makes the right USB drive recognizable without hardcoded letters. The `.cmd` starter pauses at the end so messages such as `No eligible local drives` remain readable.
 - **The app provisions `_tools` from the container image on startup instead of a CI/CD copy to the share.** Reason: the container already has `ARCHIVE_ROOT` mounted, so no share credentials or host paths belong in CI; the bundled script version matches the deployed image. Only the two managed script files are written and overwritten on updates, other `_tools` files remain untouched, and sync failures are logged without blocking app startup.
 - **Web downloads may pre-select one category, applied by the worker after `done` (schema v5).** Reason: known destinations avoid the extra `/inbound` step while preserving the manual flow for unknown items; all-or-nothing validation and the explicit form submission keep metadata writes intentional. Exactly one downloaded result is handled; conflicts or unexpected results leave the file in `_inbound/` with a visible job error, and pending work retries after restart.
+- **Downloads request `file-allocation=none` from aria2.** Reason: archive roots frequently live on NFS, SMB or share/FUSE mounts where `fallocate` is unavailable and aria2's default `prealloc` fails with error 17; disabling file preallocation works everywhere while keeping `allow-overwrite=false` and `auto-file-renaming=true` intact.
 
 ## Open points
 
