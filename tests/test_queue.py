@@ -1289,6 +1289,67 @@ def call_options_torrent(options: dict[str, str]) -> bool:
     return options.get("seed-time") == "0" and options.get("bt-save-metadata") == "false"
 
 
+def test_followed_magnet_download_tracks_child_gid_and_categorizes(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    magnet = "magnet:?xt=urn:btih:" + "a" * 40 + "&dn=MAME%200.289%20ROMs%20%28split%29"
+    folder = cfg.inbound_dir / "MAME 0.289 ROMs (split)"
+    roms = folder / "roms"
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            total="2097152",
+            completed="2097152",
+            directory=str(cfg.inbound_dir),
+            files=[],
+            **{"followedBy": ["gid-2"]},
+        ),
+    )
+    fake_aria2.script(
+        "gid-2",
+        _status(
+            "gid-2",
+            "complete",
+            completed="100",
+            directory=str(cfg.inbound_dir),
+            files=[{"path": str(roms / "a.zip")}],
+        ),
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            queued, created = queue.enqueue(
+                magnet,
+                title="MAME 0.289 ROMs (split)",
+                platform="Arcade",
+                kind="roms",
+                group="04_RomsDirs",
+            )
+            assert created
+            roms.mkdir(parents=True)
+            (roms / "a.zip").write_bytes(b"a")
+            assert await queue.process_one() is True
+            return queued, queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    queued, done = asyncio.run(scenario())
+    assert done["id"] == queued["id"] and done["status"] == "done"
+    assert done["gid"] == "gid-2"
+    assert done["files"] == ["MAME 0.289 ROMs (split)/roms/a.zip"]
+    assert done["category_status"] == "done"
+    assert done["category_path"] == "04_RomsDirs/Arcade/MAME 0.289 ROMs (split)"
+    target = cfg.archive_root / "04_RomsDirs" / "Arcade" / "MAME 0.289 ROMs (split)"
+    assert (target / "roms" / "a.zip").read_bytes() == b"a"
+    assert sidecar.read_meta(target)["source"]["url"] == magnet
+
+
 def test_torrent_url_job_uses_memory_follow_and_categorizes(
     tmp_path, clean_env, fake_aria2: FakeAria2
 ):

@@ -78,9 +78,21 @@ def _from_status(status: Aria2Status, inbound_dir: Path) -> JobProgress:
 async def _read_status(client: Aria2Client, gid: str) -> Aria2Status:
     """Read progress fields only; fetch the full file list once complete."""
     status = await client.tell_status(gid, keys=PROGRESS_STATUS_KEYS)
+    if status.followed_by:
+        return status
     if status.status == "complete":
         return await client.tell_status(gid)
     return status
+
+
+def _followed_gid(status: Aria2Status) -> str | None:
+    if not status.followed_by:
+        return None
+    if len(status.followed_by) != 1:
+        raise Aria2Error(
+            f"aria2 followed {len(status.followed_by)} downloads; only one is supported"
+        )
+    return status.followed_by[0]
 
 
 async def _poll(
@@ -95,6 +107,20 @@ async def _poll(
                 status="failed", gid=gid, error=str(exc), transport_error=True
             )
             return
+        try:
+            followed = _followed_gid(status)
+        except Aria2Error as exc:
+            yield JobProgress(status="failed", gid=gid, error=str(exc))
+            return
+        if followed is not None:
+            gid = followed
+            yield JobProgress(
+                status="running",
+                gid=gid,
+                total_bytes=status.total_bytes,
+                completed_bytes=status.completed_bytes,
+            )
+            continue
         progress = _from_status(status, inbound_dir)
         yield progress
         if progress.status in TERMINAL_STATUSES:
@@ -122,18 +148,33 @@ async def run_job(
         except Aria2Error:
             gid = None
         else:
-            progress = _from_status(status, inbound_dir)
-            yield progress
-            if progress.status in TERMINAL_STATUSES:
+            try:
+                followed = _followed_gid(status)
+            except Aria2Error as exc:
+                yield JobProgress(status="failed", gid=gid, error=str(exc))
                 return
+            if followed is not None:
+                gid = followed
+                yield JobProgress(
+                    status="running",
+                    gid=gid,
+                    total_bytes=status.total_bytes,
+                    completed_bytes=status.completed_bytes,
+                )
+            else:
+                progress = _from_status(status, inbound_dir)
+                yield progress
+                if progress.status in TERMINAL_STATUSES:
+                    return
     if gid is None:
         try:
             gid = await client.add_uri(url, target_dir)
-        except Aria2TransportError as exc:
-            yield JobProgress(status="failed", error=str(exc), transport_error=True)
-            return
         except Aria2Error as exc:
-            yield JobProgress(status="failed", error=str(exc))
+            yield JobProgress(
+                status="failed",
+                error=str(exc),
+                transport_error=isinstance(exc, Aria2TransportError),
+            )
             return
         yield JobProgress(status="running", gid=gid)
     async for progress in _poll(client, gid, interval, inbound_dir):

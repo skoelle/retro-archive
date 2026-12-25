@@ -80,10 +80,11 @@ the latest jobs with status, progress, error text and classification outcome, re
 by local HTMX polling. Downloads use `file-allocation=none`, so NFS/SMB/share mounts
 without `fallocate` support are accepted. aria2 RPC calls time out after 120 seconds;
 progress polling asks only for status and byte fields (the full file list is fetched on
-completion), and a transport error removes the aria2 GID and prevents a second job from
-starting while cleanup is pending. Failed and cancelled jobs can be removed from the
-list with **Dismiss**; this only deletes the job entry, never files, and leaves
-queued, running or completed jobs untouched.
+completion), follows aria2's `followedBy` child GID when a magnet/`.torrent` metadata
+download starts the actual torrent, and a transport error removes the aria2 GID and
+prevents a second job from starting while cleanup is pending. Failed and cancelled jobs
+can be removed from the list with **Dismiss**; this only deletes the job entry, never
+files, and leaves queued, running or completed jobs untouched.
 
 ### Web form
 

@@ -145,6 +145,10 @@ def test_parse_status_tolerates_missing_fields():
     assert st.total_bytes == 0 and st.completed_bytes == 0 and st.files == ()
     with pytest.raises(Aria2Error, match="invalid status"):
         parse_status({"gid": "gid-1"})
+    followed = parse_status(
+        {"gid": "gid-1", "status": "complete", "followedBy": ["gid-2"]}
+    )
+    assert followed.followed_by == ("gid-2",)
 
 
 def test_add_uri_and_tell_status_with_fake(fake_aria2: FakeAria2, tmp_path: Path):

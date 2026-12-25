@@ -20,6 +20,7 @@ PROGRESS_STATUS_KEYS = (
     "dir",
     "errorCode",
     "errorMessage",
+    "followedBy",
 )
 
 
@@ -58,6 +59,7 @@ class Aria2Status:
     files: tuple[str, ...] = ()
     error_code: str = ""
     error_message: str = ""
+    followed_by: tuple[str, ...] = ()
 
 
 def build_request(
@@ -118,6 +120,11 @@ def parse_status(result: Any) -> Aria2Status:
     for item in result.get("files") or []:
         if isinstance(item, dict) and item.get("path"):
             files.append(str(item["path"]))
+    followed = [
+        str(item)
+        for item in result.get("followedBy") or []
+        if isinstance(item, str) and item
+    ]
     return Aria2Status(
         gid=str(result["gid"]),
         status=str(result["status"]),
@@ -127,6 +134,7 @@ def parse_status(result: Any) -> Aria2Status:
         files=tuple(files),
         error_code=str(result.get("errorCode") or ""),
         error_message=str(result.get("errorMessage") or ""),
+        followed_by=tuple(followed),
     )
 
 

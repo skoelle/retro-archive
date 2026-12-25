@@ -233,6 +233,8 @@ async def active_inbound_paths(settings: Settings, client: Aria2Client) -> set[s
         for gid in gids:
             try:
                 status = await client.tell_status(gid)
+                if len(status.followed_by) == 1:
+                    status = await client.tell_status(status.followed_by[0])
             except Aria2Error as exc:
                 log.warning("active download check failed for %s: %s", gid, exc)
                 continue
