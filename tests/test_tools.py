@@ -1,0 +1,110 @@
+# Copyright (c) 2026 Stefan Koelle (https://stefankoelle.de)
+# Licensed under the MIT License. See LICENSE file in project root for details.
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from app.main import create_app
+from app.tools import MANAGED_TOOLS, TOOLS_DIR_NAME, sync_tools
+
+SOURCE = Path(__file__).resolve().parent.parent / "scripts"
+
+
+def test_sync_tools_creates_directory_and_copies_bundled_scripts(tmp_path):
+    archive = tmp_path / "archive"
+    archive.mkdir()
+
+    updated = sync_tools(archive, SOURCE)
+
+    assert sorted(updated) == sorted(MANAGED_TOOLS)
+    tools_dir = archive / TOOLS_DIR_NAME
+    for name in MANAGED_TOOLS:
+        assert (tools_dir / name).read_bytes() == (SOURCE / name).read_bytes()
+
+
+def test_sync_tools_is_idempotent_and_preserves_other_files(tmp_path):
+    archive = tmp_path / "archive"
+    tools_dir = archive / TOOLS_DIR_NAME
+    tools_dir.mkdir(parents=True)
+    custom = tools_dir / "custom.txt"
+    custom.write_text("keep me", encoding="utf-8")
+
+    assert sync_tools(archive, SOURCE)
+    assert sync_tools(archive, SOURCE) == []
+    assert custom.read_text(encoding="utf-8") == "keep me"
+    assert sorted(path.name for path in tools_dir.iterdir()) == sorted(
+        ["custom.txt", *MANAGED_TOOLS]
+    )
+
+
+def test_sync_tools_overwrites_changed_managed_file(tmp_path):
+    archive = tmp_path / "archive"
+    tools_dir = archive / TOOLS_DIR_NAME
+    tools_dir.mkdir(parents=True)
+    target = tools_dir / "usb-mirror.ps1"
+    target.write_text("stale local copy", encoding="utf-8")
+    custom = tools_dir / "custom.txt"
+    custom.write_text("keep me", encoding="utf-8")
+
+    updated = sync_tools(archive, SOURCE)
+
+    assert updated == ["usb-mirror.ps1", "usb-mirror.cmd"]
+    assert target.read_bytes() == (SOURCE / "usb-mirror.ps1").read_bytes()
+    assert custom.read_text(encoding="utf-8") == "keep me"
+    assert not list(tools_dir.glob("*.tmp"))
+
+
+def test_sync_tools_skips_symlinked_tools_directory(tmp_path):
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (archive / TOOLS_DIR_NAME).symlink_to(outside, target_is_directory=True)
+
+    assert sync_tools(archive, SOURCE) == []
+    assert list(outside.iterdir()) == []
+
+
+def test_sync_tools_skips_symlinked_and_non_file_destinations(tmp_path):
+    archive = tmp_path / "archive"
+    tools_dir = archive / TOOLS_DIR_NAME
+    tools_dir.mkdir(parents=True)
+    outside = tmp_path / "outside.ps1"
+    outside.write_text("outside", encoding="utf-8")
+    (tools_dir / "usb-mirror.ps1").symlink_to(outside)
+    (tools_dir / "usb-mirror.cmd").mkdir()
+
+    updated = sync_tools(archive, SOURCE)
+
+    assert updated == []
+    assert outside.read_text(encoding="utf-8") == "outside"
+    assert (tools_dir / "usb-mirror.ps1").is_symlink()
+    assert (tools_dir / "usb-mirror.cmd").is_dir()
+
+
+def test_sync_tools_handles_missing_source_without_raising(tmp_path):
+    archive = tmp_path / "archive"
+    archive.mkdir()
+
+    assert sync_tools(archive, tmp_path / "missing-source") == []
+    assert (archive / TOOLS_DIR_NAME).is_dir()
+
+
+def test_lifespan_synchronizes_tools(cfg):
+    with TestClient(create_app(cfg, start_background=False)) as client:
+        assert client.get("/healthz").status_code == 200
+    for name in MANAGED_TOOLS:
+        assert (cfg.archive_root / TOOLS_DIR_NAME / name).read_bytes() == (
+            SOURCE / name
+        ).read_bytes()
+
+
+def test_lifespan_survives_tool_sync_failure(cfg, monkeypatch):
+    def fail(*args, **kwargs):
+        raise RuntimeError("sync failed")
+
+    monkeypatch.setattr("app.main.tools.sync_tools", fail)
+    with TestClient(create_app(cfg, start_background=False)) as client:
+        assert client.get("/healthz").status_code == 200

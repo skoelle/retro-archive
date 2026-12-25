@@ -1,0 +1,88 @@
+# Copyright (c) 2026 Stefan Koelle (https://stefankoelle.de)
+# Licensed under the MIT License. See LICENSE file in project root for details.
+"""Synchronizes bundled helper scripts into the archive _tools directory."""
+from __future__ import annotations
+
+import logging
+import os
+import stat
+import tempfile
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+TOOLS_DIR_NAME = "_tools"
+MANAGED_TOOLS = ("usb-mirror.ps1", "usb-mirror.cmd")
+DEFAULT_SOURCE_DIR = Path(__file__).resolve().parent.parent / "scripts"
+
+
+def _is_symlink(path: Path) -> bool:
+    try:
+        return stat.S_ISLNK(path.lstat().st_mode)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+
+
+def sync_tools(archive_root: Path, source_dir: Path | None = None) -> list[str]:
+    """Create _tools and update managed helper scripts when missing or changed."""
+    source = source_dir or DEFAULT_SOURCE_DIR
+    tools_dir = archive_root / TOOLS_DIR_NAME
+    if _is_symlink(tools_dir):
+        log.warning("refusing to synchronize tools: %s is a symlink", tools_dir)
+        return []
+    if tools_dir.exists() and not tools_dir.is_dir():
+        log.warning("refusing to synchronize tools: %s is not a directory", tools_dir)
+        return []
+    try:
+        tools_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        log.warning("cannot create tools directory %s: %s", tools_dir, exc)
+        return []
+
+    updated: list[str] = []
+    for name in MANAGED_TOOLS:
+        src = source / name
+        try:
+            data = src.read_bytes()
+        except OSError as exc:
+            log.warning("cannot read bundled tool %s: %s", src, exc)
+            continue
+        dst = tools_dir / name
+        if _is_symlink(dst):
+            log.warning("refusing to overwrite symlink %s", dst)
+            continue
+        if dst.exists() and not dst.is_file():
+            log.warning("refusing to overwrite non-file %s", dst)
+            continue
+        try:
+            if dst.is_file() and dst.read_bytes() == data:
+                continue
+        except OSError as exc:
+            log.warning("cannot read existing tool %s: %s", dst, exc)
+            continue
+
+        temp_path: str | None = None
+        try:
+            fd, temp_path = tempfile.mkstemp(prefix=f".{name}.", suffix=".tmp", dir=tools_dir)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(temp_path, 0o644)
+            os.replace(temp_path, dst)
+            temp_path = None
+            updated.append(name)
+        except OSError as exc:
+            log.warning("cannot write tool %s: %s", dst, exc)
+        finally:
+            if temp_path is not None:
+                try:
+                    os.unlink(temp_path)
+                except OSError:
+                    pass
+
+    if updated:
+        log.info("synchronized archive tools in %s: %s", tools_dir, ", ".join(updated))
+    return updated

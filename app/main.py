@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import api, scanner, search
+from . import api, scanner, search, tools
 from .aria2 import Aria2Client
 from .config import Settings, ensure_dirs, get_settings
 from .db import init_db, session_scope
@@ -191,6 +191,10 @@ def create_app(
             level=cfg.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s"
         )
         ensure_dirs(cfg)
+        try:
+            tools.sync_tools(cfg.archive_root)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("could not synchronize archive tools: %s", exc)
         init_db(cfg.db_path)
         try:
             scanner.rebuild_index(cfg.archive_root)
