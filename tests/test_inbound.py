@@ -21,7 +21,7 @@ from app.inbound import (
     list_inbound,
     scan_inbound,
 )
-from app.models import entry_to_dict
+from app.models import TAXONOMY_GROUPS, entry_to_dict
 from tests.fixtures.fake_aria2 import FakeAria2
 
 
@@ -426,6 +426,11 @@ def test_categorize_image_and_other_file_packaging(
     assert result["packaging"] == "file"
     assert (target / "readme.txt").read_text(encoding="utf-8") == "notes"
     assert sidecar.read_meta(target)["packaging"] == "file"
+
+
+def test_taxonomy_groups_include_software_groups():
+    assert "82_System_Software" in TAXONOMY_GROUPS
+    assert "83_Tools_PC_Games" in TAXONOMY_GROUPS
 
 
 def test_categorize_conflict_does_not_move_anything(

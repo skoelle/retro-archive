@@ -40,12 +40,17 @@ The numeric prefixes are real folder names (on the NAS and on the USB disk). Gap
   04_RomsDirs/         raw ROM directories
   07_Metadata/         databases, dumps and metadata about games
   11_Device_Images/    images and packs per target device
-  81_Misc_Emulators/   emulators and misc tools
+  81_Misc_Emulators/   emulators and emulator-related tools
+  82_System_Software/  OS, firmware, AI and general utility software (never games)
+  83_Tools_PC_Games/   mods, tools and utilities for modern Windows 10+ PC games
 ```
 
 Rules:
 
 - Level 2 is the platform or device (e.g. `Atari ST`, `Amiga`, `DOS_WIN`, `Dreamcast`, `MiSTer`).
+- The `8x` groups hold software and never games; tools and miscellaneous software belong there.
+- `83_Tools_PC_Games` is for software, mods, tools and utilities for modern Windows 10+ PC games (trainers, mod managers, cheat tables). It does not mean retro `DOS_WIN`, Windows 95/98 or DOS content; those stay under `02_Games/DOS_WIN` or `01_Collections`.
+- `83_Tools_PC_Games` places entries directly under the group (`<group>/<entry>`, similar to `04_RomsDirs` entries without a platform level); platform metadata edits do not move entries lacking the `<group>/<platform>/<entry>` layout.
 - An **entry** is a folder that contains `meta.yaml`. Everything below it is opaque: a folder with thousands of files is one index row.
 - Folders starting with `_` (for example `_inbound`, `_workbench`) and metadata folders such as `@eaDir` are not entries and are skipped by the scanner.
 - A lone archive or image is wrapped into a folder of the same base name when it is categorized.
@@ -210,6 +215,7 @@ Device image backfill is an explicit two-step `/archive` action:
 
 ## 15. Changelog
 
+- v0.30: new top-level software groups `82_System_Software` (OS, firmware, AI and general utility software; never games) and `83_Tools_PC_Games` (mods, tools and utilities for modern Windows 10+ PC games, explicitly not retro `DOS_WIN`/Windows 95/98/DOS content); 83 entries live directly under the group without a platform folder.
 - v0.29: download form and `POST /api/inbox` accept an optional `target_device` together with complete `platform`/`kind`/`group` classification; schema v8 stores `jobs.category_target_device`, the worker passes it as the explicit override to categorization (canonicalized via `devices.yaml`, winning over derivation), and the job list shows it in the classification target.
 - v0.28: per-entry getting started guides are stored as plain text in a new non-overwritten file inside the entry folder with `getting_started.url/file/added` in `meta.yaml`; `/archive/entry` shows details and guide text, archive/search cards link there and show guide badges, `/archive/guide/fetch` extracts editable preview text from public HTTP(S) pages and `/archive/guide` saves reviewed or manually pasted text. Download form and `POST /api/inbox` accept an optional `guide_url` carried through categorization with best-effort fetch that never fails the job; schema v7 adds `jobs.guide_url` and `entries.has_guide`.
 - v0.27: the landing page shows the four summary cards in one row on wide viewports, places the download form and the compact, internally scrollable latest downloads side by side, and anchors `/#downloads` to the downloads section.
