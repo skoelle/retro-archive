@@ -109,6 +109,23 @@ def test_ea_dir_excluded_everywhere_and_recycle_only_at_root():
     assert "'_*'" not in PS1
 
 
+def test_xd_receives_bare_ea_dir_and_root_only_underscore_paths():
+    assert "$alwaysExcludes = @('@eaDir')" in PS1
+    assert "$options.Add('/XD')" in PS1
+    assert "foreach ($excluded in $DirectoryExcludes)" in PS1
+    assert "$options.Add($excluded)" in PS1
+    assert "DirectoryExcludes = @($alwaysExcludes + $driveRootExcludes)" in PS1
+    assert "DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes + $alwaysExcludes)" in PS1
+    root_start = PS1.index("function Get-ArchiveRootExcludes {")
+    root_end = PS1.index("\n}\n", root_start) + 3
+    root_block = PS1[root_start:root_end]
+    assert "$childInfo.Name.StartsWith('_')" in root_block
+    assert "$excludes.Add($childPath)" in root_block
+    assert "Join-Path $SourceRoot '@eaDir'" not in root_block
+    assert "Join-Path $SourceRoot '#recycle'" in root_block
+    assert "'_*'" not in PS1
+
+
 def test_target_on_source_drive_or_overlapping_paths_is_refused():
     assert "function Assert-TargetDisjoint" in PS1
     assert "function Get-NormalizedDirectoryPath" in PS1
