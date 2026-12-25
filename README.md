@@ -78,7 +78,9 @@ Jobs are stored in SQLite and processed by one worker through aria2. Each job mo
 through `queued`, `running`, `done`, `failed` or `cancelled`, and the landing page shows
 the latest jobs with status, progress, error text and classification outcome, refreshed
 by local HTMX polling. Downloads use `file-allocation=none`, so NFS/SMB/share mounts
-without `fallocate` support are accepted.
+without `fallocate` support are accepted. Failed and cancelled jobs can be removed from
+the list with **Dismiss**; this only deletes the job entry, never files, and leaves
+queued, running or completed jobs untouched.
 
 ### Web form
 
