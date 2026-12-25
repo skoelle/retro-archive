@@ -143,15 +143,16 @@
       {% endif %}
       {% endfor %}
       <li>
+        {% set platform_logo = logo_catalog.platform_url(group.platform) if group.platform else None %}
         {% if ns.anchor %}
-        <a class="archive-group" href="#{{ ns.anchor }}">
+        <a class="archive-group{{ ' has-logo' if platform_logo else '' }}" href="#{{ ns.anchor }}">
         {% else %}
-        <div class="archive-group">
+        <div class="archive-group{{ ' has-logo' if platform_logo else '' }}">
         {% endif %}
-          {% set platform_logo = logo_catalog.platform_url(group.platform) if group.platform else None %}
           <span class="group-name">{{ group.group or "Root" }} / {% if platform_logo %}<img class="entity-logo group-logo" src="{{ platform_logo }}" alt="" width="18" height="18">{% endif %}{{ group.platform or "Unassigned" }}</span>
           <span class="group-count">{{ group.entry_count }} {{ "entry" if group.entry_count == 1 else "entries" }}</span>
           <span class="group-size">{{ group.total_bytes | human_bytes }}</span>
+          {% if platform_logo %}<img class="entity-logo group-card-logo" src="{{ platform_logo }}" alt="" aria-hidden="true">{% endif %}
         {% if ns.anchor %}
         </a>
         {% else %}

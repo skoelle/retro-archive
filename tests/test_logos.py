@@ -168,10 +168,17 @@ def test_pages_show_platform_and_device_logos(
         assert 'src="/logos/platform/amiga"' in archive.text
         assert 'src="/logos/device/mister"' in archive.text
         assert "/logos/platform/doswin" not in archive.text
+        assert archive.text.count("archive-group has-logo") == 1
+        assert (
+            '<img class="entity-logo group-card-logo" '
+            'src="/logos/platform/amiga" alt="" aria-hidden="true">'
+        ) in archive.text
 
         archive_partial = client.get("/partials/archive")
         assert 'src="/logos/platform/amiga"' in archive_partial.text
         assert 'src="/logos/device/mister"' in archive_partial.text
+        assert archive_partial.text.count("archive-group has-logo") == 1
+        assert 'class="entity-logo group-card-logo"' in archive_partial.text
 
         search = client.get("/search")
         assert search.status_code == 200

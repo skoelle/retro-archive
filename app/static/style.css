@@ -666,6 +666,7 @@ footer a {
 }
 
 .archive-group {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -679,6 +680,18 @@ footer a {
   color: inherit;
   font-size: 0.9rem;
   text-decoration: none;
+}
+
+.archive-group.has-logo {
+  padding-bottom: 3.25em;
+}
+
+.group-card-logo {
+  position: absolute;
+  right: 0.6rem;
+  bottom: 0.45rem;
+  height: 2.3em;
+  max-width: 9em;
 }
 
 a.archive-group:hover,
