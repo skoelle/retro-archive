@@ -31,10 +31,26 @@
     {% if groups %}
     <ul class="group-list">
       {% for group in groups %}
-      <li class="archive-group">
-        <span class="group-name">{{ group.group or "Root" }} / {{ group.platform or "Unassigned" }}</span>
-        <span class="group-count">{{ group.entry_count }} {{ "entry" if group.entry_count == 1 else "entries" }}</span>
-        <span class="group-size">{{ group.total_bytes | human_bytes }}</span>
+      {% set ns = namespace(anchor="") %}
+      {% for section in result["sections"] %}
+      {% if section.group == group.group and section.platform == group.platform %}
+      {% set ns.anchor = "group-" ~ loop.index %}
+      {% endif %}
+      {% endfor %}
+      <li>
+        {% if ns.anchor %}
+        <a class="archive-group" href="#{{ ns.anchor }}">
+        {% else %}
+        <div class="archive-group">
+        {% endif %}
+          <span class="group-name">{{ group.group or "Root" }} / {{ group.platform or "Unassigned" }}</span>
+          <span class="group-count">{{ group.entry_count }} {{ "entry" if group.entry_count == 1 else "entries" }}</span>
+          <span class="group-size">{{ group.total_bytes | human_bytes }}</span>
+        {% if ns.anchor %}
+        </a>
+        {% else %}
+        </div>
+        {% endif %}
       </li>
       {% endfor %}
     </ul>
@@ -47,7 +63,7 @@
     <h2 id="archive-entries-heading">Entries</h2>
     {% if result["sections"] %}
     {% for section in result["sections"] %}
-    <h3 class="archive-group-heading">{{ section.group or "Root" }} / {{ section.platform or "Unassigned" }}</h3>
+    <h3 class="archive-group-heading" id="group-{{ loop.index }}">{{ section.group or "Root" }} / {{ section.platform or "Unassigned" }}</h3>
     <ul class="entry-list">
       {% for entry in section["items"] %}
       <li class="entry">
