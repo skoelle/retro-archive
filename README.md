@@ -236,7 +236,10 @@ WSL, Bash or rsync).
    logs a warning and still starts. For a setup without the container, copy both scripts
    to `<archive-root>\_tools\` manually.
 2. Create the marker file once in the root of the USB drive: `.retro-archive-usb` by
-   default, or another simple file name passed with `-Marker`.
+   default, or another simple file name passed with `-Marker`. If the marker is missing
+   on the selected drive, the first interactive run asks
+   `Marker file not found: ... Create it? (y/N)` (default `N`) after the source and
+   target checks and creates the empty file only on `y`.
 3. Insert the drive and double-click `usb-mirror.cmd`, or run the script with
    parameters, for example:
 
@@ -244,11 +247,13 @@ WSL, Bash or rsync).
 .\usb-mirror.cmd -Drive E -UsbOnly -Apply
 ```
 
-Without `-Drive`, the script lists local fixed and removable drives and lets you pick
-one by letter; a drive with the marker is preselected when exactly one matches (Enter
-accepts it). Network drives, the Windows system drive and the source drive are not
-listed. The default source is the parent folder of the script (`<archive-root>`);
-`-Source <path>` overrides it.
+Without `-Drive`, the script queries only local fixed and removable drives with a
+server-side `DriveType` filter and lets you pick one by letter. It probes the marker
+first: when exactly one drive has the marker, only that drive is queried and shown with
+its letter preselected (Enter accepts it); otherwise all eligible drives are listed and
+a unique marker drive is preselected. Network drives, the Windows system drive and the
+source drive are not listed. The default source is the parent folder of the script
+(`<archive-root>`); `-Source <path>` overrides it.
 
 The default target folder is `<DriveRoot>\RetroArchive`; all mirrored paths, including
 `-UsbOnly` entries, live below it. The marker stays in the drive root. The `.cmd`
@@ -275,16 +280,20 @@ starter pauses at the end so messages and errors remain visible.
   nothing.
 - `-Drive <letter>`, `-Marker <name>`, `-Source <path>` and `-TargetFolder <name>`
   configure drive, marker, source and target folder.
-- Without `-Drive`, local drives are read from `Win32_LogicalDisk` (`DriveType` 2 and 3
-  only) and shown with letter, volume name, filesystem, size, free space and marker
-  status. `DriveType` 4 network drives, `$env:SystemDrive` and the source drive are
-  hidden. If no eligible drive exists, the script prints `No eligible local drives` and
-  exits with code 1.
+- Without `-Drive`, local drives are read from `Win32_LogicalDisk` with a server-side
+  filter for `DriveType` 2 and 3 only and shown with letter, volume name, filesystem,
+  size, free space and marker status. `DriveType` 4 network drives, `$env:SystemDrive`
+  and the source drive are hidden. Marker presence is probed first; with exactly one
+  marker drive only its details are queried. If no eligible drive exists, the script
+  prints `No eligible local drives` and exits with code 1.
 - Before every write the drive must exist, the marker must exist in the drive root, and
   the source must contain `_inbound` or at least one entry with `meta.yaml`; errors abort
-  without changes. The script also refuses to run when the target folder is on the same
-  drive as the source or when source and target paths overlap or are nested inside each
-  other. The source scan is computed once per run and reused.
+  without changes. If the marker is missing on the selected drive, the script asks
+  `Marker file not found: ... Create it? (y/N)` (default `N`) after the source and
+  target checks; only `y` creates an empty marker file in the drive root without
+  overwriting an existing path. The script also refuses to run when the target folder is
+  on the same drive as the source or when source and target paths overlap or are nested
+  inside each other. The source scan is computed once per run and reused.
 - Excluded directories: `@eaDir` as a bare name at every level (Synology metadata).
   At the archive root only: every direct child whose name starts with `_` (read at
   runtime, for example `_inbound` and `_tools`) and `#recycle`. Other nested folders

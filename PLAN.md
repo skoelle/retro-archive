@@ -57,6 +57,9 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   Job list cleanup: failed and cancelled jobs can be dismissed from the landing page;
   only the failed/cancelled SQLite row is removed, active/done jobs and files are
   untouched, and updates work via HTMX partial or normal form redirect.
+  USB mirror drive detection: SPEC v0.22 filters local `Win32_LogicalDisk` entries in
+  WMI, probes the marker before volume queries (unique marker drive only), and prompts
+  to create a missing marker (default N) after source/target checks.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -122,6 +125,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **`_inbound/` is ensured on demand instead of only at startup.** Reason: the app never deletes the directory, but an external cleanup or mount change should not leave downloads and `/inbound` broken until restart; best-effort recreation logs failures without turning listing or queueing into errors.
 - **Failed and cancelled jobs can be dismissed; done jobs are not dismissible.** Reason: failed/cancelled rows are noise on the landing page and carry no source metadata, while done rows supply source linkage for inbound categorization and duplicate checks. Dismiss only deletes the job row in SQLite, never files, and refuses other statuses.
 - **Editing `platform` moves the entry folder into the new platform folder.** Reason: the filesystem taxonomy is the source of truth, so a metadata-only platform change would leave path and index inconsistent. The move is conflict-safe and rolled back if the sidecar write fails; case-insensitive spelling reuse avoids duplicate level-2 folders without renaming existing folders.
+- **USB mirror drive listing filters local disks in WMI and probes the marker before volume details.** Reason: an unfiltered `Win32_LogicalDisk` query touches mapped network drives and slows down or blocks the first prompt; a server-side `DriveType` 2/3 filter avoids network reads, and a unique marker drive can be used after querying only its details. A missing marker still refuses by default and is created only after an explicit `y` prompt following the source, drive and target checks; `CreateNew` never overwrites an existing path.
 
 ## Open points
 
