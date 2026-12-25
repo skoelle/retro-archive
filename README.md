@@ -473,6 +473,14 @@ update the container if you see it. Check `_inbound/` for a leftover zero-byte f
 control file from the failed attempt before retrying, since the app never deletes
 files on its own.
 
+Some download sources throttle or reject aria2's default User-Agent. If a download
+starts but stays at a few KB/s while the same URL is fast in a browser, set a
+`user-agent=` line (for example `user-agent=Mozilla/5.0 ...`) in the aria2 sidecar's
+`aria2.conf` inside the mounted `/config` volume (for example
+`/srv/docker/retro-archive/aria2/aria2.conf` on the host), restart the aria2 container
+and submit the URL again. The partial file and `.aria2` control file are kept, so
+aria2 resumes the download; the app never overrides the User-Agent per request.
+
 ## Run locally
 
 ```bash
