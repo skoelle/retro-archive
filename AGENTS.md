@@ -22,6 +22,7 @@ FastAPI (app/main.py, lifespan)
 |-- Inbound (app/inbound.py): lists _inbound/, categorizes moves, meta defaults
 |-- Entries (app/entries.py): loads/updates meta.yaml, refreshes index rows
 |-- Devices (app/devices.py): configurable target_device derivation from devices.yaml
+|-- Logos (app/logos.py): read-only platform/device logos from <ARCHIVE_ROOT>/_logos
 |-- Backfill (app/backfill.py): explicit preview/apply device backfill
 |-- Sidecar (app/sidecar.py): read/write meta.yaml
 |-- Scanner (app/scanner.py): rebuilds the index from meta.yaml

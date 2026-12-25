@@ -617,6 +617,26 @@ footer a {
   color: var(--neutral-fg);
 }
 
+.entity-logo {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+  object-fit: contain;
+  vertical-align: -0.18em;
+}
+
+.badge .entity-logo,
+.group-logo {
+  margin-right: 0.25rem;
+}
+
+.logo-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  vertical-align: middle;
+}
+
 .archive-group-overview h2,
 .archive-entries h2 {
   margin: 0 0 0.6rem;

@@ -75,6 +75,11 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   device filter and `/archive` + `/search` show device badges; explicit `/archive`
   preview/apply backfill writes only missing `target_device` values, preserves unknown
   keys, skips changed entries and reports per-entry errors without aborting.
+  Platform and device logos: archive-local `_logos/platforms` and `_logos/devices`
+  files (SVG/WebP/PNG/JPEG) with normalized name matching and device alias resolution
+  from `devices.yaml`; read-only `/logos/{kind}/{name}` route with safety headers;
+  logos in `/archive` groups/headings/device badges and `/search` platform/device
+  labels; no repo assets, DB schema or metadata changes.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -147,6 +152,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Device images derive missing `target_device` from a configurable `devices.yaml`.** Reason: the device is not always the level-2 folder (for example `Amiga/theA1200-fw-upgrade-v1.0.5` → `The A1200`), and new devices should not require a code deploy. Directory exact matches are checked before entry name/title/URL containment, longest aliases win, and existing non-empty metadata always takes precedence.
 - **Device backfill is an explicit `/archive` preview/apply action, never automatic.** Reason: `meta.yaml` is only written on explicit user action; the preview scans filesystem metadata without writing, apply re-reads each entry under the entry lock, updates only still-missing `device_image` target devices, preserves unknown keys and continues after per-entry failures.
 - **Schema v6 indexes `target_device` in FTS5 and copies existing FTS rows during migration.** Reason: device filtering and search are required, and copying preserves a working index during upgrade even when `ARCHIVE_ROOT` is temporarily unavailable; the index remains disposable and rebuildable.
+- **Platform and device logos live in `<ARCHIVE_ROOT>/_logos/` and are served read-only.** Reason: the archive is the filesystem source of truth and artwork must not bloat the repository or container image; keeping logos under a `_` folder leaves the scanner and metadata untouched. Normalized matching plus `devices.yaml` aliases avoids renaming files for display spelling, and serving only catalog-resolved files with restrictive headers prevents traversal and script execution.
 
 ## Open points
 

@@ -206,6 +206,33 @@ a device badge when `target_device` is set and are paginated (50 per page) with
 Previous/Next controls. Typing and filter changes use HTMX fragments and update only the
 result list.
 
+## Platform and device logos
+
+Logos live in the archive, never in the repository or container image. Drop them into
+`<ARCHIVE_ROOT>/_logos/` using one file per platform or device:
+
+```
+_logos/
+  platforms/
+    amiga.svg
+    atari-st.png
+  devices/
+    mister.png
+    the-a1200.webp
+```
+
+- Supported formats and priority for the same normalized name: `.svg` > `.webp` > `.png` >
+  `.jpg`/`.jpeg`.
+- Filenames match case-insensitively and ignore spaces and punctuation, so
+  `Atari ST`, `atari_st` and `atari-st.png` belong together.
+- Device logos also match the canonical names and aliases configured in
+  `<CONFIG_DIR>/devices.yaml`; a direct filename match works without a config entry.
+- Logos appear in `/archive` group overview/headings and device badges, and in `/search`
+  results next to platforms and device badges. Missing logos simply render without an
+  image; unknown files, symlinks and hidden names are ignored.
+- The `_logos/` folder starts with `_`, so the scanner skips it. Changes are picked up
+  without a restart; no `meta.yaml` or index entry is needed.
+
 ## Device images
 
 `device_image` entries can carry a `target_device` (for example `MiSTer`, `Pi400` or

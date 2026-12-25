@@ -5,11 +5,11 @@
   <li class="entry">
     <div class="entry-head">
       <span class="badge entry-kind">{{ entry.kind or "entry" }}</span>
-      {% if entry.target_device %}<span class="badge entry-device">{{ entry.target_device }}</span>{% endif %}
+      {% if entry.target_device %}{% set device_logo = logo_catalog.device_url(entry.target_device) %}<span class="badge entry-device">{% if device_logo %}<img class="entity-logo" src="{{ device_logo }}" alt="" width="16" height="16">{% endif %}{{ entry.target_device }}</span>{% endif %}
       <span class="entry-title">{{ entry.title }}</span>
     </div>
     <p class="entry-meta">
-      {% if entry.platform %}<span>{{ entry.platform }}</span>{% endif %}
+      {% if entry.platform %}{% set platform_logo = logo_catalog.platform_url(entry.platform) %}<span class="logo-label">{% if platform_logo %}<img class="entity-logo" src="{{ platform_logo }}" alt="" width="16" height="16">{% endif %}{{ entry.platform }}</span>{% endif %}
       <span>{{ entry.path }}</span>
       {% if entry.size_bytes %}<span>{{ entry.size_bytes | human_bytes }}</span>{% endif %}
     </p>

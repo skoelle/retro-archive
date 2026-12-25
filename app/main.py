@@ -10,12 +10,12 @@ from typing import Any
 from urllib.parse import urlencode
 
 from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
-from . import api, backfill, devices, scanner, search, tools
+from . import api, backfill, devices, logos, scanner, search, tools
 from .aria2 import Aria2Client
 from .config import Settings, ensure_dirs, get_settings
 from .db import init_db, session_scope
@@ -98,6 +98,7 @@ def _archive_context(
         "rescan": request.app.state.rescan,
         "updated": updated,
         "device_backfill": device_backfill,
+        "logo_catalog": _logo_catalog(request.app.state.settings),
     }
 
 
@@ -230,8 +231,22 @@ def _inbound_context(
     }
 
 
+def _logo_catalog(cfg: Settings) -> logos.LogoCatalog:
+    """Load platform and device logos without letting filesystem errors escape."""
+    try:
+        device_catalog = devices.load_devices(cfg.config_dir)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("could not load device config for logos: %s", exc)
+        device_catalog = devices.DeviceCatalog()
+    try:
+        return logos.load_logos(cfg.archive_root, device_catalog)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("could not load logos: %s", exc)
+        return logos.LogoCatalog()
+
+
 def _search_context(
-    q: str, platform: str, kind: str, device: str, offset: int
+    cfg: Settings, q: str, platform: str, kind: str, device: str, offset: int
 ) -> dict[str, object]:
     offset = max(offset, 0)
     result = search.search_entries(
@@ -249,6 +264,7 @@ def _search_context(
         "devices": search.list_devices(),
         "offset": offset,
         "limit": SEARCH_LIMIT,
+        "logo_catalog": _logo_catalog(cfg),
     }
 
 
@@ -474,7 +490,9 @@ def create_app(
         offset: int = 0,
     ) -> HTMLResponse:
         return templates.TemplateResponse(
-            request, "search.html", _search_context(q, platform, kind, device, offset)
+            request,
+            "search.html",
+            _search_context(request.app.state.settings, q, platform, kind, device, offset),
         )
 
     @app.get("/partials/search", response_class=HTMLResponse)
@@ -489,7 +507,7 @@ def create_app(
         return templates.TemplateResponse(
             request,
             "partials/search.html",
-            _search_context(q, platform, kind, device, offset),
+            _search_context(request.app.state.settings, q, platform, kind, device, offset),
         )
 
     @app.get("/archive", response_class=HTMLResponse)
@@ -680,6 +698,25 @@ def create_app(
             request,
             "partials/archive.html",
             _archive_context(request, 0, device_backfill=result),
+        )
+
+    @app.get("/logos/{kind}/{name}")
+    async def logo_file(request: Request, kind: str, name: str) -> Response:
+        if kind not in ("platform", "device"):
+            raise HTTPException(status_code=404)
+        catalog = _logo_catalog(request.app.state.settings)
+        logo = catalog.lookup(kind, name)
+        if logo is None:
+            raise HTTPException(status_code=404)
+        try:
+            data = logo.path.read_bytes()
+        except OSError as exc:
+            log.warning("cannot read logo %s: %s", logo.path, exc)
+            raise HTTPException(status_code=404) from exc
+        return Response(
+            content=data,
+            media_type=logo.media_type,
+            headers=logos.LOGO_RESPONSE_HEADERS,
         )
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
