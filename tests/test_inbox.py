@@ -62,6 +62,24 @@ def test_inbox_accepts_optional_category(client):
     assert body["category_path"] is None and body["category_error"] is None
 
 
+def test_inbox_accepts_media_category(client):
+    r = client.post(
+        "/api/inbox",
+        json={
+            "url": URL,
+            "platform": "Music",
+            "kind": "music",
+            "group": "91_media",
+        },
+    )
+    assert r.status_code == 202
+    body = r.json()
+    assert body["platform"] == "Music"
+    assert body["kind"] == "music"
+    assert body["group"] == "91_media"
+    assert body["category_status"] == "pending"
+
+
 @pytest.mark.parametrize(
     "category",
     [

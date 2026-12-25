@@ -21,7 +21,7 @@ from app.inbound import (
     list_inbound,
     scan_inbound,
 )
-from app.models import TAXONOMY_GROUPS, entry_to_dict
+from app.models import ENTRY_KINDS, TAXONOMY_GROUPS, entry_to_dict
 from tests.fixtures.fake_aria2 import FakeAria2
 
 
@@ -431,6 +431,40 @@ def test_categorize_image_and_other_file_packaging(
 def test_taxonomy_groups_include_software_groups():
     assert "82_System_Software" in TAXONOMY_GROUPS
     assert "83_Tools_PC_Games" in TAXONOMY_GROUPS
+
+
+def test_taxonomy_includes_media_group_and_kinds():
+    assert "91_media" in TAXONOMY_GROUPS
+    assert "music" in ENTRY_KINDS
+    assert "video" in ENTRY_KINDS
+
+
+def test_categorize_media_kinds_and_group(tmp_path, sample_archive, fake_aria2):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    audio = sample_archive / "_inbound" / "track.flac"
+    audio.write_bytes(b"audio")
+    result = asyncio.run(
+        _categorize(cfg, fake_aria2, "track.flac", "Music", "music", "91_media")
+    )
+    target = sample_archive / "91_media" / "Music" / "track"
+    assert result["path"] == "91_media/Music/track"
+    assert result["kind"] == "music" and result["packaging"] == "file"
+    assert not audio.exists()
+    assert (target / "track.flac").read_bytes() == b"audio"
+    meta = sidecar.read_meta(target)
+    assert meta["platform"] == "Music" and meta["kind"] == "music"
+
+    video = sample_archive / "_inbound" / "clip.mkv"
+    video.write_bytes(b"video")
+    result = asyncio.run(
+        _categorize(cfg, fake_aria2, "clip.mkv", "Video", "video", "91_media")
+    )
+    target = sample_archive / "91_media" / "Video" / "clip"
+    assert result["path"] == "91_media/Video/clip"
+    assert result["kind"] == "video" and result["packaging"] == "file"
+    assert (target / "clip.mkv").read_bytes() == b"video"
+    assert sidecar.read_meta(target)["platform"] == "Video"
 
 
 def test_categorize_conflict_does_not_move_anything(

@@ -90,6 +90,9 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   `POST /api/inbox` together with complete classification; schema v8 stores
   `jobs.category_target_device`, the worker passes it as the explicit categorization
   override, and the job list shows it.
+  Media taxonomy: new top-level group `91_media` with `Music` / `Video` level-2 folders
+  and entry kinds `music` and `video`; curated media entries remain separate from retro
+  collections, games, tools and emulators.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -168,6 +171,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Optional `guide_url` on downloads follows the job through categorization with best-effort fetch.** Reason: users often know the guide while queuing the download, so the URL is stored on the job (schema v7) and copied into `getting_started` during automatic or manual categorization. Fetching after the move is non-fatal and retryable from the entry page, keeping downloads and categorization independent from external website availability. `entries.has_guide` only powers UI badges; the text stays on the filesystem and is not in FTS5.
 - **The `8x` taxonomy range is software and never games.** Reason: `81_Misc_Emulators` covers emulators, `82_System_Software` covers OS, firmware, AI and general utility software, and `83_Tools_PC_Games` covers mods, mod tools, trainers, cheat tables and utilities for modern Windows 10+ PC games. Tools and miscellaneous software belong there rather than in game groups.
 - **`83_Tools_PC_Games` means modern Windows 10+ PC-game software, not retro `DOS_WIN`.** Reason: DOS, Windows 95 and Windows 98 games/mods must remain in the retro taxonomy (`02_Games/DOS_WIN` or `01_Collections`); 83 entries are placed directly under the group without a level-2 platform folder.
+- **Curated media gets its own top-level group `91_media` with kinds `music` and `video`.** Reason: selected music and video belong in the searchable archive while remaining separate from retro collections, games, tools and emulators; `Music` / `Video` as level-2 folders keeps the existing `<group>/<platform>/<entry>` layout and needs no schema change.
 
 ## Open points
 

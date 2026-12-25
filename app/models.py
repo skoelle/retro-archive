@@ -20,6 +20,8 @@ ENTRY_KINDS = (
     "magazine",
     "metadata",
     "tool",
+    "music",
+    "video",
     "other",
 )
 TAXONOMY_GROUPS = (
@@ -31,6 +33,7 @@ TAXONOMY_GROUPS = (
     "81_Misc_Emulators",
     "82_System_Software",
     "83_Tools_PC_Games",
+    "91_media",
 )
 PACKAGING_VALUES = ("folder", "archive", "image", "file")
 

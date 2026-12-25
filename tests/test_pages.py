@@ -44,6 +44,8 @@ def test_index_page_has_download_form(client):
     assert 'value="collection"' in r.text
     assert 'value="01_Collections"' in r.text
     assert 'value="metadata"' in r.text and 'value="07_Metadata"' in r.text
+    assert 'value="music"' in r.text and 'value="video"' in r.text
+    assert 'value="91_media"' in r.text
     assert "Start download" in r.text
 
 
@@ -241,6 +243,8 @@ def test_inbound_page_lists_items_and_htmx_forms(sample_client):
     assert 'name="kind"' in r.text and 'name="group"' in r.text
     assert 'value="collection"' in r.text and 'value="01_Collections"' in r.text
     assert 'value="metadata"' in r.text and 'value="07_Metadata"' in r.text
+    assert 'value="music"' in r.text and 'value="video"' in r.text
+    assert 'value="91_media"' in r.text
     assert 'hx-get="/partials/inbound"' in r.text
     assert "/static/vendor/htmx.min.js" in r.text
 
