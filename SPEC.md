@@ -54,13 +54,18 @@ The numeric prefixes are real folder names (on the NAS and on the USB disk). Gap
 
 Rules:
 
-- Level 2 is the platform or device (e.g. `Atari ST`, `Amiga`, `DOS_WIN`, `Dreamcast`, `MiSTer`); for `84_PC_Savegames` it is `Windows` and for `91_media` the media type (`Music` or `Video`).
-- The `5x` groups hold non-emulator software by topic: `51_BBS` (BBS software and terminal tools), `52_Sound` (audio/music software) and `53_Graphics` (graphics/pixel-art software). Entries use `<group>/<platform>/<entry>` with the actual target platform (for example `Windows`) and `kind: tool` unless a more specific non-game kind applies.
+- Level 2 is the platform or device (e.g. `Atari ST`, `Amiga`, `DOS_WIN`, `Dreamcast`, `MiSTer`); for `84_PC_Savegames` it is `Windows 11` and for `91_media` the media type (`Music` or `Video`).
+- Canonical platform names:
+  - `DOS_WIN` covers retro DOS and Windows through Windows 98 (including Windows 95/98 and DOS-era PC content); it is never used for modern Windows content.
+  - `Windows 11` is the platform for modern Windows (Windows 10/11-era) games, mods, tools, software and savegames. Legacy `Windows` platform folders are normalized to `Windows 11` in Phase 6.
+  - `Atari ST` is the canonical spelling, including the space.
+  - `GameCube_Wii` is the combined platform for emulator content covering both GameCube and Wii; it avoids a separate multiplatform label. Single-console-specific entries may use `GameCube` or `Wii` when appropriate.
+- The `5x` groups hold non-emulator software by topic: `51_BBS` (BBS software and terminal tools), `52_Sound` (audio/music software) and `53_Graphics` (graphics/pixel-art software). Entries use `<group>/<platform>/<entry>` with the actual target platform (for example `Windows 11`) and `kind: tool` unless a more specific non-game kind applies.
 - The `8x` groups hold software and never games; tools and miscellaneous software belong there.
 - `83_Tools_PC_Games` is for tools and utilities for modern Windows 10+ PC games (trainers, mod managers, cheat tables). It does not mean retro `DOS_WIN`, Windows 95/98 or DOS content; those stay under `02_Games/DOS_WIN` or `01_Collections`.
 - `83_Tools_PC_Games` places entries directly under the group (`<group>/<entry>`, similar to `04_RomsDirs` entries without a platform level); platform metadata edits do not move entries lacking the `<group>/<platform>/<entry>` layout.
-- `84_PC_Savegames` holds personal save data for PC games as separate entries under `<group>/Windows/<entry>` with `kind: savegame`; keep one representation per save entry (extracted folder or archive) and never mix savegames with games, tools, software or media.
-- `85_PC_Mods` holds PC game mods and mod collections as entries directly under the group (`<group>/<entry>`) with `platform: Windows`; keep mods separate from tools, savegames, games and software.
+- `84_PC_Savegames` holds personal save data for PC games as separate entries under `<group>/Windows 11/<entry>` with `kind: savegame`; keep one representation per save entry (extracted folder or archive) and never mix savegames with games, tools, software or media.
+- `85_PC_Mods` holds PC game mods and mod collections as entries directly under the group (`<group>/<entry>`) with `platform: Windows 11`; keep mods separate from tools, savegames, games and software.
 - An **entry** is a folder that contains `meta.yaml`. Everything below it is opaque: a folder with thousands of files is one index row.
 - Folders starting with `_` (for example `_inbound`, `_workbench`) and metadata folders such as `@eaDir` are not entries and are skipped by the scanner.
 - A lone archive or image is wrapped into a folder of the same base name when it is categorized.
@@ -233,6 +238,7 @@ Device image backfill is an explicit two-step `/archive` action:
 
 ## 15. Changelog
 
+- v0.36: document canonical platform names: `DOS_WIN` covers retro DOS through Windows 98, `Windows 11` is modern Windows (legacy `Windows` folders normalize in Phase 6), `Atari ST` is canonical as written, and `GameCube_Wii` denotes combined GameCube/Wii emulator content to avoid a separate multiplatform label.
 - v0.35: new top-level group `85_PC_Mods` for PC game mods and mod collections as entries directly under the group with `platform: Windows`, kept separate from `83_Tools_PC_Games`.
 - v0.34: new topic-specific top-level software groups `51_BBS`, `52_Sound` and `53_Graphics`; entries live under `<group>/<platform>/<entry>` with the actual target platform (e.g. `Windows`) and `81_Misc_Emulators` remains for emulators/emulator-related tools.
 - v0.33: `/archive` group overview cards link to a `<group>/`-prefix group filter with active state, All entries reset and group-preserving pager/HTMX/Rescan/backfill requests. `/archive/entry` adds a paginated read-only contents browser (breadcrumbs, folders, files, ignored/symlink/meta.yaml filtering). Allowlisted audio/video files open an inline player and are served via `GET /archive/file` with safe paths, MIME allowlist, inline disposition, nosniff, `GET`/`HEAD` and byte ranges; no transcoding.
