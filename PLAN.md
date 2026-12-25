@@ -80,6 +80,12 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   from `devices.yaml`; read-only `/logos/{kind}/{name}` route with safety headers;
   logos in `/archive` groups/headings/device badges and `/search` platform/device
   labels; no repo assets, DB schema or metadata changes.
+  Getting started guides: per-entry plain-text guide files with `getting_started`
+  metadata, non-overwriting versioned saves, safe public HTTP(S) fetch with editable
+  preview and manual paste fallback, `/archive/entry` detail page with clickable
+  archive/search cards and guide badges, optional `guide_url` on the download form/API
+  carried through categorization with best-effort background fetch, and schema v7
+  (`jobs.guide_url`, `entries.has_guide`).
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -153,6 +159,8 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Device backfill is an explicit `/archive` preview/apply action, never automatic.** Reason: `meta.yaml` is only written on explicit user action; the preview scans filesystem metadata without writing, apply re-reads each entry under the entry lock, updates only still-missing `device_image` target devices, preserves unknown keys and continues after per-entry failures.
 - **Schema v6 indexes `target_device` in FTS5 and copies existing FTS rows during migration.** Reason: device filtering and search are required, and copying preserves a working index during upgrade even when `ARCHIVE_ROOT` is temporarily unavailable; the index remains disposable and rebuildable.
 - **Platform and device logos live in `<ARCHIVE_ROOT>/_logos/` and are served read-only.** Reason: the archive is the filesystem source of truth and artwork must not bloat the repository or container image; keeping logos under a `_` folder leaves the scanner and metadata untouched. Normalized matching plus `devices.yaml` aliases avoids renaming files for display spelling, and serving only catalog-resolved files with restrictive headers prevents traversal and script execution.
+- **Getting started guides are plain-text files inside the entry folder with URL metadata.** Reason: the guide belongs to the entry and must travel with archive backups and USB mirrors, while storing it as a separate file keeps `meta.yaml` small and avoids rendering fetched HTML. Every save creates the next free `GETTING_STARTED-N.txt` so existing or hand-edited files are never overwritten; old versions remain until the user removes them. Fetching uses only public HTTP(S), rejects non-public resolved addresses and redirects, caps size/time, prefers `<article>`/`<main>` extraction, and falls back to an editable preview or manual paste because JavaScript pages and unusual layouts cannot always be extracted reliably.
+- **Optional `guide_url` on downloads follows the job through categorization with best-effort fetch.** Reason: users often know the guide while queuing the download, so the URL is stored on the job (schema v7) and copied into `getting_started` during automatic or manual categorization. Fetching after the move is non-fatal and retryable from the entry page, keeping downloads and categorization independent from external website availability. `entries.has_guide` only powers UI badges; the text stays on the filesystem and is not in FTS5.
 
 ## Open points
 

@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import devices, scanner, search
+from . import devices, guides, scanner, search
 from .aria2 import Aria2Client, Aria2Error
 from .config import Settings, ensure_inbound_dir
 from .db import session_scope
@@ -126,7 +126,7 @@ def _load_done_jobs() -> list[dict[str, Any]]:
     try:
         with session_scope() as conn:
             rows = conn.execute(
-                "SELECT id, url, title, note, files FROM jobs WHERE status = 'done' "
+                "SELECT id, url, title, note, guide_url, files FROM jobs WHERE status = 'done' "
                 "ORDER BY id DESC"
             ).fetchall()
     except Exception as exc:  # noqa: BLE001
@@ -140,6 +140,7 @@ def _load_done_jobs() -> list[dict[str, Any]]:
                 "url": row["url"] or "",
                 "title": row["title"] or "",
                 "note": row["note"] or "",
+                "guide_url": row["guide_url"] or "",
                 "files": _parse_files(row["files"]),
             }
         )
@@ -399,6 +400,7 @@ def _categorize_locked(
     )
     notes = source_job["note"] if source_job else ""
     source_url = (source_job["url"] or None) if source_job else None
+    guide_url = (source_job["guide_url"] or "").strip() if source_job else ""
     override = _clean_device_override(target_device)
     clean_device = _resolve_device(
         settings,
@@ -427,6 +429,12 @@ def _categorize_locked(
         "duplicate_of": None,
         "notes": notes,
     }
+    if guide_url:
+        try:
+            fields["getting_started"] = guides.initial_guide_meta(guide_url)
+        except guides.GuideError as exc:
+            log.warning("ignoring invalid guide URL on source job: %s", exc)
+            guide_url = ""
     created_entry_dir = False
     try:
         group_dir.mkdir(parents=True, exist_ok=True)
@@ -471,6 +479,7 @@ def _categorize_locked(
         "size_bytes": size_bytes,
         "source_url": source_url,
         "notes": notes,
+        "guide_url": guide_url,
     }
 
 

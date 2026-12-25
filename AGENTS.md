@@ -22,6 +22,7 @@ FastAPI (app/main.py, lifespan)
 |-- Inbound (app/inbound.py): lists _inbound/, categorizes moves, meta defaults
 |-- Entries (app/entries.py): loads/updates meta.yaml, refreshes index rows
 |-- Devices (app/devices.py): configurable target_device derivation from devices.yaml
+|-- Guides (app/guides.py): per-entry getting started text files, safe URL fetch/extract
 |-- Logos (app/logos.py): read-only platform/device logos from <ARCHIVE_ROOT>/_logos
 |-- Backfill (app/backfill.py): explicit preview/apply device backfill
 |-- Sidecar (app/sidecar.py): read/write meta.yaml
@@ -32,7 +33,7 @@ FastAPI (app/main.py, lifespan)
 `-- DB (app/db.py + app/models.py): SQLite on a local volume
 ```
 
-Data flow rule: `aria2.py` and `sidecar.py` have no DB access. DB logic lives in `jobqueue.py`, `scanner.py`, `search.py`, `inbound.py`, `entries.py` and `api.py`.
+Data flow rule: `aria2.py` and `sidecar.py` have no DB access. DB logic lives in `jobqueue.py`, `scanner.py`, `search.py`, `inbound.py`, `entries.py`, `guides.py` (index refresh after guide saves) and `api.py`.
 
 ## Commands
 
@@ -62,7 +63,7 @@ Use `vim` in all examples, never `nano`.
 
 1. **Never delete or overwrite user files.** Moves fail on conflict. Duplicates are only flagged.
 2. **Never extract archives.**
-3. **meta.yaml is only written on explicit user action.** Manual categorize/edit, device backfill apply, or a classification submitted with a download form/API request, qualifies. Unknown keys are preserved.
+3. **meta.yaml is only written on explicit user action.** Manual categorize/edit, device backfill apply, a classification submitted with a download form/API request, saving a getting started guide, or submitting a download with a guide URL qualifies. Unknown keys are preserved.
 4. **The index must be rebuildable** from the filesystem alone. Do not store state only in the DB.
 5. **No private data in the repo.** No real hostnames, IPs, tokens, share names or personal paths. `.env` stays in `.gitignore`.
 6. **One download worker.** No parallel download logic beyond what aria2 does itself.

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from app import db
+from app import db, guides, sidecar
 from app.config import Settings
 from app.inbound import InboundValidationError
 from app.jobqueue import JobQueue
@@ -806,3 +806,109 @@ def test_done_converts_from_aria2_directory(tmp_path, clean_env, fake_aria2: Fak
     job = asyncio.run(scenario())
     assert job["status"] == "done"
     assert job["files"] == ["file.zip"]
+
+
+def test_auto_categorization_fetches_guide_url(
+    tmp_path, clean_env, fake_aria2: FakeAria2, monkeypatch
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    source = _write_inbound(cfg, "guide.img")
+    guide_url = "https://guides.example/guides/getting-started/"
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(cfg.inbound_dir),
+            files=[{"path": str(source)}],
+        ),
+    )
+
+    async def fake_fetch(url, *, transport=None):
+        assert url == guide_url
+        return "# Getting started\n\nWrite the card."
+
+    monkeypatch.setattr(guides, "fetch_guide_text", fake_fetch)
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            queue.enqueue(
+                URL,
+                platform="Pi400",
+                kind="device_image",
+                group="11_Device_Images",
+                guide_url=guide_url,
+            )
+            await queue.process_one()
+            return queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    job = asyncio.run(scenario())
+    assert job["status"] == "done" and job["category_status"] == "done"
+    assert job["guide_url"] == guide_url
+    target = cfg.archive_root / "11_Device_Images" / "Pi400" / "guide"
+    assert (target / "GETTING_STARTED.txt").read_text(encoding="utf-8") == (
+        "# Getting started\n\nWrite the card."
+    )
+    meta = sidecar.read_meta(target)
+    assert meta["getting_started"]["url"] == guide_url
+    assert meta["getting_started"]["file"] == "GETTING_STARTED.txt"
+    with db.session_scope() as conn:
+        row = conn.execute(
+            "SELECT has_guide FROM entries WHERE path = '11_Device_Images/Pi400/guide'"
+        ).fetchone()
+    assert row["has_guide"] == 1
+
+
+def test_guide_fetch_failure_keeps_download_and_source_url(
+    tmp_path, clean_env, fake_aria2: FakeAria2, monkeypatch
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    source = _write_inbound(cfg, "guide.img")
+    guide_url = "https://guides.example/guides/getting-started/"
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(cfg.inbound_dir),
+            files=[{"path": str(source)}],
+        ),
+    )
+
+    async def fail_fetch(url, *, transport=None):
+        raise guides.GuideFetchError("guide URL returned HTTP 503")
+
+    monkeypatch.setattr(guides, "fetch_guide_text", fail_fetch)
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            queue.enqueue(
+                URL,
+                platform="Pi400",
+                kind="device_image",
+                group="11_Device_Images",
+                guide_url=guide_url,
+            )
+            await queue.process_one()
+            return queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    job = asyncio.run(scenario())
+    assert job["status"] == "done" and job["category_status"] == "done"
+    assert job["error"] is None and job["category_error"] is None
+    target = cfg.archive_root / "11_Device_Images" / "Pi400" / "guide"
+    assert not (target / "GETTING_STARTED.txt").exists()
+    meta = sidecar.read_meta(target)
+    assert meta["getting_started"]["url"] == guide_url
+    assert meta["getting_started"]["file"] is None

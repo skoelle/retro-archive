@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
-from . import api, backfill, devices, logos, scanner, search, tools
+from . import api, backfill, devices, guides, logos, scanner, search, tools
 from .aria2 import Aria2Client
 from .config import Settings, ensure_dirs, get_settings
 from .db import init_db, session_scope
@@ -154,6 +154,44 @@ def _edit_context(
     }
 
 
+def _entry_detail_context(
+    cfg: Settings,
+    path: str,
+    *,
+    preview: dict[str, str] | None = None,
+    guide_error: str | None = None,
+    fetch_url: str = "",
+    saved: bool = False,
+    error: str | None = None,
+) -> tuple[dict[str, object], int]:
+    entry: dict[str, Any] | None = None
+    guide: dict[str, Any] | None = None
+    error_message = error
+    status = 200
+    try:
+        entry = load_entry(cfg.archive_root, path)
+        guide = guides.load_guide(cfg.archive_root, path)
+    except EntryNotFound as exc:
+        error_message = str(exc)
+        status = 404
+    except (EntryValidationError, guides.GuideError) as exc:
+        error_message = str(exc)
+        status = 400
+    default_url = guide["url"] if guide and guide.get("url") else ""
+    context: dict[str, object] = {
+        "title": entry["title"] if entry else "Entry",
+        "entry": entry,
+        "guide": guide,
+        "guide_preview": preview,
+        "guide_error": guide_error,
+        "fetch_url": fetch_url or default_url,
+        "saved": saved,
+        "error": error_message,
+        "logo_catalog": _logo_catalog(cfg),
+    }
+    return context, status
+
+
 def _form_bool(value: str) -> bool:
     return (value or "").strip().lower() in ("1", "true", "on", "yes")
 
@@ -161,6 +199,7 @@ def _form_bool(value: str) -> bool:
 def _download_form() -> dict[str, object]:
     return {
         "url": "",
+        "guide_url": "",
         "title": "",
         "note": "",
         "force": False,
@@ -342,6 +381,7 @@ def create_app(
     async def start_download(
         request: Request,
         url: str = Form(""),
+        guide_url: str = Form(""),
         title: str = Form(""),
         note: str = Form(""),
         force: bool = Form(False),
@@ -351,6 +391,7 @@ def create_app(
     ):
         form = {
             "url": url,
+            "guide_url": guide_url,
             "title": title,
             "note": note,
             "force": force,
@@ -361,6 +402,7 @@ def create_app(
         try:
             payload = InboxRequest(
                 url=url,
+                guide_url=guide_url,
                 title=title,
                 note=note,
                 force=force,
@@ -384,6 +426,7 @@ def create_app(
             platform=payload.platform,
             kind=payload.kind,
             group=payload.group,
+            guide_url=payload.guide_url,
         )
         if not created:
             return templates.TemplateResponse(
@@ -448,6 +491,7 @@ def create_app(
     @app.post("/inbound/categorize", response_class=HTMLResponse)
     async def categorize_inbound(
         request: Request,
+        background_tasks: BackgroundTasks,
         item: str = Form(...),
         platform: str = Form(""),
         kind: str = Form(""),
@@ -468,6 +512,13 @@ def create_app(
             error = "Categorization failed; nothing was moved."
         else:
             message = f"Categorized {result['entry_name']} into {result['path']}."
+            if result.get("guide_url"):
+                background_tasks.add_task(
+                    guides.fetch_and_store_quiet,
+                    st.settings.archive_root,
+                    result["path"],
+                    result["guide_url"],
+                )
         items = await list_inbound(st.settings, st.aria2)
         return templates.TemplateResponse(
             request,
@@ -517,6 +568,105 @@ def create_app(
         return templates.TemplateResponse(
             request, "archive.html", _archive_context(request, offset, updated)
         )
+
+    @app.get("/archive/entry", response_class=HTMLResponse)
+    async def archive_entry_page(
+        request: Request, path: str = "", saved: int = 0
+    ) -> HTMLResponse:
+        cfg = request.app.state.settings
+        context, status = _entry_detail_context(
+            cfg, path, saved=bool(saved)
+        )
+        return templates.TemplateResponse(
+            request, "archive_entry.html", context, status_code=status
+        )
+
+    @app.post("/archive/guide/fetch", response_class=HTMLResponse)
+    async def archive_guide_fetch(
+        request: Request,
+        path: str = Form(""),
+        url: str = Form(""),
+    ) -> HTMLResponse:
+        cfg = request.app.state.settings
+        try:
+            clean_url = guides.normalize_guide_url(url)
+            text = await guides.fetch_guide_text(clean_url)
+        except guides.GuideValidationError as exc:
+            context, status = _entry_detail_context(
+                cfg, path, guide_error=str(exc), fetch_url=url
+            )
+            return templates.TemplateResponse(
+                request,
+                "archive_entry.html",
+                context,
+                status_code=status if status != 200 else 400,
+            )
+        except guides.GuideFetchError as exc:
+            context, status = _entry_detail_context(
+                cfg, path, guide_error=str(exc), fetch_url=url
+            )
+            return templates.TemplateResponse(
+                request,
+                "archive_entry.html",
+                context,
+                status_code=status if status != 200 else 502,
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.exception("guide fetch failed: %s", exc)
+            context, status = _entry_detail_context(
+                cfg,
+                path,
+                guide_error="Could not fetch guide page; see logs.",
+                fetch_url=url,
+            )
+            return templates.TemplateResponse(
+                request,
+                "archive_entry.html",
+                context,
+                status_code=status if status != 200 else 502,
+            )
+        context, status = _entry_detail_context(
+            cfg,
+            path,
+            preview={"url": clean_url, "text": text},
+            fetch_url=clean_url,
+        )
+        return templates.TemplateResponse(
+            request, "archive_entry.html", context, status_code=status
+        )
+
+    @app.post("/archive/guide", response_class=HTMLResponse)
+    async def archive_guide_save(
+        request: Request,
+        path: str = Form(""),
+        url: str = Form(""),
+        text: str = Form(""),
+    ):
+        cfg = request.app.state.settings
+        try:
+            guides.save_guide(cfg.archive_root, path, url, text)
+        except guides.GuideNotFound as exc:
+            context, _status = _entry_detail_context(
+                cfg, path, preview={"url": url, "text": text}, error=str(exc)
+            )
+            return templates.TemplateResponse(
+                request, "archive_entry.html", context, status_code=404
+            )
+        except guides.GuideError as exc:
+            context, status = _entry_detail_context(
+                cfg,
+                path,
+                preview={"url": url, "text": text},
+                error=str(exc),
+            )
+            return templates.TemplateResponse(
+                request,
+                "archive_entry.html",
+                context,
+                status_code=status if status != 200 else 400,
+            )
+        location = f"/archive/entry?{urlencode({'path': path, 'saved': '1'})}#guide"
+        return RedirectResponse(location, status_code=303)
 
     @app.get("/archive/edit", response_class=HTMLResponse)
     async def archive_edit_page(request: Request, path: str = "") -> HTMLResponse:

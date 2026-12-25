@@ -11,7 +11,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from . import scanner, search
+from . import guides, scanner, search
 from .models import ENTRY_KINDS, PACKAGING_VALUES
 from .paths import safe_child, validate_segment
 from .sidecar import SidecarError, read_meta, update_meta
@@ -101,6 +101,7 @@ def _load_folder(archive_root: Path, relative_path: str, folder: Path) -> dict[s
         "tags": tags,
         "tags_text": ", ".join(tags),
         "usb": meta.get("usb") is True,
+        "has_guide": guides.has_guide(folder, meta),
         "duplicate_of": _text(meta.get("duplicate_of")),
         "notes": _text(meta.get("notes")),
     }

@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .guides import MAX_GUIDE_URL_LENGTH, GuideValidationError, normalize_optional_guide_url
 from .inbound import InboundValidationError, normalize_category
 
 ALLOWED_SCHEMES = frozenset({"http", "https", "ftp"})
@@ -22,6 +23,7 @@ class InboxRequest(BaseModel):
     url: str = Field(min_length=1, max_length=MAX_URL_LENGTH)
     title: str = Field(default="", max_length=MAX_TITLE_LENGTH)
     note: str = Field(default="", max_length=MAX_NOTE_LENGTH)
+    guide_url: str = Field(default="", max_length=MAX_GUIDE_URL_LENGTH)
     force: bool = False
     platform: str = Field(default="", max_length=MAX_PLATFORM_LENGTH)
     kind: str = Field(default="", max_length=100)
@@ -38,6 +40,14 @@ class InboxRequest(BaseModel):
         if not parts.hostname:
             raise ValueError("url must include a host")
         return value
+
+    @field_validator("guide_url")
+    @classmethod
+    def _check_guide_url(cls, value: str) -> str:
+        try:
+            return normalize_optional_guide_url(value)
+        except GuideValidationError as exc:
+            raise ValueError(str(exc)) from exc
 
     @model_validator(mode="after")
     def _check_category(self) -> InboxRequest:

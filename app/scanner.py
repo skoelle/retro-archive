@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from . import guides
 from .db import session_scope
 from .paths import is_ignored
 from .sidecar import META_NAME, SidecarError, read_meta
@@ -106,6 +107,7 @@ def parse_entry(archive_root: Path, entry_dir: Path) -> dict[str, Any] | None:
         "source_added": _optional_text(source.get("added")),
         "tags": tags,
         "usb": meta.get("usb") is True,
+        "has_guide": guides.has_guide(entry_dir, meta),
         "duplicate_of": _optional_text(meta.get("duplicate_of")),
         "notes": _text(meta.get("notes")),
     }
@@ -115,7 +117,7 @@ def _insert_entry(conn: sqlite3.Connection, row: dict[str, Any]) -> int:
     cur = conn.execute(
         "INSERT INTO entries (path, folder_name, title, kind, platform, target_device, "
         "packaging, needs_extract, size_bytes, source_url, source_added, tags, usb, "
-        "duplicate_of, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "has_guide, duplicate_of, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             row["path"],
             row["folder_name"],
@@ -130,6 +132,7 @@ def _insert_entry(conn: sqlite3.Connection, row: dict[str, Any]) -> int:
             row["source_added"],
             json.dumps(row["tags"], ensure_ascii=False),
             int(bool(row["usb"])),
+            int(bool(row["has_guide"])),
             row["duplicate_of"],
             row["notes"],
         ),

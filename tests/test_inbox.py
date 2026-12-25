@@ -199,6 +199,7 @@ def test_inbox_response_has_job_fields(client):
         "url",
         "title",
         "note",
+        "guide_url",
         "status",
         "gid",
         "total_bytes",

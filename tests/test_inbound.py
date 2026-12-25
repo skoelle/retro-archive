@@ -53,12 +53,13 @@ def _insert_job(
     files: tuple[str, ...] = (),
     status: str = "done",
     gid: str | None = None,
+    guide_url: str = "",
 ) -> None:
     with db.session_scope() as conn:
         conn.execute(
-            "INSERT INTO jobs (url, title, note, status, gid, files, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, '2026-12-24T00:00:00Z')",
-            (url, title, note, status, gid, json.dumps(list(files))),
+            "INSERT INTO jobs (url, title, note, guide_url, status, gid, files, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, '2026-12-24T00:00:00Z')",
+            (url, title, note, guide_url, status, gid, json.dumps(list(files))),
         )
 
 
@@ -629,3 +630,30 @@ def test_categorize_rejects_invalid_target_device(
         )
     assert source.exists()
     assert not (sample_archive / "11_Device_Images" / "MiSTer" / "boot").exists()
+
+
+def test_categorize_keeps_source_job_guide_url_without_text(
+    tmp_path, sample_archive, fake_aria2
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    guide_url = "https://guides.example/guides/getting-started/"
+    _insert_job(
+        cfg,
+        "https://example.org/lone.zip",
+        files=("lone.zip",),
+        guide_url=guide_url,
+    )
+    result = asyncio.run(
+        _categorize(cfg, fake_aria2, "lone.zip", "Amiga", "collection", "01_Collections")
+    )
+    assert result["guide_url"] == guide_url
+    target = sample_archive / "01_Collections" / "Amiga" / "lone"
+    meta = sidecar.read_meta(target)
+    assert meta["getting_started"]["url"] == guide_url
+    assert meta["getting_started"]["file"] is None
+    with db.session_scope() as conn:
+        row = conn.execute(
+            "SELECT has_guide FROM entries WHERE path = '01_Collections/Amiga/lone'"
+        ).fetchone()
+    assert row["has_guide"] == 0

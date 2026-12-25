@@ -9,6 +9,7 @@ import logging
 import sqlite3
 from typing import Any
 
+from . import guides
 from .aria2 import Aria2Client
 from .config import Settings, ensure_inbound_dir
 from .db import session_scope, utc_iso
@@ -83,6 +84,7 @@ class JobQueue:
         platform: str | None = None,
         kind: str | None = None,
         group: str | None = None,
+        guide_url: str = "",
     ) -> tuple[dict[str, Any], bool]:
         """Add a job, or return the existing duplicate unless force allows a finished URL."""
         category = normalize_category(platform, kind, group)
@@ -98,13 +100,14 @@ class JobQueue:
             if row is None:
                 try:
                     cur = conn.execute(
-                        "INSERT INTO jobs (url, title, note, status, created_at, "
+                        "INSERT INTO jobs (url, title, note, guide_url, status, created_at, "
                         "category_group, category_platform, category_kind, category_status) "
-                        "VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?)",
+                        "VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)",
                         (
                             url,
                             title,
                             note,
+                            guide_url,
                             utc_iso(),
                             category_group,
                             category_platform,
@@ -266,6 +269,11 @@ class JobQueue:
         else:
             log.info("job %s categorized to %s", job_id, result["path"])
             self._finish_category(job_id, status="done", path=result["path"])
+            guide_url = result.get("guide_url") or ""
+            if guide_url:
+                await guides.fetch_and_store_quiet(
+                    self.settings.archive_root, result["path"], guide_url
+                )
         return True
 
     async def process_pending_category(self) -> bool:

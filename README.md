@@ -84,8 +84,11 @@ queued, running or completed jobs untouched.
 
 ### Web form
 
-Open `/` and enter the download URL; optionally add a title and note. The form also
-offers optional classification (`platform`, `kind`, `target group`):
+Open `/` and enter the download URL; optionally add a title, note and a **Getting
+started URL**. The guide URL is stored on the job and, after automatic or manual
+categorization, becomes the entry's guide source URL; its text is fetched in the
+background. The form also offers optional classification (`platform`, `kind`, `target
+group`):
 
 - Leave all three classification fields empty to download into `_inbound/` and
   categorize manually later under `/inbound`.
@@ -107,8 +110,9 @@ offers optional classification (`platform`, `kind`, `target group`):
    - URL: `http://<your-host>:8049/api/inbox`
    - Method: `POST`
    - Request Body: `JSON`
-   - Add fields: `url` = the Shortcut Input URL, and optionally `title`, `note` and
-     the classification fields `platform`, `kind` and `group` (all three or none).
+   - Add fields: `url` = the Shortcut Input URL, and optionally `title`, `note`,
+     `guide_url` and the classification fields `platform`, `kind` and `group` (all
+     three or none).
 3. Share a link from Safari to the shortcut. A new job is queued and downloaded into
    `_inbound/`; a duplicate active or finished URL returns `409` with the existing
    `job_id`.
@@ -120,6 +124,7 @@ Example request body:
   "url": "https://example.org/file.7z",
   "title": "optional",
   "note": "optional",
+  "guide_url": "https://example.org/getting-started/",
   "platform": "Amiga",
   "kind": "collection",
   "group": "01_Collections"
@@ -135,13 +140,14 @@ Example request body:
 | `url` | yes | download URL; only `http`, `https` and `ftp` with a host are accepted |
 | `title` | no | display title (default empty) |
 | `note` | no | free-form note (default empty) |
+| `guide_url` | no | optional public HTTP(S) getting started page for the downloaded entry |
 | `force` | no | boolean, default `false`; with `true`, a URL with an existing `done` job is queued again |
 | `platform` | no | classification platform; must be combined with `kind` and `group` |
 | `kind` | no | classification kind; must be combined with `platform` and `group` |
 | `group` | no | target taxonomy group; must be combined with `platform` and `kind` |
 
 - A valid request queues a job and returns `202` with the job object.
-- The job object contains `id`, `url`, `title`, `note`, `status`, `gid`,
+- The job object contains `id`, `url`, `title`, `note`, `guide_url`, `status`, `gid`,
   `total_bytes`, `completed_bytes`, `error`, `created_at`, `started_at`,
   `finished_at`, `files`, `platform`, `kind`, `group`, `category_status`,
   `category_path` and `category_error`.
@@ -159,6 +165,8 @@ Example request body:
   - a `done` job blocks a duplicate unless `force: true`, which queues a new job and
     leaves the old job untouched;
   - after `failed` or `cancelled`, the URL can be submitted again without `force`.
+- `guide_url` follows the download through automatic or manual categorization. The entry
+  keeps the source URL even if fetching the text fails; retry on the entry page.
 
 HTMX 2.0.11 is vendored locally under `app/static/vendor/` (Zero-Clause BSD, no CDN);
 version and license are documented in `app/static/vendor/README.md`.
@@ -197,14 +205,39 @@ Open `/inbound` to categorize items in `_inbound/`:
 The index is rebuilt from all `meta.yaml` files on startup. Folders starting with `_` or
 `.` and `@eaDir` are skipped. Invalid `meta.yaml` files are logged and skipped.
 
+### Getting started guides
+
+Click an entry in `/archive` or `/search` (or open `/archive/entry?path=...`) to read
+its getting started or installation guide and add one later.
+
+- The guide is stored as plain UTF-8 text inside the entry folder (`GETTING_STARTED.txt`
+  or later `GETTING_STARTED-N.txt`) with its source URL and timestamp in
+  `meta.yaml` under `getting_started`. Because it lives in the entry folder, USB mirrors
+  copy it automatically.
+- **Fetch guide** downloads a public HTTP(S) page, extracts the readable main text
+  (headings, paragraphs, lists, tables and notes) and shows it as an editable preview.
+  Nothing is written until **Save guide** is clicked. If extraction fails or is poor,
+  paste or edit the text manually; the source URL remains required.
+- Pages that require JavaScript are not rendered. Only HTML, XHTML and plain text are
+  accepted; localhost, private/link-local/reserved addresses and redirects to them are
+  rejected.
+- A new save never overwrites an existing guide file: it creates the next free filename,
+  updates `meta.yaml` under the entry lock and refreshes the index badge.
+- The optional **Getting started URL** on the download form or `guide_url` in
+  `POST /api/inbox` attaches the source URL during categorization and fetches the text
+  in the background. A fetch failure leaves the download and categorization successful
+  and keeps the URL for a retry on the entry page.
+- Guide content is plain text (HTML is never rendered) and is not part of full-text
+  search.
+
 ## Search
 
 Open `/search` to search titles, platforms, kinds, target devices, tags, notes and
 folder names. Each word is a prefix term and all words must match. Platform, kind and
 device filters can be combined; an empty query lists all indexed entries. Results show
-a device badge when `target_device` is set and are paginated (50 per page) with
-Previous/Next controls. Typing and filter changes use HTMX fragments and update only the
-result list.
+a device badge when `target_device` is set, a `Guide`/`No guide` badge, and are
+paginated (50 per page) with Previous/Next controls. Clicking an entry opens its detail
+page. Typing and filter changes use HTMX fragments and update only the result list.
 
 ## Platform and device logos
 
@@ -276,8 +309,9 @@ Startup and **Rescan** never write metadata.
 
 Open `/archive` for the indexed catalog overview. It groups indexed entries by top-level
 group and platform with entry counts and accumulated size, and lists entries with title,
-device badge (when set), path, size, tags and notes (50 per page with Previous/Next
-controls).
+device badge (when set), guide badge, path, size, tags and notes (50 per page with
+Previous/Next controls). Clicking an entry opens its detail page with metadata and the
+getting started guide; **Edit metadata** remains its own action.
 
 The **Rescan** button rebuilds the index from `meta.yaml` files in the background
 (`scanner.rebuild_index`). While it runs, the panel polls `/partials/archive` via HTMX
@@ -286,7 +320,8 @@ device backfill** and **Apply** use the device rules above; preview is read-only
 
 ## Edit metadata
 
-Each entry in `/archive` has an **Edit metadata** link to `/archive/edit?path=...`.
+Each entry has an **Edit metadata** link (also on `/archive/entry`) to
+`/archive/edit?path=...`.
 The form edits `title`, `kind`, `packaging`, `target_device`, `tags` (comma separated),
 `notes`, `duplicate_of`, `usb` and `needs_extract`. The `platform`, folder path, size,
 source and `schema` are read-only, and unknown keys in `meta.yaml` are preserved.

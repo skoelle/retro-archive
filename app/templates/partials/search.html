@@ -6,7 +6,8 @@
     <div class="entry-head">
       <span class="badge entry-kind">{{ entry.kind or "entry" }}</span>
       {% if entry.target_device %}{% set device_logo = logo_catalog.device_url(entry.target_device) %}<span class="badge entry-device">{% if device_logo %}<img class="entity-logo" src="{{ device_logo }}" alt="" width="16" height="16">{% endif %}{{ entry.target_device }}</span>{% endif %}
-      <span class="entry-title">{{ entry.title }}</span>
+      {% if entry.has_guide %}<span class="badge guide-flag">Guide</span>{% else %}<span class="badge guide-missing">No guide</span>{% endif %}
+      <a class="entry-title entry-open" href="/archive/entry?path={{ entry.path | urlencode }}">{{ entry.title }}</a>
     </div>
     <p class="entry-meta">
       {% if entry.platform %}{% set platform_logo = logo_catalog.platform_url(entry.platform) %}<span class="logo-label">{% if platform_logo %}<img class="entity-logo" src="{{ platform_logo }}" alt="" width="16" height="16">{% endif %}{{ entry.platform }}</span>{% endif %}

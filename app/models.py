@@ -47,6 +47,7 @@ ENTRY_COLUMNS = (
     "source_added",
     "tags",
     "usb",
+    "has_guide",
     "duplicate_of",
     "notes",
 )
@@ -56,6 +57,7 @@ JOB_COLUMNS = (
     "url",
     "title",
     "note",
+    "guide_url",
     "status",
     "gid",
     "total_bytes",
@@ -105,7 +107,11 @@ def job_to_dict(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
 
 def entry_to_dict(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
     """Convert an entries row into the API/UI dictionary."""
-    data = {name: row[name] for name in ENTRY_COLUMNS if name not in ("tags", "needs_extract", "usb")}
+    data = {
+        name: row[name]
+        for name in ENTRY_COLUMNS
+        if name not in ("tags", "needs_extract", "usb", "has_guide")
+    }
     raw_tags = row["tags"] if "tags" in row.keys() else "[]"
     try:
         parsed = json.loads(raw_tags) if isinstance(raw_tags, str) else raw_tags
@@ -116,4 +122,5 @@ def entry_to_dict(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
     data["tags"] = [item for item in parsed if isinstance(item, str)]
     data["needs_extract"] = bool(row["needs_extract"]) if "needs_extract" in row.keys() else False
     data["usb"] = bool(row["usb"]) if "usb" in row.keys() else False
+    data["has_guide"] = bool(row["has_guide"]) if "has_guide" in row.keys() else False
     return data
