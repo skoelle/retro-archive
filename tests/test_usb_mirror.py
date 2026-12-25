@@ -82,10 +82,20 @@ def test_robocopy_options_and_exclusions():
     assert "foreach ($excluded in $DirectoryExcludes)" in PS1
     assert "$options.Add($excluded)" in PS1
     assert "$archiveRootExcludes = @(Get-ArchiveRootExcludes -SourceRoot $Source)" in PS1
-    assert "DirectoryExcludes = $archiveRootExcludes" in PS1
-    assert "DirectoryExcludes = @()" in PS1
+    assert "$driveRootExcludes = @(Get-DriveRootExcludes -DriveRootValue $DriveRoot)" in PS1
+    assert "DirectoryExcludes = $driveRootExcludes" in PS1
+    assert "DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes)" in PS1
     assert "$options.Add($MarkerName)" in PS1
     assert "if ($MirrorMode) {" in PS1
+
+
+def test_drive_root_system_directories_are_excluded():
+    assert "function Get-DriveRootExcludes" in PS1
+    assert "Join-Path $DriveRootValue 'System Volume Information'" in PS1
+    assert "Join-Path $DriveRootValue '$RECYCLE.BIN'" in PS1
+    assert "$driveRootExcludes = @(Get-DriveRootExcludes -DriveRootValue $DriveRoot)" in PS1
+    assert "DirectoryExcludes = $driveRootExcludes" in PS1
+    assert "DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes)" in PS1
 
 
 def test_archive_root_excludes_are_root_only_and_dynamic():

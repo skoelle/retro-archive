@@ -219,8 +219,9 @@ folder of the script (`<archive-root>`); `-Source <path>` overrides it.
 - Excluded directories are root-only: every direct child of `<archive-root>` whose name
   starts with `_` (read at runtime, for example `_inbound` and `_tools`) plus `@eaDir`
   and `#recycle` at the archive root. Nested folders inside entries (such as `__MACOSX`,
-  `_extras`, `@eaDir` or `#recycle`) are copied. The marker is protected with `/XF`;
-  symlinks and junctions are not copied.
+  `_extras`, `@eaDir` or `#recycle`) are copied. At the USB drive root,
+  `System Volume Information` and `$RECYCLE.BIN` are excluded by full path as well.
+  The marker is protected with `/XF`; symlinks and junctions are not copied.
 - robocopy runs with `/FFT /XJ /R:1 /W:1 /DCOPY:T /COPY:DAT /NP` for exFAT. Exit codes
   0 to 7 are success; 8 or higher is an error and the script exits non-zero.
 

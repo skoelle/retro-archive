@@ -126,6 +126,14 @@ function Get-ArchiveRootExcludes {
     return $excludes.ToArray()
 }
 
+function Get-DriveRootExcludes {
+    param([string]$DriveRootValue)
+    return @(
+        (Join-Path $DriveRootValue 'System Volume Information'),
+        (Join-Path $DriveRootValue '$RECYCLE.BIN')
+    )
+}
+
 function Format-RobocopyResult {
     param([int]$Code, [bool]$DryRun)
     $mode = if ($DryRun) { 'dry-run' } else { 'apply' }
@@ -354,6 +362,7 @@ if ($Delete -and -not (Test-DeleteSourceSafe -SourcePath $Source)) {
 }
 
 $archiveRootExcludes = @(Get-ArchiveRootExcludes -SourceRoot $Source)
+$driveRootExcludes = @(Get-DriveRootExcludes -DriveRootValue $DriveRoot)
 
 if ($UsbOnly) {
     $selectedEntries = @($allEntries | Where-Object { $_.Usb -eq $true })
@@ -367,14 +376,14 @@ if ($UsbOnly) {
         $jobs += [pscustomobject]@{
             Source = $entry.FullName
             Destination = $destination
-            DirectoryExcludes = @()
+            DirectoryExcludes = $driveRootExcludes
         }
     }
 } else {
     $jobs = @([pscustomobject]@{
         Source = $Source
         Destination = $DriveRoot
-        DirectoryExcludes = $archiveRootExcludes
+        DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes)
     })
 }
 
