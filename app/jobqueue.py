@@ -51,6 +51,7 @@ class JobQueue:
         self._task: asyncio.Task[None] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._pending_removals: set[str] = set()
+        self._startup_cleanup_done = False
 
     async def start(self) -> None:
         self._loop = asyncio.get_running_loop()
@@ -381,6 +382,42 @@ class JobQueue:
                 self._pending_removals.discard(gid)
         return not self._pending_removals
 
+    def _tracked_gids(self) -> set[str]:
+        tracked: set[str] = set()
+        with session_scope() as conn:
+            rows = conn.execute(
+                f"{_JOB_SELECT} WHERE status IN ('queued', 'running')"
+            ).fetchall()
+        for row in rows:
+            if row["gid"]:
+                tracked.add(str(row["gid"]))
+            for item in decode_job_items(row):
+                if item["gid"]:
+                    tracked.add(item["gid"])
+        return tracked
+
+    async def _cleanup_untracked_downloads(self) -> bool:
+        """Remove active/waiting aria2 GIDs that do not belong to any queued/running job."""
+        try:
+            active = await self.client.active_gids()
+            waiting = await self.client.waiting_gids()
+        except Aria2Error as exc:
+            log.warning("could not inspect aria2 downloads: %s", exc)
+            return False
+        tracked = self._tracked_gids()
+        for gid in list(tracked):
+            try:
+                status = await self.client.tell_status(
+                    gid, keys=("gid", "status", "followedBy")
+                )
+            except Aria2Error:
+                continue
+            tracked.update(status.followed_by)
+        for gid in sorted((set(active) | set(waiting)) - tracked):
+            log.info("removing untracked aria2 download %s", gid)
+            await self._cleanup_gid(gid)
+        return True
+
     def _load_items(self, job_id: int) -> list[dict[str, Any]]:
         with session_scope() as conn:
             row = conn.execute(
@@ -562,6 +599,11 @@ class JobQueue:
         while True:
             self._wakeup.clear()
             try:
+                if not self._startup_cleanup_done:
+                    if not await self._cleanup_untracked_downloads():
+                        await asyncio.sleep(min(WAKEUP_TIMEOUT, 1.0))
+                        continue
+                    self._startup_cleanup_done = True
                 if not await self._flush_pending_removals():
                     await asyncio.sleep(min(WAKEUP_TIMEOUT, 1.0))
                     continue

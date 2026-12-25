@@ -113,6 +113,8 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   errors with remaining items skipped, and worker pause while cleanup retries.
   Torrent metadata follow: `followedBy` child GIDs from magnet/`.torrent` metadata are
   tracked and persisted instead of treating the metadata parent as complete.
+  Startup orphan cleanup: active/waiting aria2 GIDs not referenced by queued/running
+  jobs are force-removed before the worker resumes.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -204,6 +206,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Direct `.torrent` URLs are single-URL torrent jobs followed in memory.** Reason: users may have a `.torrent` link instead of a magnet; `follow-torrent=mem` makes aria2 parse the fetched torrent without leaving a `.torrent` file in `_inbound/`, and `seed-time=0` keeps the same no-seeding guarantee. Restricting to single URLs avoids nested torrent folders inside multi-file staging.
 - **Don't fail jobs on short aria2 RPC stalls and never leave orphan downloads behind.** Reason: BitTorrent metadata and `tellStatus` with tens of thousands of files can block aria2 beyond 10 seconds; a 10-second timeout marked jobs failed while aria2 kept downloading, so the worker started further torrents in parallel. A 120-second timeout, lean progress queries without file lists, fetching files only on completion, and `forceRemove` plus a worker pause on transport errors keep at most one untracked download from surviving and preserve strict sequential processing.
 - **Follow `followedBy` GIDs for torrent metadata downloads.** Reason: aria2 completes the magnet/`.torrent` parent GID after metadata and downloads the actual files under a child GID. Treating the parent as done marked jobs complete at a few megabytes while the child kept downloading untracked; persisting the single followed GID in item state keeps progress, recovery, cleanup and active-inbound protection attached to the real download. Multiple followed GIDs are rejected rather than guessing.
+- **Reconcile aria2 against tracked jobs on worker startup.** Reason: aria2's session restores downloads after a container restart, including downloads from failed or completed jobs. Removing active/waiting GIDs that belong to no queued/running job (while keeping tracked `followedBy` children) prevents untracked resume and parallel torrent downloads without manual session-file cleanup.
 
 ## Open points
 

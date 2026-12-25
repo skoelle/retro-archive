@@ -351,6 +351,112 @@ def test_auto_categorization_rejects_multiple_results(
     assert first.is_file() and second.is_file()
 
 
+def test_startup_cleanup_removes_untracked_aria2_downloads(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    fake_aria2.statuses.update(
+        {
+            "gid-keep": {
+                "gid": "gid-keep",
+                "status": "active",
+                "totalLength": "10",
+                "completedLength": "1",
+                "dir": str(cfg.inbound_dir),
+                "files": [{"path": str(cfg.inbound_dir / "keep.zip")}],
+            },
+            "gid-orphan": {
+                "gid": "gid-orphan",
+                "status": "active",
+                "totalLength": "10",
+                "completedLength": "1",
+                "dir": str(cfg.inbound_dir),
+                "files": [{"path": str(cfg.inbound_dir / "orphan.zip")}],
+            },
+            "gid-waiting": {
+                "gid": "gid-waiting",
+                "status": "waiting",
+                "totalLength": "0",
+                "completedLength": "0",
+            },
+        }
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            job, _ = queue.enqueue(URL, title="Keep")
+            with db.session_scope() as conn:
+                conn.execute(
+                    "UPDATE jobs SET status = 'running', gid = 'gid-keep' WHERE id = ?",
+                    (job["id"],),
+                )
+            result = await queue._cleanup_untracked_downloads()
+            return result, set(fake_aria2.statuses)
+        finally:
+            await client.aclose()
+
+    result, remaining = asyncio.run(scenario())
+    assert result is True
+    assert "gid-keep" in remaining
+    assert "gid-orphan" not in remaining and "gid-waiting" not in remaining
+    removals = [
+        call["params"]
+        for call in fake_aria2.calls
+        if call["method"] == "aria2.forceRemove"
+    ]
+    assert removals == [["gid-orphan"], ["gid-waiting"]]
+
+
+def test_startup_cleanup_keeps_followed_child_gid(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    fake_aria2.statuses.update(
+        {
+            "gid-parent": {
+                "gid": "gid-parent",
+                "status": "complete",
+                "totalLength": "10",
+                "completedLength": "10",
+                "dir": str(cfg.inbound_dir),
+                "files": [],
+                "followedBy": ["gid-child"],
+            },
+            "gid-child": {
+                "gid": "gid-child",
+                "status": "active",
+                "totalLength": "100",
+                "completedLength": "1",
+                "dir": str(cfg.inbound_dir),
+                "files": [{"path": str(cfg.inbound_dir / "child.zip")}],
+            },
+        }
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            job, _ = queue.enqueue(URL, title="Followed")
+            with db.session_scope() as conn:
+                conn.execute(
+                    "UPDATE jobs SET status = 'running', gid = 'gid-parent' WHERE id = ?",
+                    (job["id"],),
+                )
+            result = await queue._cleanup_untracked_downloads()
+            return result, set(fake_aria2.statuses)
+        finally:
+            await client.aclose()
+
+    result, remaining = asyncio.run(scenario())
+    assert result is True
+    assert {"gid-parent", "gid-child"} <= remaining
+
+
 def test_failed_download_clears_pending_category(
     tmp_path, clean_env, fake_aria2: FakeAria2
 ):

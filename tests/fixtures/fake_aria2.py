@@ -62,6 +62,10 @@ class FakeAria2:
             result = self._tell_status(params)
         elif method == "aria2.forceRemove":
             result = self._force_remove(params)
+        elif method == "aria2.tellActive":
+            result = self._list_statuses(params[:1], ("active",))
+        elif method == "aria2.tellWaiting":
+            result = self._list_statuses(params[:3], ("waiting", "paused"))
         else:
             return httpx.Response(
                 200,
@@ -131,3 +135,21 @@ class FakeAria2:
         self.statuses.pop(gid, None)
         self.steps.pop(gid, None)
         return gid
+
+    def _list_statuses(self, params: list[Any], states: tuple[str, ...]) -> Any:
+        keys: list[str] | None = None
+        if len(params) == 1 and isinstance(params[0], list):
+            keys = params[0]
+        elif len(params) == 3 and isinstance(params[2], list):
+            keys = params[2]
+        elif params:
+            return (-32602, "Invalid parameters")
+        result = []
+        for status in self.statuses.values():
+            if str(status.get("status") or "") not in states:
+                continue
+            if keys is not None:
+                result.append({key: status[key] for key in keys if key in status})
+            else:
+                result.append(status)
+        return result

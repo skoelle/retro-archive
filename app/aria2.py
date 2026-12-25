@@ -205,3 +205,23 @@ class Aria2Client:
         if not isinstance(result, str) or not result:
             raise Aria2Error("aria2 returned no GID")
         return result
+
+    @staticmethod
+    def _parse_gids(result: Any) -> tuple[str, ...]:
+        if not isinstance(result, list):
+            raise Aria2Error("aria2 returned an invalid GID list")
+        gids: list[str] = []
+        for item in result:
+            if isinstance(item, dict) and isinstance(item.get("gid"), str) and item["gid"]:
+                gids.append(item["gid"])
+        return tuple(gids)
+
+    async def active_gids(self) -> tuple[str, ...]:
+        """Return GIDs of downloads currently active in aria2."""
+        return self._parse_gids(await self._call("aria2.tellActive", [["gid"]]))
+
+    async def waiting_gids(self) -> tuple[str, ...]:
+        """Return up to 1000 queued/waiting aria2 GIDs."""
+        return self._parse_gids(
+            await self._call("aria2.tellWaiting", [0, 1000, ["gid"]])
+        )

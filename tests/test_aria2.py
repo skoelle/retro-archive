@@ -225,6 +225,36 @@ def test_tell_status_with_keys_and_force_remove(fake_aria2: FakeAria2, tmp_path:
         asyncio.run(missing())
 
 
+def test_active_and_waiting_gids(fake_aria2: FakeAria2, tmp_path: Path):
+    async def scenario():
+        client = fake_aria2.client()
+        try:
+            active_gid = await client.add_uri("https://example.org/active.zip", tmp_path)
+            fake_aria2.statuses["gid-wait"] = {
+                "gid": "gid-wait",
+                "status": "waiting",
+                "totalLength": "0",
+                "completedLength": "0",
+            }
+            fake_aria2.statuses["gid-done"] = {
+                "gid": "gid-done",
+                "status": "complete",
+                "totalLength": "1",
+                "completedLength": "1",
+            }
+            return (
+                active_gid,
+                await client.active_gids(),
+                await client.waiting_gids(),
+            )
+        finally:
+            await client.aclose()
+
+    active_gid, active, waiting = asyncio.run(scenario())
+    assert active == (active_gid,)
+    assert waiting == ("gid-wait",)
+
+
 def test_transport_timeout_detail_is_preserved(fake_aria2: FakeAria2):
     fake_aria2.transport_error = httpx.ReadTimeout("")
 

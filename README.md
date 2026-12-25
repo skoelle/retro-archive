@@ -82,9 +82,11 @@ without `fallocate` support are accepted. aria2 RPC calls time out after 120 sec
 progress polling asks only for status and byte fields (the full file list is fetched on
 completion), follows aria2's `followedBy` child GID when a magnet/`.torrent` metadata
 download starts the actual torrent, and a transport error removes the aria2 GID and
-prevents a second job from starting while cleanup is pending. Failed and cancelled jobs
-can be removed from the list with **Dismiss**; this only deletes the job entry, never
-files, and leaves queued, running or completed jobs untouched.
+prevents a second job from starting while cleanup is pending. At worker startup,
+active/waiting aria2 downloads that belong to no queued or running job are removed so
+restored aria2 sessions cannot continue untracked or parallel downloads. Failed and
+cancelled jobs can be removed from the list with **Dismiss**; this only deletes the job
+entry, never files, and leaves queued, running or completed jobs untouched.
 
 ### Web form
 
