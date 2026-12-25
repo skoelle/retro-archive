@@ -27,7 +27,7 @@ def test_powershell_script_header_and_parameters():
 def test_default_source_and_drive_prompt():
     assert "$PSScriptRoot" in PS1
     assert "Split-Path -Parent $scriptFolder" in PS1
-    assert "Read-Host 'USB drive letter (for example E)'" in PS1
+    assert "Read-Host $promptText" in PS1
     assert "function Normalize-DriveRoot" in PS1
     assert "Drive must be a single drive letter" in PS1
     assert "if ([string]::IsNullOrWhiteSpace($Drive))" in PS1

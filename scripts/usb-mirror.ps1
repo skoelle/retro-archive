@@ -274,6 +274,69 @@ function Normalize-DriveRoot {
     return ($value.ToUpperInvariant() + ':\')
 }
 
+function Format-SizeGB {
+    param($Bytes)
+    if ($null -eq $Bytes) {
+        return 'n/a'
+    }
+    return ('{0:N1} GB' -f ([double]$Bytes / 1GB))
+}
+
+function Get-DriveCandidates {
+    param(
+        [string]$SourcePath,
+        [string]$MarkerName
+    )
+    $systemDrive = $env:SystemDrive
+    if (-not [string]::IsNullOrWhiteSpace($systemDrive)) {
+        $systemDrive = $systemDrive.TrimEnd('\')
+    }
+    $sourceRoot = [System.IO.Path]::GetPathRoot($SourcePath)
+    if (-not [string]::IsNullOrWhiteSpace($sourceRoot)) {
+        $sourceRoot = $sourceRoot.TrimEnd('\')
+    }
+    $disks = @(Get-CimInstance Win32_LogicalDisk | Where-Object {
+        $_.DriveType -in @(2, 3) -and
+        $_.DeviceID -ine $systemDrive -and
+        $_.DeviceID -ine $sourceRoot
+    })
+    $candidates = New-Object System.Collections.Generic.List[object]
+    foreach ($disk in ($disks | Sort-Object DeviceID)) {
+        $driveRoot = $disk.DeviceID + '\'
+        $markerPath = Join-Path $driveRoot $MarkerName
+        $candidates.Add([pscustomobject]@{
+            Letter = $disk.DeviceID.TrimEnd(':')
+            VolumeName = $disk.VolumeName
+            FileSystem = $disk.FileSystem
+            Size = $disk.Size
+            FreeSpace = $disk.FreeSpace
+            HasMarker = (Test-Path -LiteralPath $markerPath -PathType Leaf)
+        })
+    }
+    return $candidates.ToArray()
+}
+
+function Show-DriveCandidates {
+    param([object[]]$Candidates)
+    Write-Host 'Available local drives:'
+    Write-Host ("  {0,-7} {1,-20} {2,-10} {3,-12} {4,-12} {5}" -f `
+        'Letter', 'VolumeName', 'FileSystem', 'Size', 'Free', 'Marker')
+    foreach ($candidate in $Candidates) {
+        $volumeName = $candidate.VolumeName
+        if ([string]::IsNullOrWhiteSpace($volumeName)) {
+            $volumeName = '-'
+        }
+        $fileSystem = $candidate.FileSystem
+        if ([string]::IsNullOrWhiteSpace($fileSystem)) {
+            $fileSystem = '-'
+        }
+        $markerText = if ($candidate.HasMarker) { 'yes' } else { 'no' }
+        Write-Host ("  {0,-7} {1,-20} {2,-10} {3,-12} {4,-12} {5}" -f `
+            $candidate.Letter, $volumeName, $fileSystem, (Format-SizeGB $candidate.Size), `
+            (Format-SizeGB $candidate.FreeSpace), $markerText)
+    }
+}
+
 function Invoke-RobocopyRun {
     param(
         [string]$SourcePath,
@@ -404,7 +467,25 @@ if ($Marker -notmatch '^[A-Za-z0-9._-]+$' -or $Marker -eq '.' -or $Marker -eq '.
 $TargetFolder = Assert-TargetFolderName -Name $TargetFolder
 
 if ([string]::IsNullOrWhiteSpace($Drive)) {
-    $Drive = Read-Host 'USB drive letter (for example E)'
+    $driveCandidates = @(Get-DriveCandidates -SourcePath $Source -MarkerName $Marker)
+    if ($driveCandidates.Count -eq 0) {
+        Write-Host 'No eligible local drives found (fixed/removable only; network, system and source drives are hidden).'
+        exit 1
+    }
+    Show-DriveCandidates -Candidates $driveCandidates
+    $markerCandidates = @($driveCandidates | Where-Object { $_.HasMarker -eq $true })
+    $suggestedDrive = ''
+    if ($markerCandidates.Count -eq 1) {
+        $suggestedDrive = $markerCandidates[0].Letter
+    }
+    $promptText = 'USB drive letter'
+    if ($suggestedDrive -ne '') {
+        $promptText = "USB drive letter [$suggestedDrive]"
+    }
+    $Drive = Read-Host $promptText
+    if ([string]::IsNullOrWhiteSpace($Drive) -and $suggestedDrive -ne '') {
+        $Drive = $suggestedDrive
+    }
 }
 $DriveRoot = Normalize-DriveRoot -DriveValue $Drive
 if (-not (Test-Path -LiteralPath $DriveRoot -PathType Container)) {
