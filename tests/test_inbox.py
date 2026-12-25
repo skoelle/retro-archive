@@ -11,6 +11,11 @@ from app import db
 from app.main import create_app
 
 URL = "https://example.org/file.zip"
+MAGNET = (
+    "magnet:?xt=urn:btih:1c6503237425928a78024956a8cd0060497bc5e9"
+    "&dn=MAME%200.289%20ROMs%20%28split%29"
+    "&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+)
 
 
 @pytest.mark.parametrize(
@@ -351,6 +356,50 @@ def test_inbox_multi_title_conflict_returns_409(client, cfg):
     assert r.status_code == 409
     assert "inbound folder already exists" in r.json()["detail"]
     assert client.app.state.queue.list_jobs() == []
+
+
+def test_inbox_accepts_magnet_as_single_url_job(client):
+    r = client.post(
+        "/api/inbox",
+        json={
+            "url": MAGNET,
+            "title": "MAME 0.289 ROMs (split)",
+            "platform": "Arcade",
+            "kind": "roms",
+            "group": "04_RomsDirs",
+        },
+    )
+    assert r.status_code == 202
+    body = r.json()
+    assert body["url"] == MAGNET and body["urls"] == [MAGNET]
+    assert body["title"] == "MAME 0.289 ROMs (split)"
+    assert body["category_status"] == "pending"
+    assert len(client.app.state.queue.list_jobs()) == 1
+
+
+@pytest.mark.parametrize(
+    "magnet",
+    [
+        "magnet:?dn=missing-hash",
+        "magnet:?xt=urn:btih:xyz",
+        "magnet:?xt=urn:btih:" + "a" * 39,
+        "magnet:?xt=urn:btih:" + "z" * 40,
+        "magnet:?xt=urn:btih:" + "a" * 40 + " extra",
+        "magnet:?xt=urn:btih:" + "a" * 40 + "&tr=" + "x" * 8200,
+        MAGNET + "\n" + "https://example.org/other.zip",
+        MAGNET + "\n" + MAGNET,
+    ],
+)
+def test_inbox_rejects_invalid_or_multi_magnet_payloads(client, magnet):
+    assert client.post("/api/inbox", json={"url": magnet, "title": "Pack"}).status_code == 422
+    assert client.post("/api/inbox", json={"urls": [magnet, URL], "title": "Pack"}).status_code == 422
+    assert client.app.state.queue.list_jobs() == []
+
+
+def test_inbox_accepts_magnet_in_single_item_urls_array(client):
+    r = client.post("/api/inbox", json={"urls": [MAGNET]})
+    assert r.status_code == 202
+    assert r.json()["urls"] == [MAGNET]
 
 
 def test_inbox_multi_url_requires_safe_title(client):

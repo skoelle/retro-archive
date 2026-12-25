@@ -49,6 +49,39 @@ def test_download_options_use_aria2_strings(tmp_path):
     }
 
 
+def test_download_options_for_torrents_disable_seeding_and_metadata(tmp_path):
+    opts = download_options(tmp_path / "_inbound", torrent=True)
+    assert opts == {
+        "dir": str(tmp_path / "_inbound"),
+        "allow-overwrite": "false",
+        "auto-file-renaming": "true",
+        "file-allocation": "none",
+        "seed-time": "0",
+        "bt-save-metadata": "false",
+    }
+
+
+def test_add_uri_sets_torrent_options_only_for_magnet(fake_aria2: FakeAria2, tmp_path: Path):
+    magnet = "magnet:?xt=urn:btih:" + "a" * 40
+
+    async def scenario():
+        client = fake_aria2.client()
+        try:
+            await client.add_uri(magnet, tmp_path / "_inbound")
+            await client.add_uri("https://example.org/file.zip", tmp_path / "_inbound")
+        finally:
+            await client.aclose()
+
+    asyncio.run(scenario())
+    add_calls = [call for call in fake_aria2.calls if call["method"] == "aria2.addUri"]
+    magnet_opts = add_calls[0]["params"][1]
+    http_opts = add_calls[1]["params"][1]
+    assert add_calls[0]["params"][0] == [magnet]
+    assert magnet_opts["seed-time"] == "0"
+    assert magnet_opts["bt-save-metadata"] == "false"
+    assert "seed-time" not in http_opts and "bt-save-metadata" not in http_opts
+
+
 def test_parse_response():
     assert parse_response({"result": "gid-1"}) == "gid-1"
     with pytest.raises(Aria2Error, match="aria2 error 1: boom"):

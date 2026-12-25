@@ -1164,6 +1164,73 @@ def test_multi_url_job_continues_after_one_failure_and_keeps_folder(
     assert len([c for c in fake_aria2.calls if c["method"] == "aria2.addUri"]) == 2
 
 
+def test_magnet_job_downloads_torrent_folder_and_categorizes(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    magnet = "magnet:?xt=urn:btih:" + "a" * 40 + "&dn=MAME%200.289%20ROMs%20%28split%29"
+    folder = cfg.inbound_dir / "MAME 0.289 ROMs (split)"
+    roms = folder / "roms"
+    fake_aria2.file_name = "MAME 0.289 ROMs (split)/roms/a.zip"
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(cfg.inbound_dir),
+            files=[
+                {"path": str(roms / "a.zip")},
+                {"path": str(roms / "b.zip")},
+            ],
+        ),
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            queued, created = queue.enqueue(
+                magnet,
+                title="MAME 0.289 ROMs (split)",
+                platform="Arcade",
+                kind="roms",
+                group="04_RomsDirs",
+            )
+            assert created and queued["urls"] == [magnet]
+            roms.mkdir(parents=True)
+            (roms / "a.zip").write_bytes(b"a")
+            (roms / "b.zip").write_bytes(b"b")
+            assert await queue.process_one() is True
+            return queued, queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    queued, done = asyncio.run(scenario())
+    assert done["id"] == queued["id"] and done["status"] == "done"
+    assert done["category_status"] == "done"
+    assert done["category_path"] == "04_RomsDirs/Arcade/MAME 0.289 ROMs (split)"
+    assert done["files"] == [
+        "MAME 0.289 ROMs (split)/roms/a.zip",
+        "MAME 0.289 ROMs (split)/roms/b.zip",
+    ]
+    assert not folder.exists()
+    target = cfg.archive_root / "04_RomsDirs" / "Arcade" / "MAME 0.289 ROMs (split)"
+    assert (target / "roms" / "a.zip").read_bytes() == b"a"
+    assert (target / "roms" / "b.zip").read_bytes() == b"b"
+    meta = sidecar.read_meta(target)
+    assert meta["title"] == "MAME 0.289 ROMs (split)"
+    assert meta["source"]["url"] == magnet and meta["packaging"] == "folder"
+    add_call = next(c for c in fake_aria2.calls if c["method"] == "aria2.addUri")
+    options = add_call["params"][1]
+    assert call_options_torrent(options)
+
+
+def call_options_torrent(options: dict[str, str]) -> bool:
+    return options.get("seed-time") == "0" and options.get("bt-save-metadata") == "false"
+
+
 def test_multi_url_recovery_skips_completed_items_and_resumes(
     tmp_path, clean_env, fake_aria2: FakeAria2
 ):

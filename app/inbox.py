@@ -3,7 +3,7 @@
 """Inbox request validation for link intake."""
 from __future__ import annotations
 
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -17,6 +17,7 @@ from .paths import validate_segment
 
 ALLOWED_SCHEMES = frozenset({"http", "https", "ftp"})
 MAX_URL_LENGTH = 2048
+MAX_MAGNET_LENGTH = 8192
 MAX_URLS = 500
 MAX_URL_FIELD_LENGTH = 1_000_000
 MAX_TITLE_LENGTH = 200
@@ -25,8 +26,12 @@ MAX_NOTE_LENGTH = 2000
 MAX_PLATFORM_LENGTH = 150
 
 
+def _has_whitespace(value: str) -> bool:
+    return any(ch.isspace() for ch in value)
+
+
 def _validate_url(value: str) -> str:
-    if any(ch.isspace() for ch in value):
+    if _has_whitespace(value):
         raise ValueError("url must not contain whitespace")
     if len(value) > MAX_URL_LENGTH:
         raise ValueError(f"url must be at most {MAX_URL_LENGTH} characters")
@@ -35,6 +40,38 @@ def _validate_url(value: str) -> str:
         raise ValueError("url scheme must be http, https or ftp")
     if not parts.hostname:
         raise ValueError("url must include a host")
+    return value
+
+
+def _valid_btih(value: str) -> bool:
+    prefix = "urn:btih:"
+    if value.lower().startswith(prefix):
+        digest = value[len(prefix) :]
+    elif value.lower().startswith("urn:btmh:"):
+        return False
+    else:
+        return False
+    if len(digest) == 40:
+        return all(ch in "0123456789abcdefABCDEF" for ch in digest)
+    if len(digest) == 32:
+        return all(ch in "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567" for ch in digest.upper())
+    return False
+
+
+def _validate_magnet(value: str) -> str:
+    if _has_whitespace(value):
+        raise ValueError("magnet url must not contain whitespace")
+    if len(value) > MAX_MAGNET_LENGTH:
+        raise ValueError(f"magnet url must be at most {MAX_MAGNET_LENGTH} characters")
+    if not value.lower().startswith("magnet:?"):
+        raise ValueError("magnet url must start with magnet:?")
+    query = value.split("?", 1)[1]
+    try:
+        params = parse_qs(query, keep_blank_values=True, strict_parsing=False)
+    except ValueError as exc:
+        raise ValueError("invalid magnet url") from exc
+    if not any(_valid_btih(item) for item in params.get("xt", ())):
+        raise ValueError("magnet url must include a valid btih xt parameter")
     return value
 
 
@@ -60,11 +97,16 @@ def normalize_download_urls(url: str, urls: list[str] | None = None) -> list[str
     parsed: list[str] = []
     seen: set[str] = set()
     for candidate in candidates:
-        clean = _validate_url(candidate)
+        if candidate.lower().startswith("magnet:"):
+            clean = _validate_magnet(candidate)
+        else:
+            clean = _validate_url(candidate)
         if clean in seen:
             raise ValueError("duplicate url in request")
         seen.add(clean)
         parsed.append(clean)
+    if len(parsed) > 1 and any(item.lower().startswith("magnet:") for item in parsed):
+        raise ValueError("magnet urls are only supported as single-url jobs")
     return parsed
 
 

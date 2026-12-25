@@ -31,9 +31,9 @@ or keep it on the LAN/VPN; `POST /api/inbox` is open inside that boundary.
 The app deliberately has no authentication of its own. Run it behind a reverse proxy
 with Authelia, or inside your LAN/VPN; never expose it directly to the internet.
 
-Anyone who can reach the API can make the server download arbitrary `http`, `https`
-or `ftp` URLs, including targets on the local network (SSRF). This is acceptable in a
-protected home network, but keep it in mind when exposing the port.
+Anyone who can reach the API can make the server download arbitrary `http`, `https`,
+`ftp` or `magnet` URLs, including trackers on the local network (SSRF). This is
+acceptable in a protected home network, but keep it in mind when exposing the port.
 
 The iPhone Shortcut must pass through Authelia as well:
 
@@ -90,8 +90,12 @@ categorization, becomes the entry's guide source URL; its text is fetched in the
 background. For a multi-file entry, enter **one URL per line** in the URL field (or
 send an array as `urls` to `POST /api/inbox`): all files are downloaded sequentially
 into `_inbound/<title>/`, the title is required as a safe folder name, and the folder
-is categorized as one entry. `source.url` stays empty for multi-URL entries. The form
-also offers optional classification (`platform`, `kind`, `target group`):
+is categorized as one entry. `source.url` stays empty for multi-URL entries. For a
+torrent, submit a single `magnet:?xt=urn:btih:...` URI (not mixed with other URLs or
+lines); the existing aria2 sidecar downloads it with `seed-time=0` and
+`bt-save-metadata=false`, so no seeding or `.torrent` metadata remains after completion,
+and the torrent's top-level folder is categorized as one entry. The form also offers
+optional classification (`platform`, `kind`, `target group`):
 
 - Leave all three classification fields empty to download into `_inbound/` and
   categorize manually later under `/inbound`.
@@ -148,7 +152,7 @@ Example request body:
 
 | Field | Required | Meaning |
 |---|---|---|
-| `url` | yes (or `urls`) | one download URL, or newline-separated URLs for one multi-file entry; only `http`, `https` and `ftp` with a host are accepted; at most 500 URLs and 2048 characters each |
+| `url` | yes (or `urls`) | one download URL, newline-separated URLs for one multi-file entry, or one `magnet:?xt=urn:btih:...` torrent URI; `http`, `https` and `ftp` require a host; at most 500 URLs and 2048 characters each (magnet at most 8192); magnets are single-URL jobs only |
 | `urls` | no | JSON array alternative to `url`; provide `url` or `urls`, not both |
 | `title` | no (multi: yes) | display title; for multiple URLs it must be a safe folder name (1-150 characters) and becomes the entry folder |
 | `note` | no | free-form note (default empty) |

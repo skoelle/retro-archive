@@ -39,14 +39,17 @@ def build_request(
     return {"jsonrpc": "2.0", "id": request_id, "method": method, "params": rpc_params}
 
 
-def download_options(directory: Path | str) -> dict[str, str]:
+def download_options(directory: Path | str, *, torrent: bool = False) -> dict[str, str]:
     """aria2 options that never overwrite an existing file and avoid preallocation."""
-    return {
+    options = {
         "dir": str(directory),
         "allow-overwrite": "false",
         "auto-file-renaming": "true",
         "file-allocation": "none",
     }
+    if torrent:
+        options.update({"seed-time": "0", "bt-save-metadata": "false"})
+    return options
 
 
 def parse_response(payload: Any) -> Any:
@@ -125,7 +128,10 @@ class Aria2Client:
 
     async def add_uri(self, url: str, directory: Path | str) -> str:
         """Queue one URI in aria2 and return its GID."""
-        result = await self._call("aria2.addUri", [[url], download_options(directory)])
+        torrent = url.lower().startswith("magnet:")
+        result = await self._call(
+            "aria2.addUri", [[url], download_options(directory, torrent=torrent)]
+        )
         if not isinstance(result, str) or not result:
             raise Aria2Error("aria2 returned no GID")
         return result

@@ -102,6 +102,10 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   `_inbound/<title>/` folder, active-folder hiding, per-URL duplicate checks, recovery
   that skips completed items, and failure handling that keeps completed files without
   automatic categorization.
+  Single-URL magnet torrents: `magnet:?xt=urn:btih:...` validation (single-URL only,
+  8192 max, valid btih), aria2 options `seed-time=0` and `bt-save-metadata=false`,
+  no new container, and torrent top-level folder auto-categorization with magnet
+  provenance.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -189,6 +193,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Inline media uses an extension allowlist and the existing archive tree only.** Reason: serving arbitrary archive files inline on the authenticated web origin could expose HTML/SVG active content. Allowlisted audio/video MIME types with regular non-symlink file checks, `Content-Disposition: inline`, `nosniff`, Range/HEAD support and a download fallback make playback practical without introducing a transcoder or per-file database; browser codec limits such as MKV remain documented.
 - **Canonical platform names are `DOS_WIN`, `Windows`, `Atari ST` and `GameCube_Wii` (corrected from `Windows 11`).** Reason: `DOS_WIN` covers retro DOS and Windows through Windows 98 and never modern Windows; `Windows` stays the established label for modern Windows 10/11-era content, so no folder or metadata rename is needed; `Atari ST` keeps its established spelling with the space; `GameCube_Wii` reflects one emulator covering both consoles and avoids introducing a separate multiplatform label.
 - **Multi-URL jobs download sequentially into one title folder and store per-URL state in `jobs.items` (schema v9).** Reason: one entry can contain many files without creating one job per file; the safe title is both staging folder and entry name, sequential downloads keep progress predictable and reuse the single worker, and per-URL GIDs/status/files allow recovery and precise duplicate checks. Active staging folders are hidden as a whole, and any failed URL keeps completed files for manual handling instead of partially categorizing the entry.
+- **Single-URL magnet downloads reuse the existing aria2 sidecar instead of a second torrent container.** Reason: aria2 already supports BitTorrent and shares `/archive`; per-request `seed-time=0` and `bt-save-metadata=false` prevent seeding after completion and stray `.torrent` files, while no BitTorrent ports are published. Magnets stay single-URL jobs so the torrent's own top-level folder becomes the entry folder; the magnet remains as `source.url` provenance.
 
 ## Open points
 
