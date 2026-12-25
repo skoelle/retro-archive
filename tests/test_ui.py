@@ -41,6 +41,10 @@ def test_index_page(client):
     assert '<img class="brand-icon" src="/static/favicon.svg"' in header
     assert header.index("favicon.svg") < header.index("Retro Archive")
     assert "Downloads" in r.text
+    assert "Latest downloads" in r.text
+    assert 'id="downloads"' in r.text
+    assert 'class="downloads-layout"' in r.text
+    assert 'class="jobs-panel"' in r.text
     assert "No downloads yet" in r.text
     assert "/static/vendor/htmx.min.js" in r.text
     assert 'hx-get="/partials/jobs"' in r.text

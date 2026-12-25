@@ -193,6 +193,7 @@ Device image backfill is an explicit two-step `/archive` action:
 
 ## 15. Changelog
 
+- v0.27: the landing page shows the four summary cards in one row on wide viewports, places the download form and the compact, internally scrollable latest downloads side by side, and anchors `/#downloads` to the downloads section.
 - v0.26: `/archive` entry cards show the platform logo large at the bottom right in a footer next to the edit action; group overview cards keep only the small platform logo next to the platform name.
 - v0.25: platform and device logos are read from `<ARCHIVE_ROOT>/_logos/platforms` and `<ARCHIVE_ROOT>/_logos/devices` (SVG/WebP/PNG/JPEG, normalized name matching plus device aliases from `devices.yaml`, no repo assets or DB changes); `GET /logos/{kind}/{name}` serves matched files with safety headers, and `/archive` + `/search` show logos in groups, headings and entry badges without changing text-only fallbacks.
 - v0.24: device images derive missing `target_device` from configurable `<CONFIG_DIR>/devices.yaml` (canonical names/aliases, path folder then entry/title/URL) during inbound/auto categorization with an optional inbound override; schema v6 adds `target_device` to FTS5 and copies existing index rows, `/search` adds an exact device filter and both archive/search show device badges; `/archive` offers explicit preview/apply device backfill that writes only missing `target_device` values and preserves unknown keys.

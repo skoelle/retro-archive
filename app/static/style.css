@@ -94,11 +94,18 @@ main {
 
 @media (min-width: 640px) {
   .cards {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1000px) {
+  .cards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
 .card {
+  min-width: 0;
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 0.5rem;
@@ -232,6 +239,84 @@ main {
 .badge.category-status.failed {
   background: var(--warn-bg);
   color: var(--warn-fg);
+}
+
+.downloads-layout {
+  display: grid;
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (min-width: 1000px) {
+  .downloads-layout {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+}
+
+.downloads-layout .download-form {
+  margin: 0;
+}
+
+.jobs-panel {
+  min-width: 0;
+}
+
+.jobs-panel h2 {
+  margin: 0 0 0.55rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.jobs-panel #job-list {
+  max-height: 34rem;
+  overflow-y: auto;
+  padding-right: 0.25rem;
+}
+
+.jobs-panel .job-list {
+  gap: 0.45rem;
+}
+
+.jobs-panel .job {
+  padding: 0.55rem 0.65rem;
+  border-radius: 0.4rem;
+}
+
+.jobs-panel .job-head {
+  gap: 0.3rem;
+}
+
+.jobs-panel .job-title {
+  font-size: 0.88rem;
+}
+
+.jobs-panel .job .badge {
+  padding: 0.03rem 0.4rem;
+  font-size: 0.72rem;
+}
+
+.jobs-panel .job-url,
+.jobs-panel .job-meta,
+.jobs-panel .job-category,
+.jobs-panel .job-error {
+  margin-top: 0.25rem;
+  font-size: 0.76rem;
+}
+
+.jobs-panel .job-meta,
+.jobs-panel .job-category {
+  gap: 0.2rem 0.55rem;
+}
+
+.jobs-panel .job-dismiss .button {
+  padding: 0.15rem 0.4rem;
+  font-size: 0.72rem;
+}
+
+.jobs-panel .empty {
+  font-size: 0.85rem;
 }
 
 .download-form {
