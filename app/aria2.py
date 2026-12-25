@@ -7,10 +7,28 @@ import itertools
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
 DEFAULT_TIMEOUT = 10.0
+
+
+def torrent_url_kind(url: str) -> str | None:
+    """Classify a magnet URI or direct .torrent URL, or return None for other URLs."""
+    if not isinstance(url, str) or not url:
+        return None
+    if url.lower().startswith("magnet:"):
+        return "magnet"
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    if parts.scheme.lower() in {"http", "https", "ftp"} and parts.path.lower().endswith(
+        ".torrent"
+    ):
+        return "torrent"
+    return None
 
 
 class Aria2Error(RuntimeError):
@@ -39,7 +57,9 @@ def build_request(
     return {"jsonrpc": "2.0", "id": request_id, "method": method, "params": rpc_params}
 
 
-def download_options(directory: Path | str, *, torrent: bool = False) -> dict[str, str]:
+def download_options(
+    directory: Path | str, *, torrent: bool = False, follow_torrent: bool = False
+) -> dict[str, str]:
     """aria2 options that never overwrite an existing file and avoid preallocation."""
     options = {
         "dir": str(directory),
@@ -49,6 +69,8 @@ def download_options(directory: Path | str, *, torrent: bool = False) -> dict[st
     }
     if torrent:
         options.update({"seed-time": "0", "bt-save-metadata": "false"})
+    if follow_torrent:
+        options["follow-torrent"] = "mem"
     return options
 
 
@@ -128,9 +150,17 @@ class Aria2Client:
 
     async def add_uri(self, url: str, directory: Path | str) -> str:
         """Queue one URI in aria2 and return its GID."""
-        torrent = url.lower().startswith("magnet:")
+        kind = torrent_url_kind(url)
         result = await self._call(
-            "aria2.addUri", [[url], download_options(directory, torrent=torrent)]
+            "aria2.addUri",
+            [
+                [url],
+                download_options(
+                    directory,
+                    torrent=kind is not None,
+                    follow_torrent=kind == "torrent",
+                ),
+            ],
         )
         if not isinstance(result, str) or not result:
             raise Aria2Error("aria2 returned no GID")

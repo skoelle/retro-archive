@@ -396,6 +396,51 @@ def test_inbox_rejects_invalid_or_multi_magnet_payloads(client, magnet):
     assert client.app.state.queue.list_jobs() == []
 
 
+def test_inbox_accepts_torrent_url_as_single_url_job(client):
+    torrent_url = "https://example.org/files/MAME%200.289.torrent?token=abc"
+    r = client.post(
+        "/api/inbox",
+        json={
+            "url": torrent_url,
+            "title": "MAME Torrent URL",
+            "platform": "Arcade",
+            "kind": "roms",
+            "group": "04_RomsDirs",
+        },
+    )
+    assert r.status_code == 202
+    body = r.json()
+    assert body["url"] == torrent_url and body["urls"] == [torrent_url]
+    assert body["title"] == "MAME Torrent URL"
+    assert client.app.state.queue.list_jobs()[0]["urls"] == [torrent_url]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.org/a.torrent\nhttps://example.org/b.zip",
+        "https://example.org/a.torrent\nhttps://example.org/b.torrent",
+    ],
+)
+def test_inbox_rejects_torrent_url_in_multi_url_jobs(client, url):
+    r = client.post("/api/inbox", json={"url": url, "title": "Pack"})
+    assert r.status_code == 422
+    assert "torrent urls are only supported as single-url jobs" in r.text
+    assert client.app.state.queue.list_jobs() == []
+
+
+def test_inbox_rejects_torrent_url_in_urls_array_with_other_url(client):
+    r = client.post(
+        "/api/inbox",
+        json={
+            "urls": ["https://example.org/a.torrent", URL],
+            "title": "Pack",
+        },
+    )
+    assert r.status_code == 422
+    assert client.app.state.queue.list_jobs() == []
+
+
 def test_inbox_accepts_magnet_in_single_item_urls_array(client):
     r = client.post("/api/inbox", json={"urls": [MAGNET]})
     assert r.status_code == 202

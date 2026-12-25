@@ -1231,6 +1231,58 @@ def call_options_torrent(options: dict[str, str]) -> bool:
     return options.get("seed-time") == "0" and options.get("bt-save-metadata") == "false"
 
 
+def test_torrent_url_job_uses_memory_follow_and_categorizes(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    torrent_url = "https://example.org/MAME.torrent"
+    folder = cfg.inbound_dir / "Torrent Pack"
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(cfg.inbound_dir),
+            files=[{"path": str(folder / "a.zip")}],
+        ),
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            queued, created = queue.enqueue(
+                torrent_url,
+                title="Torrent Pack",
+                platform="Arcade",
+                kind="roms",
+                group="04_RomsDirs",
+            )
+            assert created and queued["urls"] == [torrent_url]
+            folder.mkdir(parents=True)
+            (folder / "a.zip").write_bytes(b"a")
+            assert await queue.process_one() is True
+            return queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    done = asyncio.run(scenario())
+    assert done["status"] == "done" and done["category_status"] == "done"
+    assert done["category_path"] == "04_RomsDirs/Arcade/Torrent Pack"
+    assert done["files"] == ["Torrent Pack/a.zip"]
+    target = cfg.archive_root / "04_RomsDirs" / "Arcade" / "Torrent Pack"
+    assert (target / "a.zip").read_bytes() == b"a"
+    assert sidecar.read_meta(target)["source"]["url"] == torrent_url
+    options = next(
+        c for c in fake_aria2.calls if c["method"] == "aria2.addUri"
+    )["params"][1]
+    assert options["follow-torrent"] == "mem"
+    assert options["seed-time"] == "0"
+    assert options["bt-save-metadata"] == "false"
+
+
 def test_multi_url_recovery_skips_completed_items_and_resumes(
     tmp_path, clean_env, fake_aria2: FakeAria2
 ):

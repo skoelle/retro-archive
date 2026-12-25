@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .aria2 import torrent_url_kind
 from .guides import MAX_GUIDE_URL_LENGTH, GuideValidationError, normalize_optional_guide_url
 from .inbound import (
     InboundValidationError,
@@ -105,8 +106,12 @@ def normalize_download_urls(url: str, urls: list[str] | None = None) -> list[str
             raise ValueError("duplicate url in request")
         seen.add(clean)
         parsed.append(clean)
-    if len(parsed) > 1 and any(item.lower().startswith("magnet:") for item in parsed):
-        raise ValueError("magnet urls are only supported as single-url jobs")
+    if len(parsed) > 1:
+        kinds = {torrent_url_kind(item) for item in parsed}
+        if "magnet" in kinds:
+            raise ValueError("magnet urls are only supported as single-url jobs")
+        if "torrent" in kinds:
+            raise ValueError("torrent urls are only supported as single-url jobs")
     return parsed
 
 

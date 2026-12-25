@@ -16,6 +16,7 @@ from app.aria2 import (
     download_options,
     parse_response,
     parse_status,
+    torrent_url_kind,
 )
 from tests.fixtures.fake_aria2 import FakeAria2
 
@@ -59,16 +60,31 @@ def test_download_options_for_torrents_disable_seeding_and_metadata(tmp_path):
         "seed-time": "0",
         "bt-save-metadata": "false",
     }
+    http_torrent = download_options(
+        tmp_path / "_inbound", torrent=True, follow_torrent=True
+    )
+    assert http_torrent["follow-torrent"] == "mem"
+    assert http_torrent["seed-time"] == "0"
+
+
+def test_torrent_url_kind_classifies_magnets_and_torrent_urls():
+    assert torrent_url_kind("magnet:?xt=urn:btih:" + "a" * 40) == "magnet"
+    assert torrent_url_kind("https://example.org/file.torrent") == "torrent"
+    assert torrent_url_kind("ftp://example.org/FILE.TORRENT?x=1") == "torrent"
+    assert torrent_url_kind("https://example.org/file.zip") is None
+    assert torrent_url_kind("") is None
 
 
 def test_add_uri_sets_torrent_options_only_for_magnet(fake_aria2: FakeAria2, tmp_path: Path):
     magnet = "magnet:?xt=urn:btih:" + "a" * 40
+    torrent_url = "https://example.org/MAME.torrent"
 
     async def scenario():
         client = fake_aria2.client()
         try:
             await client.add_uri(magnet, tmp_path / "_inbound")
             await client.add_uri("https://example.org/file.zip", tmp_path / "_inbound")
+            await client.add_uri(torrent_url, tmp_path / "_inbound")
         finally:
             await client.aclose()
 
@@ -76,10 +92,17 @@ def test_add_uri_sets_torrent_options_only_for_magnet(fake_aria2: FakeAria2, tmp
     add_calls = [call for call in fake_aria2.calls if call["method"] == "aria2.addUri"]
     magnet_opts = add_calls[0]["params"][1]
     http_opts = add_calls[1]["params"][1]
+    torrent_opts = add_calls[2]["params"][1]
     assert add_calls[0]["params"][0] == [magnet]
+    assert add_calls[2]["params"][0] == [torrent_url]
     assert magnet_opts["seed-time"] == "0"
     assert magnet_opts["bt-save-metadata"] == "false"
+    assert "follow-torrent" not in magnet_opts
     assert "seed-time" not in http_opts and "bt-save-metadata" not in http_opts
+    assert "follow-torrent" not in http_opts
+    assert torrent_opts["seed-time"] == "0"
+    assert torrent_opts["bt-save-metadata"] == "false"
+    assert torrent_opts["follow-torrent"] == "mem"
 
 
 def test_parse_response():
