@@ -222,9 +222,12 @@ def test_archive_scan_is_computed_once_and_reused():
     assert "Assert-SafeToWrite -SourcePath $SourceRoot -DriveRootValue $DriveRootValue" in PS1
 
 
-def test_cmd_starter_invokes_powershell():
+def test_cmd_starter_invokes_powershell_and_pauses():
     assert "powershell -NoProfile -ExecutionPolicy Bypass -File \"%~dp0usb-mirror.ps1\" %*" in CMD
-    assert "exit /b %ERRORLEVEL%" in CMD
+    assert 'set "EXIT_CODE=%ERRORLEVEL%"' in CMD
+    assert "\npause\n" in CMD
+    assert "exit /b %EXIT_CODE%" in CMD
+    assert CMD.index("pause") < CMD.index("exit /b %EXIT_CODE%")
     assert "MIT License" in CMD
 
 
