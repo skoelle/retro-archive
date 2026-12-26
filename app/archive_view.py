@@ -67,6 +67,8 @@ def build_group_overview(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "key": family_key,
                 "title": info["title"],
                 "sort": info["sort"],
+                "entry_count": 0,
+                "total_bytes": 0,
                 "groups": [],
             },
         )
@@ -83,6 +85,8 @@ def build_group_overview(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             family["groups"].append(group)
         entry_count = int(row.get("entry_count") or 0)
         total_bytes = int(row.get("total_bytes") or 0)
+        family["entry_count"] += entry_count
+        family["total_bytes"] += total_bytes
         group["entry_count"] += entry_count
         group["total_bytes"] += total_bytes
         group["platforms"].append(

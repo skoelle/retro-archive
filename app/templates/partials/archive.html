@@ -5,6 +5,7 @@
   <div class="section-head">
     <p class="muted">
       {{ result.total }} entr{{ 'y' if result.total == 1 else 'ies' }} indexed.
+      &middot; Archive total: {{ archive_total_bytes | human_bytes }}.
       {% if current_group %} &middot; group {{ current_group }} &middot; <a href="/archive#archive-entries">All entries</a>{% endif %}
     </p>
     <button
@@ -150,6 +151,10 @@
         <div class="group-family-head">
           <span class="group-family-key">{{ family.key }}</span>
           <h3 class="group-family-title" id="group-family-{{ family_index }}">{{ family.title }}</h3>
+          <span class="group-family-stats">
+            {{ family.entry_count }} {{ "entry" if family.entry_count == 1 else "entries" }}
+            &middot; {{ family.total_bytes | human_bytes }}
+          </span>
         </div>
         <div class="group-grid">
           {% for item in family.groups %}

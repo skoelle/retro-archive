@@ -102,6 +102,16 @@ def test_build_group_overview_nests_platforms_and_totals():
         "9x",
         "other",
     ]
+    assert [
+        (family["entry_count"], family["total_bytes"]) for family in families
+    ] == [
+        (4, 450),
+        (1, 10),
+        (1, 20),
+        (1, 30),
+        (1, 40),
+        (1, 5),
+    ]
     assert [group["group"] for group in families[0]["groups"]] == [
         "01_Collections",
         "02_Games",

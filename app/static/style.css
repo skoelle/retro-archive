@@ -817,6 +817,16 @@ footer a {
   text-transform: uppercase;
 }
 
+.group-family-stats {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.45rem;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .group-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));

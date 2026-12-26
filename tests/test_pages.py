@@ -466,6 +466,7 @@ def test_archive_page_groups_entries_nav_and_htmx(sample_client):
     assert '<html lang="en">' in r.text
     assert "location.reload" not in r.text
     assert "4 entries indexed." in r.text
+    assert "Archive total: 117.7 MB." in r.text
     assert '<div id="archive-panel">' in r.text
     assert 'hx-post="/archive/rescan"' in r.text
     assert 'hx-target="#archive-panel"' in r.text
@@ -524,6 +525,8 @@ def test_archive_group_families_and_icons_include_5x(sample_client):
     assert ">BBS<" in partial.text
     assert 'class="group-icon group-icon-bbs"' in partial.text
     assert 'class="group-icon group-icon-emulator"' in partial.text
+    assert 'class="group-family-stats"' in partial.text
+    assert "Archive total: 117.7 MB." in partial.text
 
 
 def test_archive_pagination(sample_client):

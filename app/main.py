@@ -96,6 +96,7 @@ def _archive_context(
         "title": "Retro Archive",
         "groups": groups,
         "group_families": archive_view.build_group_overview(groups),
+        "archive_total_bytes": sum(int(item.get("total_bytes") or 0) for item in groups),
         "entry_families": archive_view.build_entry_families(result["sections"]),
         "result": result,
         "group": group,
