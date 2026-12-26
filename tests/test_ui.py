@@ -40,6 +40,7 @@ def test_index_page(client):
     header = r.text.split('<header class="top">', 1)[1].split("</header>", 1)[0]
     assert '<img class="brand-icon" src="/static/favicon.svg"' in header
     assert header.index("favicon.svg") < header.index("Retro Archive")
+    assert header.index('<a href="/inbound">Inbound</a>') < header.index('<a href="/archive">Archive</a>')
     assert "Downloads" in r.text
     assert "Latest downloads" in r.text
     assert 'id="downloads"' in r.text
