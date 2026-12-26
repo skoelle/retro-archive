@@ -62,6 +62,32 @@ def group_info(group_name: str) -> dict[str, Any]:
     }
 
 
+def build_group_choices(group_names: list[str]) -> list[dict[str, Any]]:
+    """Build readable, family-grouped select choices for taxonomy groups."""
+    families: dict[str, dict[str, Any]] = {}
+    for group_name in group_names:
+        info = group_info(group_name)
+        family_key = info["key"]
+        family = families.setdefault(
+            family_key,
+            {
+                "key": family_key,
+                "title": info["title"],
+                "sort": info["sort"],
+                "groups": [],
+            },
+        )
+        family["groups"].append(
+            {
+                "value": info["group"],
+                "code": info["code"],
+                "name": info["name"],
+                "icon": info["icon"],
+            }
+        )
+    return sorted(families.values(), key=lambda item: (item["sort"], item["key"]))
+
+
 def build_group_overview(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Group flat group/platform rows into digit-range families and group blocks."""
     families: dict[str, dict[str, Any]] = {}

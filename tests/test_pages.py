@@ -290,6 +290,14 @@ def test_inbound_page_lists_items_and_htmx_forms(sample_client):
     assert 'list="device-options"' in r.text
     assert 'name="target_device"' in r.text
     assert 'name="kind"' in r.text and 'name="group"' in r.text
+    assert 'data-inbound-form' in r.text
+    assert 'class="inbound-form-fields"' in r.text
+    assert 'Select kind' in r.text and 'Select target group' in r.text
+    assert 'data-device-hint' in r.text and '>optional</small>' in r.text
+    assert 'optgroup label="0x · Groups 01–09"' in r.text
+    assert '>01 Collections</option>' in r.text
+    assert '>Device installation</option>' in r.text
+    assert 'src="/static/inbound.js"' in r.text
     assert 'value="collection"' in r.text and 'value="01_Collections"' in r.text
     assert 'value="metadata"' in r.text and 'value="07_Metadata"' in r.text
     assert 'value="music"' in r.text and 'value="video"' in r.text
@@ -365,12 +373,19 @@ def test_categorize_conflict_message_keeps_item(sample_client):
             "platform": "Amiga",
             "kind": "collection",
             "group": "01_Collections",
+            "target_device": "Pi400",
         },
     )
     assert r.status_code == 200
     assert 'class="flash error"' in r.text
     assert "target already exists" in r.text
     assert 'name="item" value="lone.zip"' in r.text
+    assert r.text.count('<li class="inbound-item has-error">') == 1
+    assert 'value="Amiga"' in r.text
+    assert '<option value="collection" selected>' in r.text
+    assert '<option value="01_Collections" selected>' in r.text
+    assert 'value="Pi400"' in r.text
+    assert r.text.count('value=""') >= 4
     assert (cfg.inbound_dir / "lone.zip").is_file()
     assert sentinel.read_text(encoding="utf-8") == "existing"
 
@@ -384,10 +399,16 @@ def test_categorize_validation_error_message(sample_client):
             "platform": "../escape",
             "kind": "collection",
             "group": "01_Collections",
+            "target_device": "Pi400",
         },
     )
     assert r.status_code == 200
     assert "platform contains invalid characters" in r.text
+    assert r.text.count('<li class="inbound-item has-error">') == 1
+    assert 'value="../escape"' in r.text
+    assert '<option value="collection" selected>' in r.text
+    assert '<option value="01_Collections" selected>' in r.text
+    assert 'value="Pi400"' in r.text
     assert (cfg.inbound_dir / "lone.zip").is_file()
 
 

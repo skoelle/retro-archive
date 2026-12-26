@@ -647,14 +647,39 @@ footer a {
   color: var(--info-fg);
 }
 
-.inbound-form,
-.search-form {
+.inbound-item.has-error {
+  border-color: var(--warn-fg);
+  box-shadow: 0 0 0 1px var(--warn-fg);
+}
+
+.inbound-form {
   display: grid;
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+  padding: 0.8rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.inbound-form-fields {
+  display: grid;
+  grid-template-columns: 1fr;
   gap: 0.65rem;
-  margin-top: 0.75rem;
+}
+
+.inbound-form-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.inbound-form-actions .button {
+  min-width: 8rem;
 }
 
 .search-form {
+  display: grid;
+  gap: 0.65rem;
   margin: 0 0 1.25rem;
 }
 
@@ -666,14 +691,25 @@ footer a {
 }
 
 @media (min-width: 640px) {
-  .inbound-form {
-    grid-template-columns: 1.2fr 1fr 1.2fr 1fr auto;
-    align-items: end;
+  .inbound-form-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .search-form {
     grid-template-columns: 2fr 1fr 1fr 1fr auto;
     align-items: end;
+  }
+}
+
+@media (min-width: 1100px) {
+  .inbound-form-fields {
+    grid-template-columns: 1.1fr 0.9fr 1.35fr 1fr;
+  }
+}
+
+@media (max-width: 639px) {
+  .inbound-form-actions .button {
+    width: 100%;
   }
 }
 
@@ -686,18 +722,38 @@ footer a {
   font-weight: 600;
 }
 
+.inbound-form .field-hint {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
+.inbound-form .inbound-device-field.is-required .field-hint {
+  color: var(--warn-fg);
+  font-weight: 700;
+}
+
 .inbound-form input,
 .inbound-form select,
 .search-form input,
 .search-form select {
   width: 100%;
-  padding: 0.4rem 0.5rem;
+  padding: 0.45rem 0.55rem;
   border: 1px solid var(--line);
   border-radius: 0.35rem;
-  background: var(--bg);
+  background: var(--card);
   color: var(--fg);
   font: inherit;
   font-size: 0.95rem;
+}
+
+.inbound-form input:focus-visible,
+.inbound-form select:focus-visible,
+.search-form input:focus-visible,
+.search-form select:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .result-count {

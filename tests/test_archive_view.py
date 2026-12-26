@@ -46,6 +46,22 @@ def test_group_info_maps_codes_names_icons_and_families():
     assert root["key"] == "other"
 
 
+def test_build_group_choices_groups_readable_taxonomy_options():
+    families = archive_view.build_group_choices(
+        ["01_Collections", "02_Games", "11_Device_Images", "51_BBS"]
+    )
+    assert [family["key"] for family in families] == ["0x", "1x", "5x"]
+    assert families[0]["title"] == "Groups 01–09"
+    assert [group["value"] for group in families[0]["groups"]] == [
+        "01_Collections",
+        "02_Games",
+    ]
+    assert families[0]["groups"][0]["code"] == "01"
+    assert families[0]["groups"][0]["name"] == "Collections"
+    assert families[1]["groups"][0]["value"] == "11_Device_Images"
+    assert families[2]["groups"][0]["code"] == "51"
+
+
 def test_build_group_overview_nests_platforms_and_totals():
     rows = [
         {

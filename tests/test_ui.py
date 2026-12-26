@@ -205,7 +205,11 @@ def test_job_title_is_escaped(client):
 
 @pytest.mark.parametrize(
     ("path", "content_type"),
-    [("/static/style.css", "text/css"), ("/static/favicon.svg", "image/svg+xml")],
+    [
+        ("/static/style.css", "text/css"),
+        ("/static/favicon.svg", "image/svg+xml"),
+        ("/static/inbound.js", "javascript"),
+    ],
 )
 def test_static_assets(client, path, content_type):
     r = client.get(path)

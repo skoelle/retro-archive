@@ -218,8 +218,12 @@ Open `/inbound` to categorize items in `_inbound/`:
 - `_inbound/` is created at startup and recreated on demand before every download and
   whenever `/inbound` is read, so it can recover if removed while the app is running.
 - Pick a platform (suggestions come from indexed entries), a kind and a target group,
-  then **Categorize**. An optional **Target device** field uses existing indexed
-  target devices as suggestions; leaving it empty stores no target device.
+  then **Categorize**. Group choices show readable `01 Collections`-style labels grouped
+  by digit family, and kind labels are readable; explicit placeholders prevent accidental
+  first-option selection. Selecting `device_installation` automatically selects
+  `12_Device_Installations` (and vice versa), and **Target device** is marked required for
+  device installations while remaining optional otherwise. On errors the affected item
+  keeps all submitted values and is highlighted, so only the problem needs fixing.
 - A single file is wrapped into a new folder named after its stem and keeps its original
   filename; a folder is moved with its contents. Leading `_`, `.` and spaces are removed
   from the target entry folder name so the scanner indexes it; if nothing remains, the

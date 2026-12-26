@@ -32,23 +32,26 @@
   {% if items %}
   <ul class="inbound-list">
     {% for item in items %}
-    <li class="inbound-item">
-      <div class="item-head">
-        <span class="badge item-kind {{ 'folder' if item.is_dir else 'file' }}">{{ 'folder' if item.is_dir else 'file' }}</span>
-        <span class="item-name">{{ item.name }}</span>
+    {% set is_failed = form and form.get("item") == item.name %}
+    <li class="inbound-item{% if is_failed %} has-error{% endif %}">
+      <div class="inbound-item-head">
+        <div class="item-head">
+          <span class="badge item-kind {{ 'folder' if item.is_dir else 'file' }}">{{ 'folder' if item.is_dir else 'file' }}</span>
+          <span class="item-name">{{ item.name }}</span>
+        </div>
+        <p class="item-meta">
+          <span>{{ item.size_bytes | human_bytes }}</span>
+          <span title="{{ item.modified_at }}">{{ item.modified_at | human_age }}</span>
+          <span class="item-source">
+            Source:
+            {% if item.source_url %}
+            <a href="{{ item.source_url }}" rel="noreferrer noopener" target="_blank">{{ item.source_title or item.source_url }}</a>
+            {% else %}
+            Imported
+            {% endif %}
+          </span>
+        </p>
       </div>
-      <p class="item-meta">
-        <span>{{ item.size_bytes | human_bytes }}</span>
-        <span title="{{ item.modified_at }}">{{ item.modified_at | human_age }}</span>
-        <span class="item-source">
-          Source:
-          {% if item.source_url %}
-          <a href="{{ item.source_url }}" rel="noreferrer noopener" target="_blank">{{ item.source_title or item.source_url }}</a>
-          {% else %}
-          Imported
-          {% endif %}
-        </span>
-      </p>
       <form
         class="inbound-form"
         method="post"
@@ -56,46 +59,59 @@
         hx-post="/inbound/categorize"
         hx-target="#inbound-panel"
         hx-swap="outerHTML"
+        data-inbound-form
       >
         <input type="hidden" name="item" value="{{ item.name }}">
-        <label>
-          Platform
-          <input
-            type="text"
-            name="platform"
-            list="platform-options"
-            maxlength="150"
-            required
-            placeholder="e.g. Amiga"
-          >
-        </label>
-        <label>
-          Kind
-          <select name="kind" required>
-            {% for value in kinds %}
-            <option value="{{ value }}">{{ value }}</option>
-            {% endfor %}
-          </select>
-        </label>
-        <label>
-          Target group
-          <select name="group" required>
-            {% for value in groups %}
-            <option value="{{ value }}">{{ value }}</option>
-            {% endfor %}
-          </select>
-        </label>
-        <label>
-          Target device (optional)
-          <input
-            type="text"
-            name="target_device"
-            list="device-options"
-            maxlength="100"
-            placeholder="e.g. MiSTer"
-          >
-        </label>
-        <button type="submit" class="button">Categorize</button>
+        <div class="inbound-form-fields">
+          <label>
+            Platform
+            <input
+              type="text"
+              name="platform"
+              value="{{ form.get('platform', '') if is_failed else '' }}"
+              list="platform-options"
+              maxlength="150"
+              required
+              placeholder="e.g. Amiga"
+            >
+          </label>
+          <label>
+            Kind
+            <select name="kind" required>
+              <option value="" disabled {% if not is_failed or not form.get("kind") %}selected{% endif %}>Select kind</option>
+              {% for option in kind_options %}
+              <option value="{{ option.value }}" {% if is_failed and form.get("kind") == option.value %}selected{% endif %}>{{ option.label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>
+            Target group
+            <select name="group" required>
+              <option value="" disabled {% if not is_failed or not form.get("group") %}selected{% endif %}>Select target group</option>
+              {% for family in group_families %}
+              <optgroup label="{{ family.key }} · {{ family.title }}">
+                {% for group in family.groups %}
+                <option value="{{ group.value }}" {% if is_failed and form.get("group") == group.value %}selected{% endif %}>{{ group.code }} {{ group.name }}</option>
+                {% endfor %}
+              </optgroup>
+              {% endfor %}
+            </select>
+          </label>
+          <label class="inbound-device-field">
+            <span>Target device <small class="field-hint" data-device-hint>optional</small></span>
+            <input
+              type="text"
+              name="target_device"
+              value="{{ form.get('target_device', '') if is_failed else '' }}"
+              list="device-options"
+              maxlength="100"
+              placeholder="e.g. MiSTer"
+            >
+          </label>
+        </div>
+        <div class="inbound-form-actions">
+          <button type="submit" class="button">Categorize</button>
+        </div>
       </form>
     </li>
     {% endfor %}

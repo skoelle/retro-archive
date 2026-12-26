@@ -60,6 +60,28 @@ templates.env.filters["human_age"] = human_age
 SEARCH_LIMIT = 50
 ARCHIVE_LIMIT = 50
 _RETURN_PATHS = ("/search", "/archive")
+_KIND_LABELS = {
+    "collection": "Collection",
+    "game": "Game",
+    "roms": "ROMs",
+    "device_image": "Device image",
+    "device_installation": "Device installation",
+    "emulator": "Emulator",
+    "magazine": "Magazine",
+    "metadata": "Metadata",
+    "book": "Book",
+    "documentation": "Documentation",
+    "tool": "Tool",
+    "music": "Music",
+    "video": "Video",
+    "photos": "Photos",
+    "savegame": "Savegame",
+    "other": "Other",
+}
+_KIND_OPTIONS = [
+    {"value": value, "label": _KIND_LABELS.get(value, value.replace("_", " ").capitalize())}
+    for value in ENTRY_KINDS
+]
 
 
 def _clean_return_to(value: str) -> str:
@@ -403,14 +425,18 @@ def _inbound_context(
     message: str | None = None,
     error: str | None = None,
     device_options: list[str] | None = None,
+    form: dict[str, str] | None = None,
 ) -> dict[str, object]:
     return {
         "title": "Retro Archive",
         "items": items,
         "kinds": ENTRY_KINDS,
+        "kind_options": _KIND_OPTIONS,
         "groups": TAXONOMY_GROUPS,
+        "group_families": archive_view.build_group_choices(list(TAXONOMY_GROUPS)),
         "platforms": search.list_platforms(),
         "devices": device_options if device_options is not None else search.list_devices(),
+        "form": form or {},
         "message": message,
         "error": error,
     }
@@ -677,6 +703,13 @@ def create_app(
         st = request.app.state
         message: str | None = None
         error: str | None = None
+        form = {
+            "item": item,
+            "platform": platform,
+            "kind": kind,
+            "group": group,
+            "target_device": target_device,
+        }
         try:
             result = await categorize_item(
                 st.settings, st.aria2, item, platform, kind, group, target_device
@@ -704,6 +737,7 @@ def create_app(
                 message,
                 error,
                 device_options=search.list_devices(),
+                form=form if error else None,
             ),
         )
 
