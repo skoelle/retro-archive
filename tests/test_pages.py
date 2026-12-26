@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db, sidecar
+from app import archive_view, db, sidecar
 from app.config import Settings
 from app.main import create_app
 
@@ -481,8 +481,13 @@ def test_archive_page_groups_entries_nav_and_htmx(sample_client):
     assert 'data-group="02_Games"' in r.text
     assert 'data-group="11_Device_Images"' in r.text
     assert 'data-group="81_Misc_Emulators"' in r.text
+    amiga_anchor = archive_view.platform_anchor("01_Collections", "Amiga")
     assert 'href="/archive?group=01_Collections#archive-entries"' in r.text
-    assert 'href="/archive?group=01_Collections&amp;platform=Amiga#archive-entries"' in r.text
+    assert (
+        f'href="/archive?group=01_Collections&amp;platform=Amiga#{amiga_anchor}"'
+        in r.text
+    )
+    assert f'id="{amiga_anchor}"' in r.text
     assert 'href="/archive?group=81_Misc_Emulators#archive-entries"' in r.text
     assert 'class="group-title-link"' in r.text
     assert 'id="archive-entries"' in r.text
@@ -634,9 +639,18 @@ def test_archive_platform_highlight_without_filtering(sample_client):
             ],
         )
 
+    atari_anchor = archive_view.platform_anchor("01_Collections", "Atari ST")
+    unassigned_anchor = archive_view.platform_anchor("01_Collections", "")
+    amiga_anchor = archive_view.platform_anchor("01_Collections", "Amiga")
     overview = client.get("/partials/archive")
-    assert 'href="/archive?group=01_Collections&amp;platform=Atari%20ST#archive-entries"' in overview.text
-    assert 'href="/archive?group=01_Collections&amp;platform=#archive-entries"' in overview.text
+    assert (
+        f'href="/archive?group=01_Collections&amp;platform=Atari%20ST#{atari_anchor}"'
+        in overview.text
+    )
+    assert (
+        f'href="/archive?group=01_Collections&amp;platform=#{unassigned_anchor}"'
+        in overview.text
+    )
 
     highlighted = client.get(
         "/partials/archive", params={"group": "01_Collections", "platform": "Amiga"}
@@ -650,6 +664,7 @@ def test_archive_platform_highlight_without_filtering(sample_client):
     assert "highlighted platform Amiga" in highlighted.text
     assert "Clear highlight" in highlighted.text
     assert 'href="/archive?group=01_Collections#archive-entries"' in highlighted.text
+    assert f'id="{amiga_anchor}"' in highlighted.text
     assert highlighted.text.count('aria-current="true"') == 1
     assert highlighted.text.count("platform-highlight") == 1
     assert 'class="archive-group active"' in highlighted.text
@@ -674,6 +689,7 @@ def test_archive_platform_highlight_without_filtering(sample_client):
     assert "No Platform" in unassigned.text
     assert "highlighted platform Unassigned" in unassigned.text
     assert "Clear highlight" in unassigned.text
+    assert f'id="{unassigned_anchor}"' in unassigned.text
     assert unassigned.text.count('aria-current="true"') == 1
     assert unassigned.text.count("platform-highlight") == 1
 
@@ -687,6 +703,44 @@ def test_archive_platform_highlight_without_filtering(sample_client):
     )
     assert "No entries in this group." in empty.text
     assert "group and platform" not in empty.text
+
+
+def test_archive_platform_link_jumps_to_later_page(sample_client):
+    client, _cfg, _fake = sample_client
+    with db.session_scope() as conn:
+        conn.executemany(
+            "INSERT INTO entries (path, folder_name, title, kind, platform, size_bytes) "
+            "VALUES (?, ?, ?, 'collection', 'Amiga', 0)",
+            [
+                (
+                    f"01_Collections/Amiga/Bulk{index:02d}",
+                    f"Bulk{index:02d}",
+                    f"Bulk {index:02d}",
+                )
+                for index in range(55)
+            ],
+        )
+        conn.execute(
+            "INSERT INTO entries (path, folder_name, title, kind, platform, size_bytes) "
+            "VALUES ('01_Collections/Atari ST/AtariDemo', 'AtariDemo', "
+            "'Atari Demo', 'collection', 'Atari ST', 0)"
+        )
+
+    atari_anchor = archive_view.platform_anchor("01_Collections", "Atari ST")
+    overview = client.get("/partials/archive")
+    assert (
+        f'href="/archive?offset=50&amp;group=01_Collections'
+        f'&amp;platform=Atari%20ST#{atari_anchor}"'
+        in overview.text
+    )
+
+    target_page = client.get(
+        "/partials/archive",
+        params={"offset": 50, "group": "01_Collections", "platform": "Atari ST"},
+    )
+    assert f'id="{atari_anchor}"' in target_page.text
+    assert "platform-highlight" in target_page.text
+    assert "Atari Demo" in target_page.text
 
 
 def test_admin_rescan_runs_in_background_and_updates_counters(

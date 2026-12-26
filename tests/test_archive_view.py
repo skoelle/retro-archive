@@ -126,10 +126,33 @@ def test_build_group_overview_nests_platforms_and_totals():
     assert collections["entry_count"] == 3
     assert collections["total_bytes"] == 350
     assert collections["platforms"] == [
-        {"platform": "Amiga", "entry_count": 2, "total_bytes": 300},
-        {"platform": "Atari ST", "entry_count": 1, "total_bytes": 50},
+        {
+            "platform": "Amiga",
+            "entry_count": 2,
+            "total_bytes": 300,
+            "anchor": archive_view.platform_anchor("01_Collections", "Amiga"),
+            "first_offset": 0,
+        },
+        {
+            "platform": "Atari ST",
+            "entry_count": 1,
+            "total_bytes": 50,
+            "anchor": archive_view.platform_anchor("01_Collections", "Atari ST"),
+            "first_offset": 2,
+        },
     ]
+    assert families[0]["groups"][1]["platforms"][0]["first_offset"] == 0
     assert families[-1]["groups"][0]["name"] == "Root"
+
+
+def test_platform_anchor_is_stable_and_safe():
+    first = archive_view.platform_anchor("01_Collections", "Atari ST")
+    again = archive_view.platform_anchor("01_Collections", "Atari ST")
+    assert first == again
+    assert first.startswith("platform-")
+    assert first.removeprefix("platform-").isalnum()
+    assert first != archive_view.platform_anchor("01_Collections", "Amiga")
+    assert first != archive_view.platform_anchor("02_Games", "Atari ST")
 
 
 def test_build_entry_families_nests_groups_and_platform_sections():
@@ -166,4 +189,7 @@ def test_build_entry_families_nests_groups_and_platform_sections():
         "Atari ST",
     ]
     assert collections["platforms"][0]["items"] == [{"title": "AmigaVision"}]
+    assert collections["platforms"][1]["anchor"] == archive_view.platform_anchor(
+        "01_Collections", "Atari ST"
+    )
     assert families[2]["groups"][0]["icon"] == "bbs"

@@ -62,10 +62,11 @@
             <ul class="platform-list">
               {% for platform in item.platforms %}
               {% set platform_logo = logo_catalog.platform_url(platform.platform) if platform.platform else None %}
+              {% set platform_offset = (platform.first_offset // limit) * limit %}
               <li>
                 <a
                   class="platform-link"
-                  href="/archive?group={{ item.group | urlencode }}&amp;platform={{ platform.platform | urlencode }}#archive-entries"
+                  href="/archive?{% if platform_offset %}offset={{ platform_offset }}&amp;{% endif %}group={{ item.group | urlencode }}&amp;platform={{ platform.platform | urlencode }}#{{ platform.anchor }}"
                   {% if item.group == current_group and current_platform is not none and platform.platform == current_platform %}aria-current="true"{% endif %}
                 >
                   <span class="platform-label">
@@ -118,7 +119,7 @@
           </div>
           {% for platform in group.platforms %}
           {% set platform_logo = logo_catalog.platform_url(platform.platform) if platform.platform else None %}
-          <h5 class="archive-group-heading{% if current_group and current_platform is not none and group.group == current_group and platform.platform == current_platform %} platform-highlight{% endif %}" id="group-{{ family_index }}-{{ group_index }}-{{ loop.index }}">
+          <h5 class="archive-group-heading{% if current_group and current_platform is not none and group.group == current_group and platform.platform == current_platform %} platform-highlight{% endif %}" id="{{ platform.anchor }}">
             {% if platform_logo %}<img class="entity-logo group-logo" src="{{ platform_logo }}" alt="" width="18" height="18">{% endif %}
             {{ platform.platform or "Unassigned" }}
           </h5>

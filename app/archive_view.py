@@ -3,6 +3,7 @@
 """Builds hierarchical group view models for the archive UI."""
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
 _GROUP_ICONS = {
@@ -24,6 +25,12 @@ _GROUP_ICONS = {
     "91": "media",
     "92": "photos",
 }
+
+
+def platform_anchor(group_name: str, platform: str) -> str:
+    """Return a stable HTML id for a group/platform section."""
+    raw = f"{group_name or ''}\0{platform or ''}".encode("utf-8")
+    return f"platform-{hashlib.sha256(raw).hexdigest()[:12]}"
 
 
 def _family(code: str) -> dict[str, Any]:
@@ -59,6 +66,7 @@ def build_group_overview(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Group flat group/platform rows into digit-range families and group blocks."""
     families: dict[str, dict[str, Any]] = {}
     groups: dict[str, dict[str, Any]] = {}
+    next_offsets: dict[str, int] = {}
     for row in rows:
         info = group_info(row.get("group", ""))
         family_key = info["key"]
@@ -90,13 +98,18 @@ def build_group_overview(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         family["total_bytes"] += total_bytes
         group["entry_count"] += entry_count
         group["total_bytes"] += total_bytes
+        platform = str(row.get("platform") or "")
+        first_offset = next_offsets.get(raw_group, 0)
         group["platforms"].append(
             {
-                "platform": str(row.get("platform") or ""),
+                "platform": platform,
                 "entry_count": entry_count,
                 "total_bytes": total_bytes,
+                "anchor": platform_anchor(raw_group, platform),
+                "first_offset": first_offset,
             }
         )
+        next_offsets[raw_group] = first_offset + entry_count
     return sorted(families.values(), key=lambda item: (item["sort"], item["key"]))
 
 
@@ -122,9 +135,11 @@ def build_entry_families(sections: list[dict[str, Any]]) -> list[dict[str, Any]]
             group = {**info, "platforms": []}
             groups[raw_group] = group
             family["groups"].append(group)
+        platform = str(section.get("platform") or "")
         group["platforms"].append(
             {
-                "platform": str(section.get("platform") or ""),
+                "platform": platform,
+                "anchor": platform_anchor(raw_group, platform),
                 "items": section.get("items") or [],
             }
         )

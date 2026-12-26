@@ -385,8 +385,9 @@ group and platform with entry counts and accumulated size, and lists entries wit
 device badge (when set), guide badge, path, size, tags and notes (50 per page with
 Previous/Next controls). Clicking a group card filters the listing to that group with an
 **All entries** reset link. Clicking a group name filters to the whole group; clicking a
-platform row keeps all group entries visible and only highlights that platform in the
-overview and entry list. The highlight stays active through pagination and can be
+platform row keeps all group entries visible, highlights that platform in the overview
+and entry list, and jumps directly to its heading (including the correct later page for
+large groups). The highlight stays active through pagination and can be
 removed with **Clear highlight** while keeping the group, or together with the group via
 **All entries**. Clicking an entry opens its detail page with metadata, the contents
 browser and the getting started guide; **Edit metadata** remains its own action.
