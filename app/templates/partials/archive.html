@@ -1,12 +1,18 @@
 {% from "partials/group_icon.html" import group_icon %}
 <div id="archive-panel">
   {% set current_group = group %}
+  {% set current_platform = platform %}
   {% set group_query = ('&group=' ~ (current_group | urlencode)) if current_group else '' %}
+  {% set platform_query = ('&platform=' ~ (current_platform | urlencode)) if current_platform is not none else '' %}
+  {% set filter_query = group_query ~ platform_query %}
   <div class="section-head">
     <p class="muted">
       {{ result.total }} entr{{ 'y' if result.total == 1 else 'ies' }} indexed.
       &middot; Archive total: {{ archive_total_bytes | human_bytes }}.
-      {% if current_group %} &middot; group {{ current_group }} &middot; <a href="/archive#archive-entries">All entries</a>{% endif %}
+      {% if current_group %} &middot; group {{ current_group }}{% endif %}
+      {% if current_platform is not none %} &middot; platform {{ current_platform or "Unassigned" }}{% endif %}
+      {% if current_group and current_platform is not none %} &middot; <a href="/archive?group={{ current_group | urlencode }}#archive-entries">Clear platform</a>{% endif %}
+      {% if current_group or current_platform is not none %} &middot; <a href="/archive#archive-entries">All entries</a>{% endif %}
     </p>
   </div>
 
@@ -40,7 +46,13 @@
               {{ group_icon(item.icon, item.code) }}
               <div class="group-title">
                 {% if item.code %}<span class="group-code">{{ item.code }}</span>{% endif %}
-                <h4 class="group-name" id="group-card-{{ family_index }}-{{ loop.index }}">{{ item.name }}</h4>
+                <h4 class="group-name" id="group-card-{{ family_index }}-{{ loop.index }}">
+                  <a
+                    class="group-title-link"
+                    href="/archive?group={{ item.group | urlencode }}#archive-entries"
+                    {% if item.group == current_group and current_platform is none %}aria-current="true"{% endif %}
+                  >{{ item.name }}</a>
+                </h4>
               </div>
               <div class="group-stats">
                 <span class="group-count">{{ item.entry_count }} {{ "entry" if item.entry_count == 1 else "entries" }}</span>
@@ -53,8 +65,8 @@
               <li>
                 <a
                   class="platform-link"
-                  href="/archive?group={{ item.group | urlencode }}#archive-entries"
-                  {% if item.group == current_group %}aria-current="true"{% endif %}
+                  href="/archive?group={{ item.group | urlencode }}&amp;platform={{ platform.platform | urlencode }}#archive-entries"
+                  {% if item.group == current_group and current_platform is not none and platform.platform == current_platform %}aria-current="true"{% endif %}
                 >
                   <span class="platform-label">
                     {% if platform_logo %}<img class="entity-logo group-logo" src="{{ platform_logo }}" alt="" width="18" height="18">{% endif %}
@@ -154,8 +166,8 @@
       {% if offset > 0 %}
       <a
         class="button secondary"
-        href="/archive?offset={{ prev_offset }}{{ group_query }}"
-        hx-get="/partials/archive?offset={{ prev_offset }}{{ group_query }}"
+        href="/archive?offset={{ prev_offset }}{{ filter_query }}"
+        hx-get="/partials/archive?offset={{ prev_offset }}{{ filter_query }}"
         hx-target="#archive-panel"
         hx-swap="outerHTML"
       >Previous</a>
@@ -163,8 +175,8 @@
       {% if offset + result["items"]|length < result.total %}
       <a
         class="button secondary"
-        href="/archive?offset={{ next_offset }}{{ group_query }}"
-        hx-get="/partials/archive?offset={{ next_offset }}{{ group_query }}"
+        href="/archive?offset={{ next_offset }}{{ filter_query }}"
+        hx-get="/partials/archive?offset={{ next_offset }}{{ filter_query }}"
         hx-target="#archive-panel"
         hx-swap="outerHTML"
       >Next</a>
@@ -173,7 +185,11 @@
     {% endif %}
     {% else %}
     <p class="empty">
-      {% if current_group %}No entries in this group.{% elif result.total and offset > 0 %}No entries on this page.{% else %}No entries indexed yet.{% endif %}
+      {% if current_group and current_platform is not none %}No entries in this group and platform.
+      {% elif current_group %}No entries in this group.
+      {% elif current_platform is not none %}No entries in this platform.
+      {% elif result.total and offset > 0 %}No entries on this page.
+      {% else %}No entries indexed yet.{% endif %}
     </p>
     {% endif %}
   </section>

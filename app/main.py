@@ -89,10 +89,14 @@ def _archive_context(
     offset: int,
     updated: str = "",
     group: str = "",
+    platform: str | None = None,
 ) -> dict[str, object]:
     offset = max(offset, 0)
     group = group.strip() if isinstance(group, str) else ""
-    result = search.archive_entries(limit=ARCHIVE_LIMIT, offset=offset, group=group)
+    platform_filter = platform.strip() if isinstance(platform, str) else None
+    result = search.archive_entries(
+        limit=ARCHIVE_LIMIT, offset=offset, group=group, platform=platform_filter
+    )
     groups = search.archive_groups()
     return {
         "title": "Retro Archive",
@@ -102,6 +106,7 @@ def _archive_context(
         "entry_families": archive_view.build_entry_families(result["sections"]),
         "result": result,
         "group": group,
+        "platform": platform_filter,
         "offset": offset,
         "limit": ARCHIVE_LIMIT,
         "updated": updated,
@@ -720,12 +725,18 @@ def create_app(
 
     @app.get("/archive", response_class=HTMLResponse)
     async def archive_page(
-        request: Request, offset: int = 0, updated: str = "", group: str = ""
+        request: Request,
+        offset: int = 0,
+        updated: str = "",
+        group: str = "",
+        platform: str | None = None,
     ) -> HTMLResponse:
         return templates.TemplateResponse(
             request,
             "archive.html",
-            _archive_context(request, offset, updated, group=group),
+            _archive_context(
+                request, offset, updated, group=group, platform=platform
+            ),
         )
 
     @app.get("/admin", response_class=HTMLResponse)
@@ -1016,12 +1027,15 @@ def create_app(
 
     @app.get("/partials/archive", response_class=HTMLResponse)
     async def archive_partial(
-        request: Request, offset: int = 0, group: str = ""
+        request: Request,
+        offset: int = 0,
+        group: str = "",
+        platform: str | None = None,
     ) -> HTMLResponse:
         return templates.TemplateResponse(
             request,
             "partials/archive.html",
-            _archive_context(request, offset, group=group),
+            _archive_context(request, offset, group=group, platform=platform),
         )
 
     @app.post("/admin/rescan", response_class=HTMLResponse)

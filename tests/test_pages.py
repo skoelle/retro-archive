@@ -482,7 +482,9 @@ def test_archive_page_groups_entries_nav_and_htmx(sample_client):
     assert 'data-group="11_Device_Images"' in r.text
     assert 'data-group="81_Misc_Emulators"' in r.text
     assert 'href="/archive?group=01_Collections#archive-entries"' in r.text
+    assert 'href="/archive?group=01_Collections&amp;platform=Amiga#archive-entries"' in r.text
     assert 'href="/archive?group=81_Misc_Emulators#archive-entries"' in r.text
+    assert 'class="group-title-link"' in r.text
     assert 'id="archive-entries"' in r.text
     for text in (
         "AmigaVision 2024",
@@ -579,6 +581,13 @@ def test_archive_pagination(sample_client):
     )
     assert "Extra 50" in grouped_second.text
 
+    platform_filtered = client.get(
+        "/partials/archive",
+        params={"group": "99_Extra", "platform": "Platform", "offset": 50},
+    )
+    assert "51 entries indexed." in platform_filtered.text
+    assert "offset=0&amp;group=99_Extra&amp;platform=Platform" in platform_filtered.text
+
 
 def test_archive_group_filter_and_empty_group(sample_client):
     client, _cfg, _fake = sample_client
@@ -601,6 +610,74 @@ def test_archive_group_filter_and_empty_group(sample_client):
     assert empty.status_code == 200
     assert "No entries in this group." in empty.text
     assert "All entries" in empty.text
+
+
+def test_archive_platform_filter_and_unassigned(sample_client):
+    client, _cfg, _fake = sample_client
+    with db.session_scope() as conn:
+        conn.executemany(
+            "INSERT INTO entries (path, folder_name, title, kind, platform, size_bytes) "
+            "VALUES (?, ?, ?, 'collection', ?, 0)",
+            [
+                (
+                    "01_Collections/Atari ST/AtariDemo",
+                    "AtariDemo",
+                    "Atari Demo",
+                    "Atari ST",
+                ),
+                (
+                    "01_Collections/General/NoPlatform",
+                    "NoPlatform",
+                    "No Platform",
+                    "",
+                ),
+            ],
+        )
+
+    overview = client.get("/partials/archive")
+    assert 'href="/archive?group=01_Collections&amp;platform=Atari%20ST#archive-entries"' in overview.text
+    assert 'href="/archive?group=01_Collections&amp;platform=#archive-entries"' in overview.text
+
+    filtered = client.get(
+        "/partials/archive", params={"group": "01_Collections", "platform": "Amiga"}
+    )
+    assert filtered.status_code == 200
+    assert "1 entry indexed." in filtered.text
+    assert "AmigaVision 2024" in filtered.text
+    assert "Atari Demo" not in filtered.text
+    assert "group 01_Collections" in filtered.text
+    assert "platform Amiga" in filtered.text
+    assert "Clear platform" in filtered.text
+    assert 'href="/archive?group=01_Collections#archive-entries"' in filtered.text
+    assert filtered.text.count('aria-current="true"') == 1
+    assert 'class="archive-group active"' in filtered.text
+
+    unassigned = client.get(
+        "/partials/archive", params={"group": "01_Collections", "platform": ""}
+    )
+    assert "1 entry indexed." in unassigned.text
+    assert "No Platform" in unassigned.text
+    assert "AmigaVision 2024" not in unassigned.text
+    assert "platform Unassigned" in unassigned.text
+    assert "Clear platform" in unassigned.text
+
+    platform_only = client.get("/partials/archive", params={"platform": "Atari ST"})
+    assert "1 entry indexed." in platform_only.text
+    assert "Atari Demo" in platform_only.text
+    assert "platform Atari ST" in platform_only.text
+    assert "platform Unassigned" not in platform_only.text
+
+    empty = client.get(
+        "/partials/archive", params={"group": "02_Games", "platform": "Amiga"}
+    )
+    assert "No entries in this group and platform." in empty.text
+    assert "Clear platform" in empty.text
+
+    empty_platform = client.get(
+        "/partials/archive", params={"platform": "Commodore 64"}
+    )
+    assert "No entries in this platform." in empty_platform.text
+    assert "All entries" in empty_platform.text
 
 
 def test_admin_rescan_runs_in_background_and_updates_counters(
