@@ -692,6 +692,29 @@ def create_app(
             request, "partials/jobs.html", {"title": "Retro Archive", "jobs": jobs}
         )
 
+    @app.post("/jobs/{job_id}/cancel")
+    async def cancel_job(request: Request, job_id: int):
+        queue = request.app.state.queue
+        outcome = await queue.cancel(job_id)
+        if outcome == "not_found":
+            raise HTTPException(status_code=404, detail="Job not found.")
+        if outcome == "conflict":
+            raise HTTPException(
+                status_code=409,
+                detail="Only queued or running jobs can be cancelled.",
+            )
+        if outcome == "aria2_error":
+            raise HTTPException(
+                status_code=502,
+                detail="Could not stop aria2 download; job is still running.",
+            )
+        if request.headers.get("HX-Request") == "true":
+            jobs = queue.list_jobs()
+            return templates.TemplateResponse(
+                request, "partials/jobs.html", {"title": "Retro Archive", "jobs": jobs}
+            )
+        return RedirectResponse("/#downloads", status_code=303)
+
     @app.post("/jobs/{job_id}/dismiss")
     async def dismiss_job(request: Request, job_id: int):
         queue = request.app.state.queue

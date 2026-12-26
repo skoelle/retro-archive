@@ -69,6 +69,7 @@ class JobQueue:
         self._task: asyncio.Task[None] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._pending_removals: set[str] = set()
+        self._cancel_requested: set[int] = set()
         self._startup_cleanup_done = False
 
     async def start(self) -> None:
@@ -239,6 +240,81 @@ class JobQueue:
             log.info("dismissed job %s", job_id)
         return removed
 
+    @staticmethod
+    def _mark_cancelled_items(items: list[dict[str, Any]]) -> None:
+        for item in items:
+            if item["status"] not in TERMINAL_STATUSES:
+                item["status"] = "cancelled"
+                item["error"] = "cancelled by user"
+
+    async def cancel(self, job_id: int) -> str:
+        """Cancel a queued or running job without deleting partial files."""
+        with session_scope() as conn:
+            row = conn.execute(f"{_JOB_SELECT} WHERE id = ?", (job_id,)).fetchone()
+        if row is None:
+            return "not_found"
+        status = str(row["status"])
+        if status == "queued":
+            items = decode_job_items(row)
+            self._mark_cancelled_items(items)
+            with session_scope() as conn:
+                cur = conn.execute(
+                    "UPDATE jobs SET status = 'cancelled', error = ?, finished_at = ?, "
+                    "items = ?, category_status = NULL WHERE id = ? AND status = 'queued'",
+                    ("cancelled by user", utc_iso(), json.dumps(items), job_id),
+                )
+                cancelled = cur.rowcount > 0
+            if cancelled:
+                log.info("cancelled queued job %s", job_id)
+                self._cancel_requested.discard(job_id)
+                return "cancelled"
+            with session_scope() as conn:
+                row = conn.execute(f"{_JOB_SELECT} WHERE id = ?", (job_id,)).fetchone()
+            if row is None:
+                return "not_found"
+            status = str(row["status"])
+        if status != "running":
+            return "conflict"
+        items = decode_job_items(row)
+        gids = {str(value) for value in (row["gid"],) if value}
+        gids.update(str(item["gid"]) for item in items if item["gid"])
+        self._cancel_requested.add(job_id)
+        try:
+            for gid in sorted(gids):
+                try:
+                    await self.client.force_remove(gid)
+                except Aria2TransportError:
+                    raise
+                except Aria2Error as exc:
+                    log.info(
+                        "aria2 did not remove %s while cancelling job %s: %s",
+                        gid,
+                        job_id,
+                        exc,
+                    )
+        except Aria2TransportError as exc:
+            self._cancel_requested.discard(job_id)
+            log.warning("could not contact aria2 to cancel job %s: %s", job_id, exc)
+            return "aria2_error"
+        self._mark_cancelled_items(items)
+        with session_scope() as conn:
+            cur = conn.execute(
+                "UPDATE jobs SET status = 'cancelled', error = ?, finished_at = ?, "
+                "items = ?, category_status = NULL WHERE id = ? AND status = 'running'",
+                ("cancelled by user", utc_iso(), json.dumps(items), job_id),
+            )
+            updated = cur.rowcount > 0
+        if not updated:
+            self._cancel_requested.discard(job_id)
+            with session_scope() as conn:
+                row = conn.execute(
+                    f"{_JOB_SELECT} WHERE id = ?", (job_id,)
+                ).fetchone()
+            return "not_found" if row is None else "conflict"
+        log.info("cancelled running job %s", job_id)
+        self.notify()
+        return "cancelled"
+
     def _claim_next(self) -> dict[str, Any] | None:
         with session_scope() as conn:
             row = conn.execute(
@@ -264,6 +340,19 @@ class JobQueue:
         job_id = job["id"]
         log.info("started job %s", job_id)
         items = self._load_items(job_id)
+        if job_id in self._cancel_requested:
+            self._mark_cancelled_items(items)
+            self._save_items(
+                job_id,
+                items,
+                status="cancelled",
+                error="cancelled by user",
+                gid=job["gid"],
+                final=True,
+            )
+            self._cancel_requested.discard(job_id)
+            await self._categorize_job(job_id)
+            return True
         multi = len(items) > 1
         download_dir = self.settings.inbound_dir
         if multi:
@@ -292,10 +381,18 @@ class JobQueue:
                 await self._categorize_job(job_id)
                 return True
         current_gid = job["gid"]
+        cancelled = False
         try:
             for item in items:
                 if item["status"] in TERMINAL_STATUSES:
                     continue
+                if job_id in self._cancel_requested:
+                    cleanup_gid = item["gid"] or current_gid
+                    if cleanup_gid:
+                        await self._cleanup_gid(cleanup_gid)
+                    self._mark_cancelled_items(items)
+                    cancelled = True
+                    break
                 transport_failure = False
                 async for progress in run_job(
                     self.client,
@@ -307,6 +404,13 @@ class JobQueue:
                     transport_retry_timeout=self.transport_retry_timeout,
                     transport_retry_interval=self.transport_retry_interval,
                 ):
+                    if job_id in self._cancel_requested:
+                        cleanup_gid = item["gid"] or progress.gid or current_gid
+                        if cleanup_gid:
+                            await self._cleanup_gid(cleanup_gid)
+                        self._mark_cancelled_items(items)
+                        cancelled = True
+                        break
                     if progress.gid:
                         item["gid"] = progress.gid
                         current_gid = progress.gid
@@ -352,11 +456,14 @@ class JobQueue:
                             gid=current_gid,
                             final=False,
                         )
-                if transport_failure:
+                if cancelled or transport_failure:
                     break
-            final_status, _files, final_error = self._item_result(items)
-            if final_status is None:
-                final_status, final_error = "failed", "download did not complete"
+            if cancelled:
+                final_status, final_error = "cancelled", "cancelled by user"
+            else:
+                final_status, _files, final_error = self._item_result(items)
+                if final_status is None:
+                    final_status, final_error = "failed", "download did not complete"
             self._save_items(
                 job_id,
                 items,
@@ -365,6 +472,8 @@ class JobQueue:
                 gid=current_gid,
                 final=True,
             )
+            if cancelled:
+                self._cancel_requested.discard(job_id)
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001

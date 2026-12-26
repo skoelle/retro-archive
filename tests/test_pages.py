@@ -279,6 +279,48 @@ def test_dismiss_failed_job_via_htmx_and_redirect(client, cfg):
     assert [job["id"] for job in queue.list_jobs()] == [done["id"]]
 
 
+def test_cancel_job_via_htmx_redirect_and_conflicts(sample_client):
+    client, cfg, fake = sample_client
+    queue = client.app.state.queue
+    queued, _ = queue.enqueue("https://example.org/queued.zip", title="Queued")
+    running, _ = queue.enqueue("https://example.org/running.zip", title="Running")
+    done, _ = queue.enqueue("https://example.org/done.zip", title="Done")
+    fake.statuses["gid-run"] = {"gid": "gid-run", "status": "active"}
+    with db.session_scope() as conn:
+        conn.execute(
+            "UPDATE jobs SET status = 'running', gid = 'gid-run' WHERE id = ?",
+            (running["id"],),
+        )
+        conn.execute("UPDATE jobs SET status = 'done' WHERE id = ?", (done["id"],))
+    cfg.inbound_dir.mkdir(parents=True, exist_ok=True)
+    partial = cfg.inbound_dir / "partial.zip"
+    partial.write_bytes(b"partial")
+
+    cancelled = client.post(
+        f"/jobs/{queued['id']}/cancel", headers={"HX-Request": "true"}
+    )
+    assert cancelled.status_code == 200
+    assert "<html" not in cancelled.text
+    assert "Queued" in cancelled.text
+    assert "cancelled by user" in cancelled.text
+    assert {
+        job["id"]: job["status"] for job in queue.list_jobs()
+    }[queued["id"]] == "cancelled"
+
+    redirect = client.post(f"/jobs/{running['id']}/cancel", follow_redirects=False)
+    assert redirect.status_code == 303
+    assert redirect.headers["location"] == "/#downloads"
+    assert {
+        job["id"]: job["status"] for job in queue.list_jobs()
+    }[running["id"]] == "cancelled"
+    assert partial.read_bytes() == b"partial"
+
+    refused = client.post(f"/jobs/{done['id']}/cancel")
+    assert refused.status_code == 409
+    assert "Only queued or running jobs can be cancelled." in refused.text
+    assert client.post("/jobs/999999/cancel").status_code == 404
+
+
 def test_inbound_page_lists_items_and_htmx_forms(sample_client):
     client, _cfg, _fake = sample_client
     r = client.get("/inbound")

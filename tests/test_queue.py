@@ -594,6 +594,194 @@ def test_dismiss_only_removes_failed_and_cancelled_jobs(
         asyncio.run(client.aclose())
 
 
+def test_cancel_queued_job_keeps_files_and_allows_requeue(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    cfg.inbound_dir.mkdir(parents=True, exist_ok=True)
+    partial = cfg.inbound_dir / "partial.zip"
+    partial.write_bytes(b"partial")
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client)
+        try:
+            job, created = queue.enqueue(URL)
+            assert created
+            assert await queue.cancel(job["id"]) == "cancelled"
+            assert await queue.cancel(job["id"]) == "conflict"
+            final = queue.list_jobs()[0]
+            requeued, created_again = queue.enqueue(URL)
+            return job, final, requeued, created_again
+        finally:
+            await client.aclose()
+
+    original, final, requeued, created_again = asyncio.run(scenario())
+    assert final["id"] == original["id"]
+    assert final["status"] == "cancelled"
+    assert final["error"] == "cancelled by user"
+    assert final["finished_at"]
+    assert final["category_status"] is None
+    assert partial.read_bytes() == b"partial"
+    assert created_again and requeued["id"] != original["id"]
+
+
+def test_cancel_running_job_stops_aria2_and_keeps_partial_files(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.01)
+        task = None
+        try:
+            job, created = queue.enqueue(URL, title="Running")
+            assert created
+            task = asyncio.create_task(queue.process_one())
+            for _ in range(200):
+                current = queue.list_jobs()[0]
+                if current["status"] == "running" and current["gid"]:
+                    break
+                await asyncio.sleep(0.01)
+            partial = cfg.inbound_dir / "partial.zip"
+            partial.write_bytes(b"partial")
+            assert await queue.cancel(job["id"]) == "cancelled"
+            assert await asyncio.wait_for(task, timeout=2) is True
+            task = None
+            return job, queue.list_jobs()[0], partial
+        finally:
+            if task is not None:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+            await client.aclose()
+
+    original, final, partial = asyncio.run(scenario())
+    assert final["id"] == original["id"]
+    assert final["status"] == "cancelled"
+    assert final["error"] == "cancelled by user"
+    assert final["category_status"] is None
+    assert partial.read_bytes() == b"partial"
+    assert any(call["method"] == "aria2.forceRemove" for call in fake_aria2.calls)
+
+
+def test_cancel_running_multi_url_job_stops_remaining_urls(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    second = "https://example.org/second.zip"
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.01)
+        task = None
+        try:
+            job, created = queue.enqueue(URL, title="Pack", urls=[URL, second])
+            assert created
+            task = asyncio.create_task(queue.process_one())
+            for _ in range(200):
+                current = queue.list_jobs()[0]
+                if current["status"] == "running" and current["gid"]:
+                    break
+                await asyncio.sleep(0.01)
+            partial = cfg.inbound_dir / "Pack" / "part1.bin"
+            partial.write_bytes(b"part")
+            assert await queue.cancel(job["id"]) == "cancelled"
+            assert await asyncio.wait_for(task, timeout=2) is True
+            task = None
+            return job, queue.list_jobs()[0], partial
+        finally:
+            if task is not None:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+            await client.aclose()
+
+    original, final, partial = asyncio.run(scenario())
+    assert final["id"] == original["id"]
+    assert final["status"] == "cancelled"
+    assert final["error"] == "cancelled by user"
+    assert partial.read_bytes() == b"part"
+    add_uri_calls = [
+        call for call in fake_aria2.calls if call["method"] == "aria2.addUri"
+    ]
+    assert len(add_uri_calls) == 1
+
+
+def test_cancel_reports_transport_failure_and_keeps_job_running(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    fake_aria2.statuses["gid-1"] = _status("gid-1", "active")
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client)
+        try:
+            job, _ = queue.enqueue(URL)
+            with db.session_scope() as conn:
+                conn.execute(
+                    "UPDATE jobs SET status = 'running', gid = 'gid-1' WHERE id = ?",
+                    (job["id"],),
+                )
+            fake_aria2.method_transport_errors["aria2.forceRemove"] = httpx.ConnectError(
+                "aria2 down"
+            )
+            failed = await queue.cancel(job["id"])
+            still_running = queue.list_jobs()[0]
+            fake_aria2.method_transport_errors.pop("aria2.forceRemove", None)
+            succeeded = await queue.cancel(job["id"])
+            return failed, still_running, succeeded, queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    failed, still_running, succeeded, final = asyncio.run(scenario())
+    assert failed == "aria2_error"
+    assert still_running["status"] == "running"
+    assert succeeded == "cancelled"
+    assert final["status"] == "cancelled"
+    assert final["error"] == "cancelled by user"
+
+
+def test_cancel_rejects_finished_and_missing_jobs(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client)
+        try:
+            done, _ = queue.enqueue(URL)
+            failed, _ = queue.enqueue("https://example.org/failed.zip")
+            with db.session_scope() as conn:
+                conn.execute(
+                    "UPDATE jobs SET status = 'done' WHERE id = ?", (done["id"],)
+                )
+                conn.execute(
+                    "UPDATE jobs SET status = 'failed' WHERE id = ?", (failed["id"],)
+                )
+            return (
+                await queue.cancel(done["id"]),
+                await queue.cancel(failed["id"]),
+                await queue.cancel(999999),
+            )
+        finally:
+            await client.aclose()
+
+    assert asyncio.run(scenario()) == ("conflict", "conflict", "not_found")
+
+
 def test_enqueue_force_rules(tmp_path, clean_env, fake_aria2: FakeAria2):
     cfg = _settings(tmp_path)
     db.init_db(cfg.db_path)

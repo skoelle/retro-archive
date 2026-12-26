@@ -92,7 +92,11 @@ startup, active/waiting aria2 downloads that belong to no queued or running job 
 removed so restored aria2 sessions cannot continue untracked or parallel downloads.
 Failed and cancelled jobs can be removed from the list with **Dismiss**; this only
 deletes the job entry, never files, and leaves queued, running or completed jobs
-untouched.
+untouched. Queued and running jobs offer **Cancel** (running asks for confirmation);
+cancelling stops aria2 cooperatively but never deletes partial files, `.aria2` files
+or `_inbound/` folders. Categorized jobs show **Open entry**, and job times are shown
+as relative ages. The header stays sticky at the top while scrolling and uses a warm,
+theme-aware surface that separates it from the page background.
 
 ### Web form
 

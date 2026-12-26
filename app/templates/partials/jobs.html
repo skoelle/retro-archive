@@ -5,7 +5,19 @@
     <div class="job-head">
       <span class="badge job-status {{ job.status }}">{{ job.status }}</span>
       <span class="job-title">{{ job.title or job.url }}</span>
-      {% if job.status in ("failed", "cancelled") %}
+      {% if job.status in ("queued", "running") %}
+      <form
+        class="job-cancel"
+        method="post"
+        action="/jobs/{{ job.id }}/cancel"
+        hx-post="/jobs/{{ job.id }}/cancel"
+        hx-target="#job-list"
+        hx-swap="innerHTML"
+        {% if job.status == "running" %}hx-confirm="Cancel running download? Partial files remain in _inbound/."{% endif %}
+      >
+        <button type="submit" class="button secondary small">Cancel</button>
+      </form>
+      {% elif job.status in ("failed", "cancelled") %}
       <form
         class="job-dismiss"
         method="post"
@@ -29,7 +41,7 @@
       {% elif job.completed_bytes > 0 %}
       <span>{{ job.completed_bytes | human_bytes }}</span>
       {% endif %}
-      <span>added {{ job.created_at }}</span>
+      <span title="{{ job.created_at }}">added {{ job.created_at | human_age }}</span>
     </p>
     {% if job.error %}
     <p class="job-error">{{ job.error }}</p>
@@ -41,7 +53,7 @@
       <span class="badge category-status pending">{% if job.status == "done" %}categorizing{% else %}auto-categorize after download{% endif %}</span>
       {% elif job.category_status == "done" %}
       <span class="badge category-status done">categorized</span>
-      {% if job.category_path %}<span class="category-path">{{ job.category_path }}</span>{% endif %}
+      {% if job.category_path %}<a class="job-entry-link" href="/archive/entry?path={{ job.category_path | urlencode }}" title="{{ job.category_path }}">Open entry</a>{% endif %}
       {% elif job.category_status == "failed" %}
       <span class="badge category-status failed">categorization failed</span>
       {% endif %}

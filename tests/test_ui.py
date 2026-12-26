@@ -133,6 +133,8 @@ def test_jobs_partial_renders_statuses_and_progress(client):
     assert "removed from aria2" in r.text
     assert "https://example.org/untitled.zip" in r.text
     assert "No downloads yet" not in r.text
+    assert "added just now" in r.text
+    assert 'action="/jobs/' in r.text and "/cancel\"" in r.text
 
 
 def test_jobs_partial_renders_category_states(client):
@@ -187,12 +189,18 @@ def test_jobs_partial_renders_category_states(client):
     assert "01_Collections / Amiga / collection / Pi400" in r.text
     assert "categorized" in r.text
     assert "01_Collections/Amiga/categorized" in r.text
+    assert (
+        'href="/archive/entry?path=01_Collections/Amiga/categorized"'
+        in r.text
+    )
+    assert ">Open entry</a>" in r.text
+    assert "added just now" in r.text
     assert "categorization failed" in r.text
     assert "target already exists" in r.text
     assert pending["id"] != categorizing["id"]
 
 
-def test_dismiss_button_only_for_failed_and_cancelled_jobs(client):
+def test_job_actions_match_status(client):
     queue = client.app.state.queue
     ids: dict[str, int] = {}
     for status in ("queued", "running", "done", "failed", "cancelled"):
@@ -203,6 +211,13 @@ def test_dismiss_button_only_for_failed_and_cancelled_jobs(client):
             )
         ids[status] = job["id"]
     r = client.get("/partials/jobs")
+    for status in ("queued", "running"):
+        assert f'action="/jobs/{ids[status]}/cancel"' in r.text
+        assert f'hx-post="/jobs/{ids[status]}/cancel"' in r.text
+    assert r.text.count("hx-confirm=") == 1
+    assert "Cancel running download? Partial files remain in _inbound/." in r.text
+    for status in ("done", "failed", "cancelled"):
+        assert f"/jobs/{ids[status]}/cancel" not in r.text
     for status in ("failed", "cancelled"):
         assert f'action="/jobs/{ids[status]}/dismiss"' in r.text
         assert f'hx-post="/jobs/{ids[status]}/dismiss"' in r.text
@@ -234,6 +249,14 @@ def test_static_assets(client, path, content_type):
 
 def test_missing_static_asset_is_404(client):
     assert client.get("/static/missing.css").status_code == 404
+
+
+def test_sticky_header_and_theme_surface_styles(client):
+    css = client.get("/static/style.css").text
+    assert "position: sticky" in css
+    assert "scroll-padding-top" in css
+    assert "--header-bg:" in css
+    assert "box-shadow: 0 2px 10px var(--header-shadow)" in css
 
 
 def test_build_info_footer_admin_and_asset_version(tmp_path, clean_env, fake_aria2):
