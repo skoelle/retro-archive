@@ -7,7 +7,7 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
@@ -59,6 +59,24 @@ templates.env.filters["human_age"] = human_age
 
 SEARCH_LIMIT = 50
 ARCHIVE_LIMIT = 50
+_RETURN_PATHS = ("/search", "/archive")
+
+
+def _clean_return_to(value: str) -> str:
+    candidate = value.strip() if isinstance(value, str) else ""
+    if not candidate or len(candidate) > 2000:
+        return ""
+    if not candidate.startswith("/") or candidate.startswith("//") or "\\" in candidate:
+        return ""
+    if any(ord(char) < 32 or ord(char) == 127 for char in candidate):
+        return ""
+    try:
+        parsed = urlsplit(candidate)
+    except ValueError:
+        return ""
+    if parsed.scheme or parsed.netloc or parsed.path not in _RETURN_PATHS:
+        return ""
+    return candidate
 
 
 def _run_rescan(app_state: Any) -> None:
@@ -98,6 +116,14 @@ def _archive_context(
         platform_highlight = None
     result = search.archive_entries(limit=ARCHIVE_LIMIT, offset=offset, group=group)
     groups = search.archive_groups()
+    return_params: list[tuple[str, str]] = []
+    if group:
+        return_params.append(("group", group))
+    if platform_highlight is not None:
+        return_params.append(("platform", platform_highlight))
+    if offset > 0:
+        return_params.append(("offset", str(offset)))
+    return_to = "/archive" + (f"?{urlencode(return_params)}" if return_params else "")
     return {
         "title": "Retro Archive",
         "groups": groups,
@@ -109,6 +135,7 @@ def _archive_context(
         "platform": platform_highlight,
         "offset": offset,
         "limit": ARCHIVE_LIMIT,
+        "return_to": return_to,
         "updated": updated,
         "logo_catalog": _logo_catalog(request.app.state.settings),
     }
@@ -233,7 +260,9 @@ async def _entry_detail_context(
     subdir: str = "",
     contents_offset: int = 0,
     file: str = "",
+    return_to: str = "",
 ) -> tuple[dict[str, object], int]:
+    clean_return = _clean_return_to(return_to)
     entry: dict[str, Any] | None = None
     guide: dict[str, Any] | None = None
     error_message = error
@@ -292,6 +321,9 @@ async def _entry_detail_context(
         "fetch_url": fetch_url or default_url,
         "saved": saved,
         "error": error_message,
+        "return_to": clean_return,
+        "back_url": clean_return or "/archive",
+        "back_label": "Back to results" if clean_return else "Back to archive",
         "logo_catalog": _logo_catalog(cfg),
     }
     return context, status
@@ -393,6 +425,18 @@ def _search_context(
     result = search.search_entries(
         q, platform, kind, device, limit=SEARCH_LIMIT, offset=offset
     )
+    return_params: list[tuple[str, str]] = []
+    for key, value in (
+        ("q", q),
+        ("platform", platform),
+        ("kind", kind),
+        ("device", device),
+    ):
+        if value:
+            return_params.append((key, value))
+    if offset > 0:
+        return_params.append(("offset", str(offset)))
+    return_to = "/search" + (f"?{urlencode(return_params)}" if return_params else "")
     return {
         "title": "Retro Archive",
         "q": q,
@@ -405,6 +449,7 @@ def _search_context(
         "devices": search.list_devices(),
         "offset": offset,
         "limit": SEARCH_LIMIT,
+        "return_to": return_to,
         "logo_catalog": _logo_catalog(cfg),
     }
 
@@ -664,9 +709,14 @@ def create_app(
         device: str = "",
         offset: int = 0,
     ) -> HTMLResponse:
+        template = (
+            "partials/search.html"
+            if request.headers.get("HX-Request") == "true"
+            else "search.html"
+        )
         return templates.TemplateResponse(
             request,
-            "search.html",
+            template,
             _search_context(request.app.state.settings, q, platform, kind, device, offset),
         )
 
@@ -721,6 +771,7 @@ def create_app(
         subdir: str = "",
         file: str = "",
         contents_offset: int = 0,
+        return_to: str = "",
     ) -> HTMLResponse:
         cfg = request.app.state.settings
         context, status = await _entry_detail_context(
@@ -729,8 +780,9 @@ def create_app(
             cache=request.app.state.contents_cache,
             saved=bool(saved),
             subdir=subdir,
-            file=file,
             contents_offset=contents_offset,
+            file=file,
+            return_to=return_to,
         )
         return templates.TemplateResponse(
             request, "archive_entry.html", context, status_code=status
@@ -770,8 +822,10 @@ def create_app(
         request: Request,
         path: str = Form(""),
         url: str = Form(""),
+        return_to: str = Form(""),
     ) -> HTMLResponse:
         cfg = request.app.state.settings
+        clean_return = _clean_return_to(return_to)
         try:
             clean_url = guides.normalize_guide_url(url)
             text = await guides.fetch_guide_text(clean_url)
@@ -782,6 +836,7 @@ def create_app(
                 cache=request.app.state.contents_cache,
                 guide_error=str(exc),
                 fetch_url=url,
+                return_to=clean_return,
             )
             return templates.TemplateResponse(
                 request,
@@ -796,6 +851,7 @@ def create_app(
                 cache=request.app.state.contents_cache,
                 guide_error=str(exc),
                 fetch_url=url,
+                return_to=clean_return,
             )
             return templates.TemplateResponse(
                 request,
@@ -811,6 +867,7 @@ def create_app(
                 cache=request.app.state.contents_cache,
                 guide_error="Could not fetch guide page; see logs.",
                 fetch_url=url,
+                return_to=clean_return,
             )
             return templates.TemplateResponse(
                 request,
@@ -824,6 +881,7 @@ def create_app(
             cache=request.app.state.contents_cache,
             preview={"url": clean_url, "text": text},
             fetch_url=clean_url,
+            return_to=clean_return,
         )
         return templates.TemplateResponse(
             request, "archive_entry.html", context, status_code=status
@@ -835,8 +893,10 @@ def create_app(
         path: str = Form(""),
         url: str = Form(""),
         text: str = Form(""),
+        return_to: str = Form(""),
     ):
         cfg = request.app.state.settings
+        clean_return = _clean_return_to(return_to)
         try:
             guides.save_guide(cfg.archive_root, path, url, text)
         except guides.GuideNotFound as exc:
@@ -846,6 +906,7 @@ def create_app(
                 cache=request.app.state.contents_cache,
                 preview={"url": url, "text": text},
                 error=str(exc),
+                return_to=clean_return,
             )
             return templates.TemplateResponse(
                 request, "archive_entry.html", context, status_code=404
@@ -857,6 +918,7 @@ def create_app(
                 cache=request.app.state.contents_cache,
                 preview={"url": url, "text": text},
                 error=str(exc),
+                return_to=clean_return,
             )
             return templates.TemplateResponse(
                 request,
@@ -864,7 +926,10 @@ def create_app(
                 context,
                 status_code=status if status != 200 else 400,
             )
-        location = f"/archive/entry?{urlencode({'path': path, 'saved': '1'})}#guide"
+        redirect_params = {"path": path, "saved": "1"}
+        if clean_return:
+            redirect_params["return_to"] = clean_return
+        location = f"/archive/entry?{urlencode(redirect_params)}#guide"
         return RedirectResponse(location, status_code=303)
 
     @app.get("/archive/edit", response_class=HTMLResponse)

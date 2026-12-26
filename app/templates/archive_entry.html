@@ -1,8 +1,9 @@
 {% extends "base.html" %}
 
 {% block content %}
+{% set return_query = ('&return_to=' ~ (return_to | urlencode)) if return_to else '' %}
 <section class="intro">
-  <p class="back-link"><a href="/archive">&larr; Back to archive</a></p>
+  <p class="back-link"><a href="{{ back_url }}">&larr; {{ back_label }}</a></p>
   {% if entry %}
   <h1>{{ entry.title }}</h1>
   <p>{{ entry.folder_name }} &middot; {{ entry.path }}</p>
@@ -77,9 +78,9 @@
     </div>
   </div>
   <p class="content-breadcrumb">
-    <a href="/archive/entry?path={{ entry.path | urlencode }}#contents">{{ contents.folder_name }}</a>
+    <a href="/archive/entry?path={{ entry.path | urlencode }}{{ return_query }}#contents">{{ contents.folder_name }}</a>
     {% for crumb in contents.breadcrumbs %}
-    / <a href="/archive/entry?path={{ entry.path | urlencode }}&amp;subdir={{ crumb.path | urlencode }}#contents">{{ crumb.name }}</a>
+    / <a href="/archive/entry?path={{ entry.path | urlencode }}&amp;subdir={{ crumb.path | urlencode }}{{ return_query }}#contents">{{ crumb.name }}</a>
     {% endfor %}
   </p>
   {% if media_preview %}
@@ -105,10 +106,10 @@
     <li>
       {% if item.is_dir %}
       <span class="badge content-folder">folder</span>
-      <a href="/archive/entry?path={{ entry.path | urlencode }}&amp;subdir={{ item.relative_path | urlencode }}#contents">{{ item.name }}</a>
+      <a href="/archive/entry?path={{ entry.path | urlencode }}&amp;subdir={{ item.relative_path | urlencode }}{{ return_query }}#contents">{{ item.name }}</a>
       {% elif item.media_kind %}
       <span class="badge content-media">{{ item.media_kind }}</span>
-      <a href="/archive/entry?path={{ entry.path | urlencode }}{% if contents.subdir %}&amp;subdir={{ contents.subdir | urlencode }}{% endif %}&amp;file={{ item.relative_path | urlencode }}#contents">{{ item.name }}</a>
+      <a href="/archive/entry?path={{ entry.path | urlencode }}{% if contents.subdir %}&amp;subdir={{ contents.subdir | urlencode }}{% endif %}&amp;file={{ item.relative_path | urlencode }}{{ return_query }}#contents">{{ item.name }}</a>
       <span class="content-size">{{ item.size_bytes | human_bytes }}</span>
       {% else %}
       <span class="badge content-file">file</span>
@@ -128,13 +129,13 @@
     {% if contents.offset > 0 %}
     <a
       class="button secondary"
-      href="/archive/entry?path={{ entry.path | urlencode }}{% if contents.subdir %}&amp;subdir={{ contents.subdir | urlencode }}{% endif %}&amp;contents_offset={{ prev_offset }}#contents"
+      href="/archive/entry?path={{ entry.path | urlencode }}{% if contents.subdir %}&amp;subdir={{ contents.subdir | urlencode }}{% endif %}&amp;contents_offset={{ prev_offset }}{{ return_query }}#contents"
     >Previous</a>
     {% endif %}
     {% if contents.offset + contents["items"]|length < contents.total %}
     <a
       class="button secondary"
-      href="/archive/entry?path={{ entry.path | urlencode }}{% if contents.subdir %}&amp;subdir={{ contents.subdir | urlencode }}{% endif %}&amp;contents_offset={{ next_offset }}#contents"
+      href="/archive/entry?path={{ entry.path | urlencode }}{% if contents.subdir %}&amp;subdir={{ contents.subdir | urlencode }}{% endif %}&amp;contents_offset={{ next_offset }}{{ return_query }}#contents"
     >Next</a>
     {% endif %}
   </nav>
@@ -169,6 +170,7 @@
   {% if guide_preview %}
   <form class="edit-form guide-form" method="post" action="/archive/guide">
     <input type="hidden" name="path" value="{{ entry.path }}">
+    <input type="hidden" name="return_to" value="{{ return_to }}">
     <p class="flash" role="status">Review the extracted text, edit it if needed, then save it to this entry.</p>
     <label>
       Source URL
@@ -181,7 +183,7 @@
     <p class="muted">Saving creates a new text file and never overwrites an existing guide file.</p>
     <div class="form-actions">
       <button type="submit" class="button">Save guide</button>
-      <a class="button secondary" href="/archive/entry?path={{ entry.path | urlencode }}#guide">Cancel</a>
+      <a class="button secondary" href="/archive/entry?path={{ entry.path | urlencode }}{{ return_query }}#guide">Cancel</a>
     </div>
   </form>
   {% endif %}
@@ -211,6 +213,7 @@
   {% endif %}
   <form class="guide-fetch-form" method="post" action="/archive/guide/fetch">
     <input type="hidden" name="path" value="{{ entry.path }}">
+    <input type="hidden" name="return_to" value="{{ return_to }}">
     <label>
       Getting started URL
       <input
@@ -233,6 +236,7 @@
     <summary>Paste guide text manually</summary>
     <form class="edit-form guide-form" method="post" action="/archive/guide">
       <input type="hidden" name="path" value="{{ entry.path }}">
+      <input type="hidden" name="return_to" value="{{ return_to }}">
       <label>
         Source URL
         <input type="url" name="url" value="{{ fetch_url }}" maxlength="2048" required>

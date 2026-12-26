@@ -1,3 +1,4 @@
+{% set return_param = ('&return_to=' ~ (return_to | urlencode)) if return_to else '' %}
 {% if result["items"] %}
 <p class="result-count">{{ result.total }} result{{ '' if result.total == 1 else 's' }} found.</p>
 <ul class="entry-list">
@@ -7,7 +8,7 @@
       <span class="badge entry-kind">{{ entry.kind or "entry" }}</span>
       {% if entry.target_device %}{% set device_logo = logo_catalog.device_url(entry.target_device) %}<span class="badge entry-device">{% if device_logo %}<img class="entity-logo" src="{{ device_logo }}" alt="" width="16" height="16">{% endif %}{{ entry.target_device }}</span>{% endif %}
       {% if entry.has_guide %}<span class="badge guide-flag">Guide</span>{% else %}<span class="badge guide-missing">No guide</span>{% endif %}
-      <a class="entry-title entry-open" href="/archive/entry?path={{ entry.path | urlencode }}">{{ entry.title }}</a>
+      <a class="entry-title entry-open" href="/archive/entry?path={{ entry.path | urlencode }}{{ return_param }}">{{ entry.title }}</a>
     </div>
     <p class="entry-meta">
       {% if entry.platform %}{% set platform_logo = logo_catalog.platform_url(entry.platform) %}<span class="logo-label">{% if platform_logo %}<img class="entity-logo" src="{{ platform_logo }}" alt="" width="16" height="16">{% endif %}{{ entry.platform }}</span>{% endif %}
@@ -32,18 +33,20 @@
       <a
         class="button secondary"
         href="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;offset={{ prev_offset }}"
-        hx-get="/partials/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;offset={{ prev_offset }}"
+        hx-get="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;offset={{ prev_offset }}"
         hx-target="#search-results"
         hx-swap="innerHTML"
+        hx-push-url="true"
       >Previous</a>
   {% endif %}
   {% if offset + result["items"]|length < result.total %}
       <a
         class="button secondary"
         href="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;offset={{ next_offset }}"
-        hx-get="/partials/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;offset={{ next_offset }}"
+        hx-get="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;offset={{ next_offset }}"
         hx-target="#search-results"
         hx-swap="innerHTML"
+        hx-push-url="true"
       >Next</a>
   {% endif %}
 </nav>

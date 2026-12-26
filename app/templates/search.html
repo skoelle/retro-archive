@@ -16,9 +16,10 @@
       maxlength="200"
       placeholder="e.g. Amiga, demo, MiSTer"
       autocomplete="off"
-      hx-get="/partials/search"
+      hx-get="/search"
       hx-trigger="input changed delay:300ms, search"
       hx-target="#search-results"
+      hx-replace-url="true"
       hx-include="#search-form"
     >
   </label>
@@ -26,9 +27,10 @@
     Platform
     <select
       name="platform"
-      hx-get="/partials/search"
+      hx-get="/search"
       hx-trigger="change"
       hx-target="#search-results"
+      hx-replace-url="true"
       hx-include="#search-form"
     >
       <option value="">All platforms</option>
@@ -44,9 +46,10 @@
     Kind
     <select
       name="kind"
-      hx-get="/partials/search"
+      hx-get="/search"
       hx-trigger="change"
       hx-target="#search-results"
+      hx-replace-url="true"
       hx-include="#search-form"
     >
       <option value="">All kinds</option>
@@ -62,9 +65,10 @@
     Device
     <select
       name="device"
-      hx-get="/partials/search"
+      hx-get="/search"
       hx-trigger="change"
       hx-target="#search-results"
+      hx-replace-url="true"
       hx-include="#search-form"
     >
       <option value="">All devices</option>
@@ -76,7 +80,10 @@
       {% endif %}
     </select>
   </label>
-  <button type="submit" class="button">Search</button>
+  <div class="search-actions">
+    <button type="submit" class="button">Search</button>
+    <a class="button secondary" href="/search">Clear filters</a>
+  </div>
 </form>
 
 <div id="search-results">

@@ -477,6 +477,17 @@ footer a {
   text-decoration: none;
 }
 
+.nav a:hover {
+  text-decoration: underline;
+}
+
+.nav a[aria-current="page"] {
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+}
+
 .muted {
   color: var(--muted);
 }
@@ -645,6 +656,13 @@ footer a {
 
 .search-form {
   margin: 0 0 1.25rem;
+}
+
+.search-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 @media (min-width: 640px) {

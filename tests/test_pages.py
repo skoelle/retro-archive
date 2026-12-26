@@ -399,12 +399,20 @@ def test_search_page_and_filters(sample_client):
     assert "4 results found." in r.text
     for title in ("AmigaVision 2024", "DOSBox Staging", "MiSTer Image Pack", "ReDream"):
         assert title in r.text
-    assert 'hx-get="/partials/search"' in r.text
+    assert 'hx-get="/search"' in r.text
+    assert 'hx-get="/partials/search"' not in r.text
     assert 'hx-target="#search-results"' in r.text
+    assert 'hx-replace-url="true"' in r.text
     assert 'hx-trigger="input changed delay:300ms, search"' in r.text
+    assert 'href="/search">Clear filters</a>' in r.text
     assert 'name="platform"' in r.text and 'value="Amiga"' in r.text
     assert 'name="kind"' in r.text and 'value="collection"' in r.text
     assert 'name="device"' in r.text and "All devices" in r.text
+
+    htmx = client.get("/search?q=Ami", headers={"HX-Request": "true"})
+    assert htmx.status_code == 200
+    assert "<html" not in htmx.text
+    assert "1 result found." in htmx.text and "AmigaVision 2024" in htmx.text
 
     q = client.get("/search?q=Ami")
     assert "1 result found." in q.text and "AmigaVision 2024" in q.text
@@ -433,6 +441,46 @@ def test_search_empty_index_uses_archive_empty_state(client):
     r = client.get("/search")
     assert r.status_code == 200
     assert "No entries indexed yet." in r.text
+
+
+def test_navigation_context_and_active_nav(sample_client):
+    client, _cfg, _fake = sample_client
+    home = client.get("/")
+    assert '<a href="/" class="active" aria-current="page">Downloads</a>' in home.text
+    archive = client.get("/archive", params={"group": "02_Games"})
+    assert '<a href="/archive" class="active" aria-current="page">Archive</a>' in archive.text
+    assert "return_to=/archive%3Fgroup%3D02_Games" in archive.text
+    search = client.get("/search", params={"q": "Ami"})
+    assert '<a href="/search" class="active" aria-current="page">Search</a>' in search.text
+    assert "return_to=/search%3Fq%3DAmi" in search.text
+
+    path = "01_Collections/Amiga/AmigaVision"
+    entry = client.get(
+        "/archive/entry",
+        params={"path": path, "return_to": "/search?q=Ami"},
+    )
+    assert entry.status_code == 200
+    assert '<a href="/search?q=Ami">&larr; Back to results</a>' in entry.text
+    assert 'href="/archive" class="active" aria-current="page">Archive</a>' in entry.text
+    assert 'name="return_to" value="/search?q=Ami"' in entry.text
+    assert "return_to=/search%3Fq%3DAmi" in entry.text
+
+    filtered = client.get(
+        "/archive/entry",
+        params={"path": path, "return_to": "/archive?group=02_Games"},
+    )
+    assert '<a href="/archive?group=02_Games">&larr; Back to results</a>' in filtered.text
+
+    fallback = client.get(
+        "/archive/entry",
+        params={"path": path, "return_to": "//evil.example/steal"},
+    )
+    assert fallback.status_code == 200
+    assert '<a href="/archive">&larr; Back to archive</a>' in fallback.text
+    assert "evil.example" not in fallback.text
+
+    admin = client.get("/admin")
+    assert '<a href="/admin" class="active" aria-current="page">Admin</a>' in admin.text
 
 
 def test_pages_escape_html(sample_archive, tmp_path, clean_env, fake_aria2):
@@ -938,7 +986,7 @@ def test_admin_device_backfill_preview_and_assign(sample_client):
 
     admin = client.get("/admin")
     assert admin.status_code == 200
-    assert '<a href="/admin">Admin</a>' in admin.text
+    assert '<a href="/admin" class="active" aria-current="page">Admin</a>' in admin.text
     assert "Device backfill" in admin.text
     assert 'action="/admin/backfill-devices/preview"' in admin.text
     assert '<option value="MiSTer"></option>' in admin.text
@@ -1190,6 +1238,8 @@ def test_pages_show_pagination(sample_client):
     first = client.get("/partials/search?q=Bulk")
     assert "55 results found." in first.text
     assert "offset=50" in first.text
+    assert 'hx-get="/search?q=Bulk&amp;' in first.text
+    assert 'hx-push-url="true"' in first.text
     assert "Previous" not in first.text
     second = client.get("/partials/search?q=Bulk&offset=50")
     assert "55 results found." in second.text
