@@ -21,7 +21,10 @@ docker compose up -d
 The UI and API listen on port `8049`; `GET /healthz` returns `{"status": "ok"}`.
 `docker-compose.example.yml` is a template only; the real `docker-compose.yml` is not
 part of the repository. The example includes an `aria2` sidecar that shares the
-`/archive` volume with the app.
+`/archive` volume with the app. Use a dedicated aria2 instance exclusively for
+retro-archive: on worker startup, all active/waiting aria2 downloads that do not belong
+to one of its queued or running jobs are forcibly removed. Never point `ARIA2_RPC_URL`
+at an aria2 shared with other clients or downloads.
 
 The app has no login. Put it behind a reverse proxy (for example nginx with Authelia)
 or keep it on the LAN/VPN; `POST /api/inbox` is open inside that boundary.
@@ -54,7 +57,7 @@ addresses and credentials out of the repository.
 |---|---|---|
 | `ARCHIVE_ROOT` | `/archive` | archive root (may be local disk or NFS) |
 | `CONFIG_DIR` | `/config` | index DB, logs, backups (local disk only, never NFS) |
-| `ARIA2_RPC_URL` | `http://aria2:6800/jsonrpc` | aria2 JSON-RPC endpoint |
+| `ARIA2_RPC_URL` | `http://aria2:6800/jsonrpc` | JSON-RPC endpoint of the dedicated aria2 instance (never shared) |
 | `ARIA2_SECRET` | empty | aria2 RPC secret (shared with the aria2 sidecar) |
 | `HEALTHCHECK_URL` | empty | optional ping URL |
 | `PUID` / `PGID` | `1000` | runtime user inside the container |
@@ -355,6 +358,12 @@ are navigable with breadcrumbs, files show sizes, and only `.DS_Store`, `@eaDir`
 example `_Soundtrack/_bonus.mp3`) remain browsable and playable when allowlisted.
 Browsers without a plugin cannot play every media codec (for example some `.mkv`
 files); use the **Open media** or **Download** links in that case.
+
+`91_media` holds only retro-game videos (for example intros and trailers) and
+retro-game music (soundtracks). Films, series, concerts and other non-retro media do
+not belong in the archive. Playback in the contents browser is read-only: only
+allowlisted audio and video formats are served inline, with no uploads, changes or
+transcoding.
 
 The **Rescan** button rebuilds the index from `meta.yaml` files in the background
 (`scanner.rebuild_index`). While it runs, the panel polls `/partials/archive` via HTMX

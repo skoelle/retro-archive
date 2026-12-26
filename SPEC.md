@@ -11,7 +11,7 @@ Self-hosted service (one container, one Python process) that:
 - keeps a searchable catalog of the retro archive (collections, games, ROM directories, device images, emulators),
 - mirrors the archive on demand to an exFAT USB disk.
 
-Retro content, curated music/video media in `91_media`, and personal PC savegames in `84_PC_Savegames` are in scope. Other non-retro media remains out of scope.
+Retro content, retro-game videos (for example intros and trailers) and retro-game music (soundtracks) in `91_media`, and personal PC savegames in `84_PC_Savegames` are in scope. Films, series, concerts and other non-retro media remain out of scope.
 
 ## 2. Principles
 
@@ -26,7 +26,7 @@ Retro content, curated music/video media in `91_media`, and personal PC savegame
 - ROM-level scanning, dedup, No-Intro/Redump matching.
 - Per-file metadata.
 - Launching emulators.
-- Non-retro media outside the dedicated `91_media` group.
+- Films, series, concerts and other non-retro media, even inside `91_media`.
 - Non-PC savegames outside the dedicated `84_PC_Savegames` group.
 
 ## 4. Directory taxonomy
@@ -49,7 +49,7 @@ The numeric prefixes are real folder names (on the NAS and on the USB disk). Gap
   83_Tools_PC_Games/   tools and utilities for modern Windows 10+ PC games
   84_PC_Savegames/     personal savegames for PC games, separate entries per game
   85_PC_Mods/          PC game mods and mod collections for modern Windows games
-  91_media/            curated music and video media (`Music` / `Video`)
+  91_media/            retro-game videos (intros, trailers) and game music (`Music` / `Video`)
 ```
 
 Rules:
@@ -66,6 +66,7 @@ Rules:
 - `83_Tools_PC_Games` places entries directly under the group (`<group>/<entry>`, similar to `04_RomsDirs` entries without a platform level); platform metadata edits do not move entries lacking the `<group>/<platform>/<entry>` layout.
 - `84_PC_Savegames` holds personal save data for PC games as separate entries under `<group>/Windows/<entry>` with `kind: savegame`; keep one representation per save entry (extracted folder or archive) and never mix savegames with games, tools, software or media.
 - `85_PC_Mods` holds PC game mods and mod collections as entries directly under the group (`<group>/<entry>`) with `platform: Windows`; keep mods separate from tools, savegames, games and software.
+- `91_media` holds only retro-game videos (for example intros and trailers) and retro-game music (soundtracks); films, series, concerts and other non-retro media do not belong in the archive.
 - An **entry** is a folder that contains `meta.yaml`. Everything below it is opaque: a folder with thousands of files is one index row.
 - Folders starting with `_` (for example `_inbound`, `_workbench`) and metadata folders such as `@eaDir` are not entries and are skipped by the scanner.
 - A lone archive or image is wrapped into a folder of the same base name when it is categorized.
@@ -117,7 +118,7 @@ notes: ""
 - Contents are read from the filesystem on demand and are not indexed: no per-file rows, FTS entries or schema changes are added. The listing uses `contents_offset` pagination (100 items per page, maximum 200) and folder navigation links preserve the entry path. Unsafe, absolute or traversal-like `subdir`/`file` paths are rejected without leaving the entry folder.
 - Audio and video files with an allowlisted browser media extension (for example `mp3`, `ogg`, `oga`, `opus`, `wav`, `flac`, `m4a`, `aac`, `mp4`, `m4v`, `webm`, `ogv`, `mov`, `mkv`) are marked as media. Selecting one with `file=<relative path inside entry>` shows an inline `<audio controls>` or `<video controls>` player plus **Open media** and **Download** links.
 - `GET /archive/file?path=...&file=...` serves only allowlisted audio/video files that resolve to a regular non-symlink file inside a valid entry. Unsafe paths, hidden system names (`.DS_Store`, `@eaDir`, `#recycle`, `meta.yaml`) and symlinks return `400`, missing entries/folders/files return `404`, unsupported media types return `415`. Responses use the allowlisted MIME type, `Content-Disposition: inline`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, max-age=3600`, and support `GET`, `HEAD` and HTTP byte ranges.
-- No transcoding is performed. Browser codec support varies by format and container (notably `mkv`); the player is attempted for allowlisted video types and the Open media/Download fallback remains available.
+- Playback is read-only: the contents browser and media endpoint never write, upload or modify archive files, and no transcoding is performed. Browser codec support varies by format and container (notably `mkv`); the player is attempted for allowlisted video types and the Open media/Download fallback remains available.
 
 ## 6. Components
 
@@ -128,7 +129,7 @@ notes: ""
 - **Inbound/metadata:** `sidecar.py` reads and writes `meta.yaml` with a safe YAML loader, preserves unknown keys and replaces the file atomically. `inbound.py` lists `_inbound/` and performs categorization moves under a process lock; `devices.py` loads `<CONFIG_DIR>/devices.yaml` and derives/canonicalizes target devices. `entries.py` loads/updates existing entries and refreshes their index rows. `backfill.py` previews and applies device backfills under the entry lock. `guides.py` validates and fetches guide URLs, extracts readable plain text, loads stored guides and saves non-overwriting guide files under the entry lock. `contents.py` lists entry folders and resolves allowlisted media files using safe filesystem paths without database access.
 - **Logos:** `logos.py` reads platform and device logos from `<ARCHIVE_ROOT>/_logos/` on demand and maps them to normalized names; see section 10.
 - **Index:** SQLite schema v9 on a local volume (never on NFS) with `entries` and `entries_fts` (FTS5 over title, platform, kind, tags, notes, folder name and target_device). Rebuilt from `meta.yaml` on startup by `scanner.py` and updated incrementally after categorization or guide saves. Schema v7 added `jobs.guide_url` and `entries.has_guide`; schema v8 adds `jobs.category_target_device`; schema v9 adds `jobs.items` for per-URL download state. Guide text stays on the filesystem. The filesystem remains the source of truth.
-- **Deployment:** Docker Compose, volumes `/config`, `/archive`, optional `/usb`; aria2 runs as a sidecar sharing `/archive`.
+- **Deployment:** Docker Compose, volumes `/config`, `/archive`, optional `/usb`; aria2 runs as a sidecar sharing `/archive`. The aria2 instance must be dedicated exclusively to retro-archive: on worker startup, active/waiting GIDs not referenced by any queued/running job are force-removed, so sharing aria2 with other clients or downloads would remove their untracked transfers.
 
 ## 7. Ingest
 
@@ -239,6 +240,7 @@ Device image backfill is an explicit two-step `/archive` action:
 
 ## 15. Changelog
 
+- v0.47: documentation clarification: the aria2 instance must be exclusive to retro-archive because startup removes every active/waiting download not tracked by queued/running jobs; `91_media` is limited to retro-game videos (intros, trailers) and game music (soundtracks), excluding films, series and concerts; contents-browser playback stays read-only and inline for allowlisted audio/video.
 - v0.46: entry contents listing and media resolution hide only `.DS_Store`, `@eaDir`, `#recycle`, `meta.yaml`, symlinks and special files; other `_`/`.`-prefixed names and subfolders such as `_Soundtrack/_bonus.mp3` are browsable and playable, while entry paths keep existing validation.
 - v0.45: aria2 transport errors during status polling and startup reattach retry `tellStatus` every 10 seconds for up to 5 minutes before the job is marked failed; partial data and `.aria2` control files are preserved, non-transport RPC errors fail immediately, and GID cleanup still follows exhausted retries.
 - v0.44: startup orphan cleanup: the worker inspects `aria2.tellActive`/`tellWaiting` and force-removes GIDs not referenced by any queued/running job (keeping `followedBy` children of tracked GIDs), preventing restored aria2 sessions from continuing untracked downloads or running parallel jobs after an app restart.
