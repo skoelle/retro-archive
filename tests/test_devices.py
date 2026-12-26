@@ -106,6 +106,33 @@ def test_missing_and_malformed_config_yield_empty_catalog(tmp_path):
         assert catalog == devices.DeviceCatalog()
 
 
+def test_load_devices_report_exposes_status_and_issues(tmp_path):
+    missing = devices.load_devices_report(tmp_path / "missing")
+    assert missing.status == "missing"
+    assert missing.catalog == devices.DeviceCatalog()
+    assert missing.issues == ()
+
+    config_dir = tmp_path / "report"
+    config_dir.mkdir()
+    (config_dir / "devices.yaml").write_text("devices: [", encoding="utf-8")
+    invalid = devices.load_devices_report(config_dir)
+    assert invalid.status == "invalid"
+    assert invalid.catalog == devices.DeviceCatalog()
+    assert len(invalid.issues) == 1
+    assert "cannot load device config" in invalid.issues[0]
+
+    (config_dir / "devices.yaml").write_text(
+        "devices:\n  - name: MiSTer\n    aliases: [mister, fpga]\n"
+        "  - not-a-mapping\n",
+        encoding="utf-8",
+    )
+    partial = devices.load_devices_report(config_dir)
+    assert partial.status == "invalid"
+    assert devices.device_names(partial.catalog) == ["MiSTer"]
+    assert partial.catalog.devices[0].aliases == ("fpga",)
+    assert partial.issues == (f"device config {config_dir / 'devices.yaml'}: entry 2 is not a mapping",)
+
+
 def test_invalid_entries_and_aliases_are_skipped(tmp_path):
     content = """devices:
   - not-a-mapping

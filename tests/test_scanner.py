@@ -57,6 +57,15 @@ def test_rebuild_index_reads_meta_and_skips_ignored(tmp_path, sample_archive):
     assert [row["title"] for row in matches] == ["AmigaVision 2024"]
 
 
+def test_rebuild_index_reports_invalid_meta_issues(tmp_path, sample_archive):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    issues: list[dict[str, str]] = []
+    assert scanner.rebuild_index(sample_archive, issues) == 4
+    assert [item["path"] for item in issues] == ["02_Games/PS2/Broken"]
+    assert "invalid meta.yaml" in issues[0]["error"]
+
+
 def test_rebuild_index_is_idempotent_and_drops_stale_rows(tmp_path, sample_archive):
     cfg = _cfg(tmp_path, sample_archive)
     db.init_db(cfg.db_path)

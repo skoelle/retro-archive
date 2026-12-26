@@ -689,7 +689,7 @@ footer a {
   scroll-margin-top: 1rem;
 }
 
-.device-backfill {
+.admin-section {
   margin: 0 0 1.25rem;
   padding: 0.8rem 0.9rem;
   background: var(--card);
@@ -697,13 +697,71 @@ footer a {
   border-radius: 0.5rem;
 }
 
-.device-backfill h2 {
+.admin-section h2 {
   margin: 0;
   font-size: 1.05rem;
 }
 
-.device-backfill .section-head {
+.admin-section .section-head {
   margin-bottom: 0;
+}
+
+.admin-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.45rem 0.85rem;
+  margin: 0.65rem 0 0;
+  font-size: 0.88rem;
+}
+
+.admin-facts dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.admin-facts dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-facts code {
+  overflow-wrap: anywhere;
+}
+
+.admin-device-list {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.88rem;
+}
+
+.admin-device-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.6rem;
+  padding: 0.45rem 0.55rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 36rem) {
+  .admin-facts {
+    grid-template-columns: 1fr;
+    gap: 0.15rem;
+  }
+
+  .admin-facts dd {
+    margin-bottom: 0.4rem;
+  }
 }
 
 .backfill-note {

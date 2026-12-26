@@ -77,16 +77,32 @@ def _to_int(value: Any) -> int:
         return 0
 
 
-def parse_entry(archive_root: Path, entry_dir: Path) -> dict[str, Any] | None:
+def parse_entry(
+    archive_root: Path,
+    entry_dir: Path,
+    issues: list[dict[str, str]] | None = None,
+) -> dict[str, Any] | None:
     """Build an index row from one entry folder, or None when its meta.yaml is unusable."""
+    relative: Path | None = None
     try:
         relative = entry_dir.relative_to(archive_root)
         meta = read_meta(entry_dir)
     except (ValueError, SidecarError) as exc:
         log.warning("skipping %s: %s", entry_dir, exc)
+        if issues is not None:
+            issues.append(
+                {
+                    "path": relative.as_posix() if relative is not None else str(entry_dir),
+                    "error": str(exc),
+                }
+            )
         return None
     if meta is None:
         log.warning("skipping %s: meta.yaml disappeared", entry_dir)
+        if issues is not None:
+            issues.append(
+                {"path": relative.as_posix(), "error": "meta.yaml disappeared"}
+            )
         return None
     folder_name = entry_dir.name
     title = _text(meta.get("title")).strip() or folder_name
@@ -168,14 +184,16 @@ def _archive_root_available(archive_root: Path) -> bool:
     return True
 
 
-def rebuild_index(archive_root: Path) -> int | None:
+def rebuild_index(
+    archive_root: Path, issues: list[dict[str, str]] | None = None
+) -> int | None:
     """Rebuild the index from meta.yaml files; None when the archive root is unavailable."""
     if not _archive_root_available(archive_root):
         return None
     rows: list[dict[str, Any]] = []
     try:
         for entry_dir in iter_entry_dirs(archive_root):
-            row = parse_entry(archive_root, entry_dir)
+            row = parse_entry(archive_root, entry_dir, issues=issues)
             if row is not None:
                 rows.append(row)
     except Exception as exc:  # noqa: BLE001

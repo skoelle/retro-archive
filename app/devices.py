@@ -50,6 +50,13 @@ class DeviceCatalog:
         return self._matches(text, exact=False)
 
 
+@dataclass(frozen=True)
+class DeviceConfigReport:
+    catalog: DeviceCatalog
+    status: str
+    issues: tuple[str, ...] = ()
+
+
 def _normalize(text: str) -> str:
     return "".join(char for char in (text or "").casefold() if char.isalnum())
 
@@ -69,44 +76,49 @@ def devices_path(config_dir: Path) -> Path:
     return config_dir / DEVICES_FILE_NAME
 
 
-def load_devices(config_dir: Path) -> DeviceCatalog:
-    """Load <CONFIG_DIR>/devices.yaml; unreadable or malformed input yields no devices."""
+def load_devices_report(config_dir: Path) -> DeviceConfigReport:
+    """Load devices.yaml and return the catalog plus status and configuration issues."""
     path = devices_path(config_dir)
+    issues: list[str] = []
+
+    def report(status: str, catalog: DeviceCatalog | None = None) -> DeviceConfigReport:
+        return DeviceConfigReport(catalog or DeviceCatalog(), status, tuple(issues))
+
     try:
         if path.is_symlink():
-            log.warning("ignoring symlinked device config %s", path)
-            return DeviceCatalog()
+            issues.append(f"ignoring symlinked device config {path}")
+            return report("invalid")
         if not path.exists():
-            return DeviceCatalog()
+            return report("missing")
         if not path.is_file():
-            log.warning("ignoring non-file device config %s", path)
-            return DeviceCatalog()
+            issues.append(f"ignoring non-file device config {path}")
+            return report("invalid")
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, yaml.YAMLError) as exc:
-        log.warning("cannot load device config %s: %s", path, exc)
-        return DeviceCatalog()
+        issues.append(f"cannot load device config {path}: {exc}")
+        return report("invalid")
     if data is None:
-        return DeviceCatalog()
+        return report("ok")
     if not isinstance(data, dict):
-        log.warning("device config %s must be a mapping", path)
-        return DeviceCatalog()
+        issues.append(f"device config {path} must be a mapping")
+        return report("invalid")
     raw_devices = data.get("devices", [])
     if not isinstance(raw_devices, list):
-        log.warning("device config %s: devices must be a list", path)
-        return DeviceCatalog()
+        issues.append(f"device config {path}: devices must be a list")
+        return report("invalid")
     devices: list[Device] = []
     seen_names: set[str] = set()
     for index, item in enumerate(raw_devices, start=1):
         if not isinstance(item, dict):
-            log.warning("device config %s: entry %d is not a mapping", path, index)
+            issues.append(f"device config {path}: entry {index} is not a mapping")
             continue
         name = _clean_text(item.get("name"), MAX_DEVICE_NAME_LENGTH)
         if name is None:
-            log.warning("device config %s: entry %d has no valid name", path, index)
+            issues.append(f"device config {path}: entry {index} has no valid name")
             continue
         folded_name = name.casefold()
         if folded_name in seen_names:
-            log.warning("device config %s: duplicate device name %s", path, name)
+            issues.append(f"device config {path}: duplicate device name {name}")
             continue
         raw_aliases = item.get("aliases", [])
         if raw_aliases is None:
@@ -114,8 +126,8 @@ def load_devices(config_dir: Path) -> DeviceCatalog:
         elif isinstance(raw_aliases, str):
             raw_aliases = [raw_aliases]
         if not isinstance(raw_aliases, list):
-            log.warning(
-                "device config %s: entry %d aliases must be a list", path, index
+            issues.append(
+                f"device config {path}: entry {index} aliases must be a list"
             )
             raw_aliases = []
         aliases: list[str] = []
@@ -123,8 +135,8 @@ def load_devices(config_dir: Path) -> DeviceCatalog:
         for raw_alias in raw_aliases:
             alias = _clean_text(raw_alias, MAX_ALIAS_LENGTH)
             if alias is None:
-                log.warning(
-                    "device config %s: entry %d has an invalid alias", path, index
+                issues.append(
+                    f"device config {path}: entry {index} has an invalid alias"
                 )
                 continue
             folded_alias = alias.casefold()
@@ -134,7 +146,15 @@ def load_devices(config_dir: Path) -> DeviceCatalog:
             aliases.append(alias)
         seen_names.add(folded_name)
         devices.append(Device(name, tuple(aliases)))
-    return DeviceCatalog(tuple(devices))
+    return report("invalid" if issues else "ok", DeviceCatalog(tuple(devices)))
+
+
+def load_devices(config_dir: Path) -> DeviceCatalog:
+    """Load <CONFIG_DIR>/devices.yaml; unreadable or malformed input yields no devices."""
+    report = load_devices_report(config_dir)
+    for issue in report.issues:
+        log.warning("%s", issue)
+    return report.catalog
 
 
 def device_names(catalog: DeviceCatalog) -> list[str]:

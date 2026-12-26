@@ -8,27 +8,7 @@
       &middot; Archive total: {{ archive_total_bytes | human_bytes }}.
       {% if current_group %} &middot; group {{ current_group }} &middot; <a href="/archive#archive-entries">All entries</a>{% endif %}
     </p>
-    <button
-      type="button"
-      class="button"
-      hx-post="/archive/rescan"
-      hx-vals='{{ {"group": current_group}|tojson }}'
-      hx-target="#archive-panel"
-      hx-swap="outerHTML"
-    >Rescan</button>
   </div>
-
-  {% if rescan["running"] %}
-  <p class="flash" role="status">{{ rescan["message"] }}</p>
-  <span
-    hx-get="/partials/archive?offset={{ offset }}{{ group_query }}"
-    hx-trigger="load delay:500ms"
-    hx-target="#archive-panel"
-    hx-swap="outerHTML"
-  ></span>
-  {% elif rescan["message"] %}
-  <p class="flash {{ 'error' if rescan['error'] else 'success' }}" role="status" aria-live="polite">{{ rescan["message"] }}</p>
-  {% endif %}
 
   {% if updated %}
   <p class="flash success" role="status">Updated {{ updated }}.</p>

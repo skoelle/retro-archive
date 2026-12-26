@@ -157,10 +157,15 @@ class Aria2Client:
     async def aclose(self) -> None:
         await self._client.aclose()
 
-    async def _call(self, method: str, params: list[Any]) -> Any:
+    async def _call(
+        self, method: str, params: list[Any], *, timeout: float | None = None
+    ) -> Any:
         body = build_request(method, params, self.secret, next(self._ids))
         try:
-            response = await self._client.post(self.rpc_url, json=body)
+            if timeout is None:
+                response = await self._client.post(self.rpc_url, json=body)
+            else:
+                response = await self._client.post(self.rpc_url, json=body, timeout=timeout)
             response.raise_for_status()
             payload = response.json()
         except httpx.HTTPError as exc:
@@ -216,12 +221,14 @@ class Aria2Client:
                 gids.append(item["gid"])
         return tuple(gids)
 
-    async def active_gids(self) -> tuple[str, ...]:
+    async def active_gids(self, *, timeout: float | None = None) -> tuple[str, ...]:
         """Return GIDs of downloads currently active in aria2."""
-        return self._parse_gids(await self._call("aria2.tellActive", [["gid"]]))
+        return self._parse_gids(
+            await self._call("aria2.tellActive", [["gid"]], timeout=timeout)
+        )
 
-    async def waiting_gids(self) -> tuple[str, ...]:
+    async def waiting_gids(self, *, timeout: float | None = None) -> tuple[str, ...]:
         """Return up to 1000 queued/waiting aria2 GIDs."""
         return self._parse_gids(
-            await self._call("aria2.tellWaiting", [0, 1000, ["gid"]])
+            await self._call("aria2.tellWaiting", [0, 1000, ["gid"]], timeout=timeout)
         )

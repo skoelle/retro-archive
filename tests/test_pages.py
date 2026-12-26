@@ -468,8 +468,8 @@ def test_archive_page_groups_entries_nav_and_htmx(sample_client):
     assert "4 entries indexed." in r.text
     assert "Archive total: 117.7 MB." in r.text
     assert '<div id="archive-panel">' in r.text
-    assert 'hx-post="/archive/rescan"' in r.text
-    assert 'hx-target="#archive-panel"' in r.text
+    assert 'hx-post="/archive/rescan"' not in r.text
+    assert "Rescan" not in r.text
     assert 'class="group-family-key">0x<' in r.text
     assert 'class="group-family-key">1x<' in r.text
     assert 'class="group-family-key">8x<' in r.text
@@ -505,7 +505,7 @@ def test_archive_partial_returns_fragment(sample_client):
     assert "<html" not in r.text
     assert "4 entries indexed." in r.text
     assert "AmigaVision 2024" in r.text
-    assert 'hx-post="/archive/rescan"' in r.text
+    assert 'hx-post="/archive/rescan"' not in r.text
 
 
 def test_archive_group_families_and_icons_include_5x(sample_client):
@@ -570,7 +570,6 @@ def test_archive_pagination(sample_client):
     assert "Extra 50" not in grouped.text
     assert "offset=50&amp;group=99_Extra" in grouped.text
     assert "AmigaVision 2024" not in grouped.text
-    assert '{"group": "99_Extra"}' in grouped.text
     grouped_second = client.get(
         "/partials/archive", params={"group": "99_Extra", "offset": 50}
     )
@@ -587,7 +586,6 @@ def test_archive_group_filter_and_empty_group(sample_client):
     assert "All entries" in filtered.text
     assert "group 02_Games" in filtered.text
     assert 'class="archive-group active"' in filtered.text
-    assert '{"group": "02_Games"}' in filtered.text
 
     full = client.get("/archive", params={"group": "02_Games"})
     assert full.status_code == 200
@@ -601,12 +599,12 @@ def test_archive_group_filter_and_empty_group(sample_client):
     assert "All entries" in empty.text
 
 
-def test_archive_rescan_runs_in_background_and_updates_counters(
+def test_admin_rescan_runs_in_background_and_updates_counters(
     sample_client, sample_archive
 ):
     client, _cfg, _fake = sample_client
-    initial = client.get("/archive")
-    assert "4 entries indexed." in initial.text
+    initial = client.get("/admin")
+    assert "4 entries indexed" in initial.text
     assert "New After Rescan" not in initial.text
 
     folder = sample_archive / "01_Collections" / "Amiga" / "NewEntry"
@@ -616,42 +614,44 @@ def test_archive_rescan_runs_in_background_and_updates_counters(
         "size_bytes: 2048\n",
         encoding="utf-8",
     )
-    stale = client.get("/partials/archive")
-    assert "4 entries indexed." in stale.text
+    stale = client.get("/partials/admin")
+    assert "4 entries indexed" in stale.text
     assert "New After Rescan" not in stale.text
 
-    started = client.post("/archive/rescan")
+    started = client.post("/admin/rescan")
     assert started.status_code == 200
     assert "Rescan started." in started.text
-    assert 'hx-get="/partials/archive?offset=0"' in started.text
+    assert 'hx-get="/partials/admin"' in started.text
     assert 'hx-trigger="load delay:500ms"' in started.text
 
     updated = started
     for _ in range(100):
-        updated = client.get("/partials/archive")
+        updated = client.get("/partials/admin")
         if "Rescan finished: 5 entries indexed." in updated.text:
             break
         time.sleep(0.01)
     assert "Rescan finished: 5 entries indexed." in updated.text
-    assert "5 entries indexed." in updated.text
-    assert "New After Rescan" in updated.text
-    assert "2 entries" in updated.text
+    assert "5 entries indexed" in updated.text
     assert 'class="flash success"' in updated.text
+    archive = client.get("/archive")
+    assert "5 entries indexed." in archive.text
+    assert "New After Rescan" in archive.text
+    assert "2 entries" in archive.text
 
 
-def test_archive_rescan_failure_reports_message(sample_client, monkeypatch):
+def test_admin_rescan_failure_reports_message(sample_client, monkeypatch):
     client, _cfg, _fake = sample_client
 
-    def fail_rebuild(archive_root):
+    def fail_rebuild(archive_root, issues=None):
         raise RuntimeError("boom")
 
     monkeypatch.setattr("app.scanner.rebuild_index", fail_rebuild)
-    started = client.post("/archive/rescan")
+    started = client.post("/admin/rescan")
     assert started.status_code == 200
     assert "Rescan started." in started.text
     updated = started
     for _ in range(100):
-        updated = client.get("/partials/archive")
+        updated = client.get("/partials/admin")
         if "Rescan failed" in updated.text:
             break
         time.sleep(0.01)
@@ -660,26 +660,28 @@ def test_archive_rescan_failure_reports_message(sample_client, monkeypatch):
     assert 'hx-trigger="load delay:500ms"' not in updated.text
 
 
-def test_archive_rescan_missing_root_keeps_index(sample_client, tmp_path):
+def test_admin_rescan_missing_root_keeps_index(sample_client, tmp_path):
     client, cfg, _fake = sample_client
-    initial = client.get("/archive")
-    assert "4 entries indexed." in initial.text
+    initial = client.get("/admin")
+    assert "4 entries indexed" in initial.text
 
     cfg.archive_root = tmp_path / "missing-archive"
-    started = client.post("/archive/rescan")
+    started = client.post("/admin/rescan")
     assert started.status_code == 200
     assert "Rescan started." in started.text
     updated = started
     for _ in range(100):
-        updated = client.get("/partials/archive")
+        updated = client.get("/partials/admin")
         if "Rescan failed" in updated.text:
             break
         time.sleep(0.01)
     assert "Rescan failed: archive root not available, index kept." in updated.text
     assert "0 entries indexed" not in updated.text
     assert 'class="flash error"' in updated.text
-    assert "4 entries indexed." in updated.text
-    assert "AmigaVision 2024" in updated.text
+    assert "4 entries indexed" in updated.text
+    archive = client.get("/archive")
+    assert "4 entries indexed." in archive.text
+    assert "AmigaVision 2024" in archive.text
     assert 'hx-trigger="load delay:500ms"' not in updated.text
 
 
@@ -730,6 +732,51 @@ def test_search_device_filter_and_badge(sample_client):
     partial = client.get("/partials/search?device=MiSTer")
     assert "1 result found." in partial.text
     assert '<span class="badge entry-device">MiSTer</span>' in partial.text
+
+
+def test_admin_system_status_and_device_overview(sample_client):
+    client, cfg, fake = sample_client
+    cfg.config_dir.mkdir(parents=True, exist_ok=True)
+    (cfg.config_dir / "devices.yaml").write_text(
+        "devices:\n  - name: MiSTer\n    aliases: [fpga]\n"
+        "  - name: The A1200\n    aliases: [a1200]\n",
+        encoding="utf-8",
+    )
+    fake.statuses["active-gid"] = {"gid": "active-gid", "status": "active"}
+    fake.statuses["waiting-gid"] = {"gid": "waiting-gid", "status": "waiting"}
+
+    page = client.get("/admin")
+    assert page.status_code == 200
+    assert "<h1>Admin</h1>" in page.text
+    assert "System status" in page.text
+    assert str(cfg.archive_root) in page.text
+    assert str(cfg.config_dir) in page.text
+    assert str(cfg.db_path) in page.text
+    assert ">ready<" in page.text
+    assert "1 active, 1 waiting" in page.text
+    assert "Metadata issues (1)" in page.text
+    assert "02_Games/PS2/Broken" in page.text
+    assert "Last scan:" in page.text
+    assert 'hx-post="/admin/rescan"' in page.text
+    assert "MiSTer" in page.text and "aliases: fpga" in page.text
+    assert "The A1200" in page.text and "aliases: a1200" in page.text
+
+    fake.transport_error = RuntimeError("aria2 down")
+    unreachable = client.get("/admin")
+    assert unreachable.status_code == 200
+    assert "unreachable" in unreachable.text
+
+
+def test_admin_reports_missing_and_invalid_device_config(sample_client):
+    client, cfg, _fake = sample_client
+    page = client.get("/admin")
+    assert "devices.yaml not found" in page.text
+
+    cfg.config_dir.mkdir(parents=True, exist_ok=True)
+    (cfg.config_dir / "devices.yaml").write_text("devices: [", encoding="utf-8")
+    invalid = client.get("/admin")
+    assert "cannot load device config" in invalid.text
+    assert "No devices configured." in invalid.text
 
 
 def test_admin_device_backfill_preview_and_assign(sample_client):

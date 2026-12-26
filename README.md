@@ -345,6 +345,23 @@ fields are skipped. **Apply assignments** writes only the submitted values, pres
 unknown `meta.yaml` keys, never overwrites an existing `target_device`, reports
 per-entry failures and updates the index. Startup and **Rescan** never write metadata.
 
+## Admin
+
+Open `/admin` for operational status and maintenance:
+
+- **System status** shows overall health, archive-root existence and writability,
+  config and database paths, database readiness, indexed entry count and aria2
+  reachability with active/waiting counts. The aria2 check uses a short timeout and only
+  reports whether the RPC endpoint is reachable; secrets are never shown.
+- **Index** shows the indexed count, last scan timestamp, Rescan messages and metadata
+  issues from invalid or unreadable `meta.yaml` files. **Rescan** rebuilds the index from
+  `meta.yaml` files in the background and polls `/partials/admin` via HTMX while
+  running. A failed scan or missing archive root keeps the existing index.
+- **Devices** shows the `devices.yaml` path and status, validation issues, and configured
+  device names with aliases. Missing or invalid configuration is visible here without
+  affecting the rest of the page.
+- **Device backfill** lives here as described under **Device images**.
+
 ## Archive
 
 Open `/archive` for the indexed catalog overview. It groups indexed entries by top-level
@@ -384,11 +401,9 @@ transcoding.
 `Revision 2025`). Private retro photo collections and general non-event photos do
 not belong in the archive.
 
-The **Rescan** button rebuilds the index from `meta.yaml` files in the background
-(`scanner.rebuild_index`). While it runs, the panel polls `/partials/archive` via HTMX
-and then shows the updated indexed count. No JSON endpoints are involved. Device
-backfill preview and assignment live under **Admin** (`/admin`); preview is read-only.
-Group filters stay active through pagination, Rescan and polling.
+The archive page focuses on browsing and group filters. Index **Rescan** and device
+backfill live under **Admin** (`/admin`). Group filters stay active through pagination
+and HTMX polling.
 
 ## Edit metadata
 

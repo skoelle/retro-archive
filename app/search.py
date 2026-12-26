@@ -89,6 +89,17 @@ def search_entries(
     return {"total": int(total), "items": [entry_to_dict(row) for row in rows]}
 
 
+def count_entries() -> int | None:
+    """Return the number of indexed entries, or None when the index is unavailable."""
+    try:
+        with session_scope() as conn:
+            row = conn.execute("SELECT COUNT(*) FROM entries").fetchone()
+    except sqlite3.Error as exc:
+        log.warning("could not count archive entries: %s", exc)
+        return None
+    return int(row[0]) if row is not None else 0
+
+
 def _distinct(column: str) -> list[str]:
     if column not in ("platform", "kind", "target_device"):
         raise ValueError("unsupported filter column")

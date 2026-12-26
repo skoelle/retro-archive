@@ -84,7 +84,107 @@
     {% endfor %}
   </datalist>
 
-  <section class="device-backfill" aria-labelledby="device-backfill-heading">
+  {% set index_count = system.index_count %}
+  <section class="admin-section" aria-labelledby="admin-system-heading">
+    <h2 id="admin-system-heading">System status</h2>
+    <dl class="admin-facts">
+      <dt>Health</dt>
+      <dd>
+        <span class="badge {{ system.status.state }}">{{ system.status.state }}</span>
+        {% if system.status.reason %}{{ system.status.reason }}{% endif %}
+      </dd>
+      <dt>Archive root</dt>
+      <dd>
+        <code>{{ system.archive_root }}</code>
+        <span class="badge {{ 'ok' if system.archive_exists else 'degraded' }}">{{ 'exists' if system.archive_exists else 'missing' }}</span>
+        <span class="badge {{ 'ok' if system.archive_writable else 'degraded' }}">{{ 'writable' if system.archive_writable else 'not writable' }}</span>
+      </dd>
+      <dt>Config directory</dt>
+      <dd><code>{{ system.config_dir }}</code></dd>
+      <dt>Database</dt>
+      <dd>
+        <code>{{ system.db_path }}</code>
+        <span class="badge {{ 'ok' if system.database_ready else 'degraded' }}">{{ 'ready' if system.database_ready else 'unavailable' }}</span>
+      </dd>
+      <dt>Index</dt>
+      <dd>{% if index_count is not none %}{{ index_count }} entries{% else %}unavailable{% endif %}</dd>
+      <dt>aria2</dt>
+      <dd>
+        <span class="badge {{ 'ok' if aria2_status.reachable else 'degraded' }}">{{ 'reachable' if aria2_status.reachable else 'unreachable' }}</span>
+        {% if aria2_status.reachable %}
+        {{ aria2_status.active }} active, {{ aria2_status.waiting }} waiting
+        {% endif %}
+      </dd>
+    </dl>
+  </section>
+
+  <section class="admin-section" aria-labelledby="admin-index-heading">
+    <div class="section-head">
+      <div>
+        <h2 id="admin-index-heading">Index</h2>
+        <p class="backfill-note">
+          {% if index_count is not none %}{{ index_count }} entries indexed from meta.yaml files.{% else %}Index database unavailable.{% endif %}
+          {% if rescan.finished_at %}Last scan: <time datetime="{{ rescan.finished_at }}">{{ rescan.finished_at }}</time>.{% endif %}
+        </p>
+      </div>
+      <button
+        type="button"
+        class="button"
+        hx-post="/admin/rescan"
+        hx-target="#admin-panel"
+        hx-swap="outerHTML"
+      >Rescan</button>
+    </div>
+
+    {% if rescan.running %}
+    <p class="flash" role="status">{{ rescan.message }}</p>
+    <span
+      hx-get="/partials/admin"
+      hx-trigger="load delay:500ms"
+      hx-target="#admin-panel"
+      hx-swap="outerHTML"
+    ></span>
+    {% elif rescan.message %}
+    <p class="flash {{ 'error' if rescan.error else 'success' }}" role="status" aria-live="polite">{{ rescan.message }}</p>
+    {% endif %}
+
+    {% if rescan.issues %}
+    <p class="backfill-note">Metadata issues ({{ rescan.issues|length }}):</p>
+    <ul class="backfill-list backfill-errors">
+      {% for item in rescan.issues %}
+      <li><code>{{ item.path }}</code>: {{ item.error }}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </section>
+
+  <section class="admin-section" aria-labelledby="admin-devices-heading">
+    <h2 id="admin-devices-heading">Devices</h2>
+    <p class="backfill-note">Configured in <code>{{ device_config.path }}</code>.</p>
+    {% if device_config.status == "missing" %}
+    <p class="flash">devices.yaml not found; no configured devices.</p>
+    {% elif device_config.issues %}
+    <ul class="backfill-list backfill-errors">
+      {% for issue in device_config.issues %}
+      <li>{{ issue }}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% if device_config.devices %}
+    <ul class="admin-device-list">
+      {% for device in device_config.devices %}
+      <li>
+        <strong>{{ device.name }}</strong>
+        {% if device.aliases %}<span class="muted">aliases: {{ device.aliases|join(", ") }}</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% elif device_config.status != "missing" %}
+    <p class="empty">No devices configured.</p>
+    {% endif %}
+  </section>
+
+  <section class="admin-section device-backfill" aria-labelledby="device-backfill-heading">
     <div class="section-head">
       <div>
         <h2 id="device-backfill-heading">Device backfill</h2>

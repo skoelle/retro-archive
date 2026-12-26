@@ -18,7 +18,7 @@ from pydantic import ValidationError
 from . import api, archive_view, backfill, contents, devices, guides, logos, scanner, search, tools
 from .aria2 import Aria2Client
 from .config import Settings, ensure_dirs, get_settings
-from .db import init_db, session_scope
+from .db import init_db, session_scope, utc_iso
 from .entries import (
     EntryNotFound,
     EntryValidationError,
@@ -64,8 +64,9 @@ ARCHIVE_LIMIT = 50
 def _run_rescan(app_state: Any) -> None:
     """Rebuild the archive index in a worker thread and record the result."""
     rescan = app_state.rescan
+    issues: list[dict[str, str]] = []
     try:
-        count = scanner.rebuild_index(app_state.settings.archive_root)
+        count = scanner.rebuild_index(app_state.settings.archive_root, issues)
     except Exception as exc:  # noqa: BLE001
         log.exception("archive rescan failed: %s", exc)
         rescan["error"] = True
@@ -76,8 +77,10 @@ def _run_rescan(app_state: Any) -> None:
             rescan["message"] = "Rescan failed: archive root not available, index kept."
         else:
             rescan["error"] = False
+            rescan["issues"] = issues
             rescan["message"] = f"Rescan finished: {count} entries indexed."
     finally:
+        rescan["finished_at"] = utc_iso()
         rescan["running"] = False
 
 
@@ -101,19 +104,89 @@ def _archive_context(
         "group": group,
         "offset": offset,
         "limit": ARCHIVE_LIMIT,
-        "rescan": request.app.state.rescan,
         "updated": updated,
         "logo_catalog": _logo_catalog(request.app.state.settings),
     }
 
 
-def _admin_context(
+def _database_ready() -> bool:
+    try:
+        with session_scope() as conn:
+            conn.execute("SELECT 1").fetchone()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("status check: index database unavailable: %s", exc)
+        return False
+    return True
+
+
+def _system_checks(cfg: Settings) -> dict[str, object]:
+    problems: list[str] = []
+    database_ready = _database_ready()
+    if not database_ready:
+        problems.append("index database unavailable")
+    archive_exists = cfg.archive_root.is_dir()
+    archive_writable = False
+    if not archive_exists:
+        problems.append("archive folder missing")
+    else:
+        archive_writable = cfg.archive_writable()
+        if not archive_writable:
+            problems.append("archive folder not writable")
+    status = {
+        "state": "degraded" if problems else "ok",
+        "reason": "; ".join(problems),
+    }
+    return {
+        "status": status,
+        "archive_exists": archive_exists,
+        "archive_writable": archive_writable,
+        "database_ready": database_ready,
+    }
+
+
+async def _aria2_status(client: Aria2Client) -> dict[str, object]:
+    try:
+        active = await client.active_gids(timeout=2.0)
+        waiting = await client.waiting_gids(timeout=2.0)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("aria2 status check failed: %s", exc)
+        return {"reachable": False, "active": 0, "waiting": 0}
+    return {"reachable": True, "active": len(active), "waiting": len(waiting)}
+
+
+async def _admin_context(
     request: Request, device_backfill: dict[str, Any] | None = None
 ) -> dict[str, object]:
+    cfg = request.app.state.settings
+    checks = _system_checks(cfg)
+    report = devices.load_devices_report(cfg.config_dir)
+    device_config = {
+        "path": str(cfg.devices_path),
+        "status": report.status,
+        "issues": list(report.issues),
+        "devices": [
+            {"name": device.name, "aliases": list(device.aliases)}
+            for device in report.catalog.devices
+        ],
+    }
+    system = {
+        "status": checks["status"],
+        "archive_root": str(cfg.archive_root),
+        "archive_exists": checks["archive_exists"],
+        "archive_writable": checks["archive_writable"],
+        "config_dir": str(cfg.config_dir),
+        "db_path": str(cfg.db_path),
+        "database_ready": checks["database_ready"],
+        "index_count": search.count_entries(),
+    }
     return {
         "title": "Admin",
         "device_backfill": device_backfill,
-        "devices": _device_options(request.app.state.settings),
+        "devices": _device_options(cfg, report.catalog),
+        "device_config": device_config,
+        "system": system,
+        "aria2_status": await _aria2_status(request.app.state.aria2),
+        "rescan": request.app.state.rescan,
     }
 
 
@@ -133,10 +206,13 @@ def _edit_form_values(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _device_options(cfg: Settings) -> list[str]:
+def _device_options(
+    cfg: Settings, catalog: devices.DeviceCatalog | None = None
+) -> list[str]:
     """Configured device names merged with values already present in the index."""
     try:
-        names = devices.device_names(devices.load_devices(cfg.config_dir))
+        loaded = catalog if catalog is not None else devices.load_devices(cfg.config_dir)
+        names = devices.device_names(loaded)
     except Exception as exc:  # noqa: BLE001
         log.warning("could not load device suggestions: %s", exc)
         names = []
@@ -365,20 +441,8 @@ def _search_context(
 
 def _landing_status(cfg: Settings) -> dict[str, str]:
     """Compute the landing page status without letting errors escape."""
-    problems: list[str] = []
-    try:
-        with session_scope() as conn:
-            conn.execute("SELECT 1").fetchone()
-    except Exception as exc:  # noqa: BLE001
-        log.warning("status check: index database unavailable: %s", exc)
-        problems.append("index database unavailable")
-    if not cfg.archive_root.is_dir():
-        problems.append("archive folder missing")
-    elif not cfg.archive_writable():
-        problems.append("archive folder not writable")
-    if problems:
-        return {"state": "degraded", "reason": "; ".join(problems)}
-    return {"state": "ok", "reason": ""}
+    status = _system_checks(cfg)["status"]
+    return status if isinstance(status, dict) else {"state": "degraded", "reason": ""}
 
 
 def create_app(
@@ -398,10 +462,22 @@ def create_app(
         except Exception as exc:  # noqa: BLE001
             log.warning("could not synchronize archive tools: %s", exc)
         init_db(cfg.db_path)
+        rescan_state: dict[str, Any] = {
+            "running": False,
+            "message": "",
+            "error": False,
+            "issues": [],
+            "finished_at": "",
+        }
+        scan_issues: list[dict[str, str]] = []
         try:
-            scanner.rebuild_index(cfg.archive_root)
+            count = scanner.rebuild_index(cfg.archive_root, scan_issues)
         except Exception:  # noqa: BLE001
             log.exception("archive index rebuild failed")
+        else:
+            if count is not None:
+                rescan_state["issues"] = scan_issues
+            rescan_state["finished_at"] = utc_iso()
         if not cfg.archive_writable():
             log.error("ARCHIVE_ROOT %s is not writable, downloads and moves will fail", cfg.archive_root)
         client = aria2 or Aria2Client(cfg.aria2_rpc_url, cfg.aria2_secret)
@@ -410,7 +486,7 @@ def create_app(
         app.state.aria2 = client
         app.state.queue = queue
         app.state.contents_cache = contents.FolderContentsCache()
-        app.state.rescan = {"running": False, "message": "", "error": False}
+        app.state.rescan = rescan_state
         if start_background:
             await queue.start()
         log.info("started (archive=%s, config=%s)", cfg.archive_root, cfg.config_dir)
@@ -652,7 +728,13 @@ def create_app(
     @app.get("/admin", response_class=HTMLResponse)
     async def admin_page(request: Request) -> HTMLResponse:
         return templates.TemplateResponse(
-            request, "admin.html", _admin_context(request)
+            request, "admin.html", await _admin_context(request)
+        )
+
+    @app.get("/partials/admin", response_class=HTMLResponse)
+    async def admin_partial(request: Request) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request, "partials/admin.html", await _admin_context(request)
         )
 
     @app.get("/archive/entry", response_class=HTMLResponse)
@@ -939,11 +1021,9 @@ def create_app(
             _archive_context(request, offset, group=group),
         )
 
-    @app.post("/archive/rescan", response_class=HTMLResponse)
-    async def archive_rescan(
-        request: Request,
-        background_tasks: BackgroundTasks,
-        group: str = Form(""),
+    @app.post("/admin/rescan", response_class=HTMLResponse)
+    async def admin_rescan(
+        request: Request, background_tasks: BackgroundTasks
     ) -> HTMLResponse:
         rescan = request.app.state.rescan
         if rescan["running"]:
@@ -955,8 +1035,8 @@ def create_app(
             background_tasks.add_task(_run_rescan, request.app.state)
         return templates.TemplateResponse(
             request,
-            "partials/archive.html",
-            _archive_context(request, 0, group=group),
+            "partials/admin.html",
+            await _admin_context(request),
         )
 
     @app.post("/admin/backfill-devices/preview", response_class=HTMLResponse)
@@ -976,7 +1056,7 @@ def create_app(
         return templates.TemplateResponse(
             request,
             "partials/admin.html",
-            _admin_context(request, result),
+            await _admin_context(request, result),
         )
 
     @app.post("/admin/backfill-devices/apply", response_class=HTMLResponse)
@@ -1019,7 +1099,7 @@ def create_app(
         return templates.TemplateResponse(
             request,
             "partials/admin.html",
-            _admin_context(request, result),
+            await _admin_context(request, result),
         )
 
     @app.get("/logos/{kind}/{name}")
