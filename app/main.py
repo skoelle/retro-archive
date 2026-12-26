@@ -93,10 +93,10 @@ def _archive_context(
 ) -> dict[str, object]:
     offset = max(offset, 0)
     group = group.strip() if isinstance(group, str) else ""
-    platform_filter = platform.strip() if isinstance(platform, str) else None
-    result = search.archive_entries(
-        limit=ARCHIVE_LIMIT, offset=offset, group=group, platform=platform_filter
-    )
+    platform_highlight = platform.strip() if isinstance(platform, str) else None
+    if not group:
+        platform_highlight = None
+    result = search.archive_entries(limit=ARCHIVE_LIMIT, offset=offset, group=group)
     groups = search.archive_groups()
     return {
         "title": "Retro Archive",
@@ -106,7 +106,7 @@ def _archive_context(
         "entry_families": archive_view.build_entry_families(result["sections"]),
         "result": result,
         "group": group,
-        "platform": platform_filter,
+        "platform": platform_highlight,
         "offset": offset,
         "limit": ARCHIVE_LIMIT,
         "updated": updated,

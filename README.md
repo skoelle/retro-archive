@@ -385,11 +385,11 @@ group and platform with entry counts and accumulated size, and lists entries wit
 device badge (when set), guide badge, path, size, tags and notes (50 per page with
 Previous/Next controls). Clicking a group card filters the listing to that group with an
 **All entries** reset link. Clicking a group name filters to the whole group; clicking a
-platform row filters to that platform within the group (or across all groups when used
-alone via `?platform=...`). Combined filters stay active through pagination and can be
-cleared with **Clear platform** or **All entries**. Clicking an entry opens its detail
-page with metadata, the contents browser and the getting started guide; **Edit metadata**
-remains its own action.
+platform row keeps all group entries visible and only highlights that platform in the
+overview and entry list. The highlight stays active through pagination and can be
+removed with **Clear highlight** while keeping the group, or together with the group via
+**All entries**. Clicking an entry opens its detail page with metadata, the contents
+browser and the getting started guide; **Edit metadata** remains its own action.
 
 The entry **Contents** section is a read-only browser of the entry folder: directories
 are navigable with breadcrumbs, files show sizes, and only `.DS_Store`, `@eaDir`,

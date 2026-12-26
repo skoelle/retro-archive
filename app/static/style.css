@@ -1154,6 +1154,8 @@ footer a {
 .platform-link[aria-current="true"] {
   color: var(--accent);
   font-weight: 600;
+  background: var(--bg);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .platform-label {
@@ -1194,6 +1196,12 @@ footer a {
   font-weight: 600;
   letter-spacing: 0.02em;
   scroll-margin-top: 1rem;
+}
+
+.archive-group-heading.platform-highlight {
+  padding-left: 0.45rem;
+  color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .usb-flag {

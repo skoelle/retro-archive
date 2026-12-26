@@ -612,7 +612,7 @@ def test_archive_group_filter_and_empty_group(sample_client):
     assert "All entries" in empty.text
 
 
-def test_archive_platform_filter_and_unassigned(sample_client):
+def test_archive_platform_highlight_without_filtering(sample_client):
     client, _cfg, _fake = sample_client
     with db.session_scope() as conn:
         conn.executemany(
@@ -638,46 +638,55 @@ def test_archive_platform_filter_and_unassigned(sample_client):
     assert 'href="/archive?group=01_Collections&amp;platform=Atari%20ST#archive-entries"' in overview.text
     assert 'href="/archive?group=01_Collections&amp;platform=#archive-entries"' in overview.text
 
-    filtered = client.get(
+    highlighted = client.get(
         "/partials/archive", params={"group": "01_Collections", "platform": "Amiga"}
     )
-    assert filtered.status_code == 200
-    assert "1 entry indexed." in filtered.text
-    assert "AmigaVision 2024" in filtered.text
-    assert "Atari Demo" not in filtered.text
-    assert "group 01_Collections" in filtered.text
-    assert "platform Amiga" in filtered.text
-    assert "Clear platform" in filtered.text
-    assert 'href="/archive?group=01_Collections#archive-entries"' in filtered.text
-    assert filtered.text.count('aria-current="true"') == 1
-    assert 'class="archive-group active"' in filtered.text
+    assert highlighted.status_code == 200
+    assert "3 entries indexed." in highlighted.text
+    assert "AmigaVision 2024" in highlighted.text
+    assert "Atari Demo" in highlighted.text
+    assert "No Platform" in highlighted.text
+    assert "group 01_Collections" in highlighted.text
+    assert "highlighted platform Amiga" in highlighted.text
+    assert "Clear highlight" in highlighted.text
+    assert 'href="/archive?group=01_Collections#archive-entries"' in highlighted.text
+    assert highlighted.text.count('aria-current="true"') == 1
+    assert highlighted.text.count("platform-highlight") == 1
+    assert 'class="archive-group active"' in highlighted.text
+
+    group_only = client.get(
+        "/partials/archive", params={"group": "01_Collections"}
+    )
+    assert "3 entries indexed." in group_only.text
+    assert "AmigaVision 2024" in group_only.text
+    assert "Atari Demo" in group_only.text
+    assert "No Platform" in group_only.text
+    assert "highlighted platform" not in group_only.text
+    assert "Clear highlight" not in group_only.text
+    assert group_only.text.count('aria-current="true"') == 1
+    assert "platform-highlight" not in group_only.text
 
     unassigned = client.get(
         "/partials/archive", params={"group": "01_Collections", "platform": ""}
     )
-    assert "1 entry indexed." in unassigned.text
+    assert "3 entries indexed." in unassigned.text
+    assert "AmigaVision 2024" in unassigned.text
     assert "No Platform" in unassigned.text
-    assert "AmigaVision 2024" not in unassigned.text
-    assert "platform Unassigned" in unassigned.text
-    assert "Clear platform" in unassigned.text
+    assert "highlighted platform Unassigned" in unassigned.text
+    assert "Clear highlight" in unassigned.text
+    assert unassigned.text.count('aria-current="true"') == 1
+    assert unassigned.text.count("platform-highlight") == 1
 
     platform_only = client.get("/partials/archive", params={"platform": "Atari ST"})
-    assert "1 entry indexed." in platform_only.text
+    assert "6 entries indexed." in platform_only.text
     assert "Atari Demo" in platform_only.text
-    assert "platform Atari ST" in platform_only.text
-    assert "platform Unassigned" not in platform_only.text
+    assert "highlighted platform" not in platform_only.text
 
     empty = client.get(
-        "/partials/archive", params={"group": "02_Games", "platform": "Amiga"}
+        "/partials/archive", params={"group": "99_Other", "platform": "Amiga"}
     )
-    assert "No entries in this group and platform." in empty.text
-    assert "Clear platform" in empty.text
-
-    empty_platform = client.get(
-        "/partials/archive", params={"platform": "Commodore 64"}
-    )
-    assert "No entries in this platform." in empty_platform.text
-    assert "All entries" in empty_platform.text
+    assert "No entries in this group." in empty.text
+    assert "group and platform" not in empty.text
 
 
 def test_admin_rescan_runs_in_background_and_updates_counters(

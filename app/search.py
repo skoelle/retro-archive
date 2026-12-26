@@ -200,25 +200,17 @@ def archive_groups() -> list[dict[str, Any]]:
 
 
 def archive_entries(
-    limit: int = DEFAULT_LIMIT,
-    offset: int = 0,
-    group: str = "",
-    platform: str | None = None,
+    limit: int = DEFAULT_LIMIT, offset: int = 0, group: str = ""
 ) -> dict[str, Any]:
     """List indexed entries ordered by group/platform/title and grouped into sections."""
     limit = _bounded_int(limit, DEFAULT_LIMIT, 1, MAX_LIMIT)
     offset = _bounded_int(offset, 0, 0)
     group = group.strip() if isinstance(group, str) else ""
-    platform_filter = platform.strip() if isinstance(platform, str) else None
-    where: list[str] = []
+    where_sql = ""
     where_params: list[Any] = []
     if group:
-        where.append("substr(entries.path, 1, length(?) + 1) = ? || '/'")
-        where_params.extend((group, group))
-    if platform_filter is not None:
-        where.append("entries.platform = ?")
-        where_params.append(platform_filter)
-    where_sql = f" WHERE {' AND '.join(where)}" if where else ""
+        where_sql = " WHERE substr(entries.path, 1, length(?) + 1) = ? || '/'"
+        where_params = [group, group]
     columns = ", ".join(f"entries.{column}" for column in ENTRY_COLUMNS)
     try:
         with session_scope() as conn:
