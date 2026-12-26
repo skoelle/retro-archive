@@ -334,6 +334,16 @@ non-empty `target_device` is never overwritten. The Inbound form also accepts an
 optional **Target device** value, and `/archive/edit` can always change it later. Missing
 or malformed `devices.yaml` files are logged and treated as an empty device list.
 
+### Device installations
+
+`12_Device_Installations` holds complete emulator or tool installations with their data
+on a target device rather than disk images. Entries use
+`12_Device_Installations/<target_device>/<entry>` with `kind: device_installation`,
+a required `target_device` (for example `macOS`) and `platform` naming the emulated
+system where applicable (for example `Amiga` or `Arcade`). The configurable target
+device is the level-2 folder; changing the platform metadata leaves the entry in place,
+while changing `target_device` moves it to the new device folder.
+
 ### Device backfill
 
 Existing entries are not changed automatically. Open **Admin** (`/admin`) and click

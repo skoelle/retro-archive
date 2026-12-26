@@ -101,6 +101,18 @@ def test_enqueue_stores_category_intent(tmp_path, clean_env, fake_aria2: FakeAri
         {"platform": "../escape", "kind": "collection", "group": "01_Collections"},
         {"platform": "Amiga", "kind": "bogus", "group": "01_Collections"},
         {"platform": "Amiga", "kind": "collection", "group": "99_Other"},
+        {"platform": "Amiga", "kind": "device_installation", "group": "01_Collections"},
+        {
+            "platform": "Amiga",
+            "kind": "emulator",
+            "group": "12_Device_Installations",
+            "target_device": "macOS",
+        },
+        {
+            "platform": "Amiga",
+            "kind": "device_installation",
+            "group": "12_Device_Installations",
+        },
     ],
 )
 def test_enqueue_rejects_invalid_category(

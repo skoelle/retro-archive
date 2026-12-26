@@ -160,6 +160,64 @@ def test_update_entry_moves_folder_on_platform_change(tmp_path, sample_archive):
     assert search.search_entries("AmigaVision 2024")["total"] == 0
 
 
+def test_update_entry_platform_change_does_not_move_device_installation(
+    tmp_path, sample_archive
+):
+    cfg = _indexed(tmp_path, sample_archive)
+    folder = sample_archive / "12_Device_Installations" / "macOS" / "FS-UAE"
+    folder.mkdir(parents=True)
+    (folder / "meta.yaml").write_text(
+        "schema: 1\ntitle: FS-UAE\nkind: device_installation\nplatform: Amiga\n"
+        "target_device: macOS\npackaging: folder\n",
+        encoding="utf-8",
+    )
+    assert scanner.rebuild_index(sample_archive) == 5
+    result = entries.update_entry(
+        cfg.archive_root,
+        "12_Device_Installations/macOS/FS-UAE",
+        **{
+            **VALID,
+            "title": "FS-UAE",
+            "kind": "device_installation",
+            "platform": "Atari ST",
+            "target_device": "macOS",
+        },
+    )
+    assert result["path"] == "12_Device_Installations/macOS/FS-UAE"
+    assert result["platform"] == "Atari ST"
+    assert sidecar.read_meta(folder)["platform"] == "Atari ST"
+    assert (sample_archive / "12_Device_Installations" / "macOS" / "FS-UAE").is_dir()
+
+
+def test_update_entry_device_installation_requires_group_and_target_device(
+    tmp_path, sample_archive
+):
+    cfg = _indexed(tmp_path, sample_archive)
+    with pytest.raises(entries.EntryValidationError, match="12_Device_Installations"):
+        entries.update_entry(
+            cfg.archive_root, PATH, **{**VALID, "kind": "device_installation"}
+        )
+    folder = sample_archive / "12_Device_Installations" / "macOS" / "FS-UAE"
+    folder.mkdir(parents=True)
+    (folder / "meta.yaml").write_text(
+        "schema: 1\ntitle: FS-UAE\nkind: device_installation\nplatform: Amiga\n"
+        "target_device: macOS\npackaging: folder\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(entries.EntryValidationError, match="target device"):
+        entries.update_entry(
+            cfg.archive_root,
+            "12_Device_Installations/macOS/FS-UAE",
+            **{
+                **VALID,
+                "title": "FS-UAE",
+                "kind": "device_installation",
+                "platform": "Amiga",
+                "target_device": "",
+            },
+        )
+
+
 def test_update_entry_platform_change_reuses_existing_spelling(tmp_path, sample_archive):
     cfg = _indexed(tmp_path, sample_archive)
     result = entries.update_entry(

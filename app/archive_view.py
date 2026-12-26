@@ -11,6 +11,7 @@ _GROUP_ICONS = {
     "04": "roms",
     "07": "metadata",
     "11": "device",
+    "12": "device",
     "51": "bbs",
     "52": "sound",
     "53": "graphics",

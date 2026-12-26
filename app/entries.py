@@ -167,38 +167,38 @@ def _move_entry(
     archive_root: Path,
     folder: Path,
     relative: Path,
-    platform: str,
+    folder_segment: str,
     fields: dict[str, Any],
 ) -> tuple[Path, Path]:
     parts = relative.parts
     if len(parts) < 3:
         raise EntryValidationError(
-            "platform change requires a <group>/<platform>/<entry> path"
+            "entry move requires a <group>/<folder>/<entry> path"
         )
-    target_parts = (parts[0], platform, *parts[2:])
+    target_parts = (parts[0], folder_segment, *parts[2:])
     target_rel = Path(*target_parts)
     target_dir = archive_root.joinpath(*target_parts)
-    platform_dir = archive_root / parts[0] / platform
-    created_platform_dir = False
-    if os.path.lexists(platform_dir):
-        if platform_dir.is_symlink() or not platform_dir.is_dir():
-            raise EntryValidationError("target platform path is not a folder")
+    segment_dir = archive_root / parts[0] / folder_segment
+    created_segment_dir = False
+    if os.path.lexists(segment_dir):
+        if segment_dir.is_symlink() or not segment_dir.is_dir():
+            raise EntryValidationError("target folder path is not a folder")
         if os.path.lexists(target_dir):
             raise EntryValidationError(f"target already exists: {target_rel.as_posix()}")
     else:
         try:
-            platform_dir.mkdir()
+            segment_dir.mkdir()
         except OSError as exc:
-            raise EntryValidationError(f"could not create platform folder: {exc}") from exc
-        created_platform_dir = True
+            raise EntryValidationError(f"could not create target folder: {exc}") from exc
+        created_segment_dir = True
     try:
         os.rename(folder, target_dir)
     except OSError as exc:
-        if created_platform_dir:
+        if created_segment_dir:
             try:
-                platform_dir.rmdir()
+                segment_dir.rmdir()
             except OSError:
-                log.warning("could not remove created platform folder %s", platform_dir)
+                log.warning("could not remove created target folder %s", segment_dir)
         raise EntryValidationError(f"could not move entry: {exc}") from exc
     try:
         update_meta(target_dir, fields)
@@ -208,11 +208,11 @@ def _move_entry(
         except OSError as rollback_exc:
             log.error("rollback failed for %s: %s", target_dir, rollback_exc)
         else:
-            if created_platform_dir:
+            if created_segment_dir:
                 try:
-                    platform_dir.rmdir()
+                    segment_dir.rmdir()
                 except OSError:
-                    log.warning("could not remove created platform folder %s", platform_dir)
+                    log.warning("could not remove created target folder %s", segment_dir)
         raise EntryValidationError(f"could not write meta.yaml: {exc}") from exc
     if not scanner.remove_entry(relative.as_posix()):
         log.warning("moved %s but old index row removal failed", folder)
@@ -272,12 +272,37 @@ def update_entry(
         }
         relative = folder.relative_to(archive_root)
         parts = relative.parts
+        group_name = parts[0] if parts else ""
+        if clean_kind == "device_installation" and group_name != "12_Device_Installations":
+            raise EntryValidationError(
+                "device_installation requires target group 12_Device_Installations"
+            )
+        if group_name == "12_Device_Installations":
+            if clean_kind != "device_installation":
+                raise EntryValidationError(
+                    "target group 12_Device_Installations requires kind device_installation"
+                )
+            if clean_device is None:
+                raise EntryValidationError("target device is required for device installations")
+            try:
+                clean_device = validate_segment(clean_device, "target device")
+            except ValueError as exc:
+                raise EntryValidationError(str(exc)) from exc
+            fields["target_device"] = clean_device
         platform_changed = clean_platform.casefold() != current_platform.casefold()
-        if platform_changed and (
-            len(parts) < 3 or clean_platform.casefold() != parts[1].casefold()
-        ):
+        if group_name == "12_Device_Installations":
+            folder_segment = clean_device or ""
+            move_needed = (
+                len(parts) < 3 or folder_segment.casefold() != parts[1].casefold()
+            )
+        else:
+            folder_segment = clean_platform
+            move_needed = platform_changed and (
+                len(parts) < 3 or clean_platform.casefold() != parts[1].casefold()
+            )
+        if move_needed:
             target_rel, target_dir = _move_entry(
-                archive_root, folder, relative, clean_platform, fields
+                archive_root, folder, relative, folder_segment, fields
             )
             return _load_folder(archive_root, target_rel.as_posix(), target_dir)
         try:

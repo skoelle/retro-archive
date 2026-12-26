@@ -118,6 +118,9 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   Large-folder contents browsing: names/types scanned without per-file stat, only the
   visible page stat-ed, disposable in-memory LRU cache keyed by directory signature,
   background scans with 2-second wait and pending message.
+  Device installations: new top-level group `12_Device_Installations` and kind
+  `device_installation` with `<target_device>` as level-2 folder, required explicit
+  target device, platform edit staying in place and target-device edit relocating.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -217,6 +220,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Device backfill lives under `/admin` and writes only explicit per-entry assignments.** Reason: a read-only preview plus all-or-nothing derived apply left unmatched images unassignable. An editable row per missing `device_image` entry (suggested values prefilled, unmatched blank, device datalist) lets users override or manually assign devices, while blank fields are skipped and each submitted path/device pair is revalidated under the entry lock before writing only `target_device`.
 - **The archive UI groups top-level groups into digit-range families with built-in icons.** Reason: the flat group/platform grid mixed unrelated groups and hid transitions between `0x`, `1x` and `5x`; nesting range families, one block per top-level group and platform rows inside each block makes the taxonomy scannable while keeping the same filters, counts and links. Built-in inline SVG icons avoid new archive assets and image routes, and unknown groups fall back to a numbered tile.
 - **Large directories are browsed via disposable async listing cache, not per-file indexing.** Reason: MAME has ~42,000 files in one folder; stat-ing all children on every request over NFS exceeded timeouts and blocked the event loop. Scanning names/types only, stat-ing just the visible page, caching the scan by directory signature, and running slow scans in a thread with a short wait/pending message keeps the filesystem as the source of truth, preserves rebuildability, and keeps other app requests responsive without schema or persistent cache files.
+- **Complete device installations get their own group `12_Device_Installations` and kind `device_installation`.** Reason: emulator/tool installations with their game or data files (for example a macOS FS-UAE or MAME setup) are more than a device image but not a standalone game collection, so they belong under `<group>/<target_device>/<entry>` with an explicit required `target_device` and the emulated `platform` in metadata. Keeping the target device as level-2 folder makes installations easy to find without mixing them into `11_Device_Images`; category validation requires kind/group pairing and a safe target-device folder, platform edits stay in place while target-device changes relocate the entry.
 
 ## Open points
 

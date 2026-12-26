@@ -77,6 +77,7 @@ Use `vim` in all examples, never `nano`.
 12. **Personal PC savegames live in `84_PC_Savegames`.** Separate entries go under `84_PC_Savegames/Windows/<entry>` with `kind: savegame`; keep one representation per save entry and keep savegames separate from games, tools, software and media.
 13. **Retro books, manuals and documentation live in `54_Documentation`.** Entries go under `54_Documentation/<platform>/<entry>` with the subject platform (or `General`) and `kind: book` or `kind: documentation` (`magazine` for retro magazines); general non-retro books/documentation stay out of scope.
 14. **Photos of retro fairs and community meetups live in `92_Event_Photos`.** Entries go under `92_Event_Photos/Fairs/<entry>` or `92_Event_Photos/Meetups/<entry>` with `kind: photos`; keep private retro photo collections and general non-event photos out of the archive.
+15. **Device installations live in `12_Device_Installations`, separate from `11_Device_Images`.** Entries go under `12_Device_Installations/<target_device>/<entry>` with `kind: device_installation`, a required explicit `target_device` (e.g. `macOS`) and `platform` naming the emulated system; keep emulator/tool installations with their games separate from disk images.
 
 ## Code conventions
 

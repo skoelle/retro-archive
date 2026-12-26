@@ -267,6 +267,56 @@ def test_inbox_accepts_optional_target_device_with_category(client):
     assert plain.json()["target_device"] is None
 
 
+def test_inbox_device_installations_require_target_device(client):
+    missing = client.post(
+        "/api/inbox",
+        json={
+            "url": URL,
+            "platform": "Amiga",
+            "kind": "device_installation",
+            "group": "12_Device_Installations",
+        },
+    )
+    assert missing.status_code == 422
+    wrong_kind = client.post(
+        "/api/inbox",
+        json={
+            "url": URL,
+            "platform": "Amiga",
+            "kind": "emulator",
+            "group": "12_Device_Installations",
+            "target_device": "macOS",
+        },
+    )
+    assert wrong_kind.status_code == 422
+    wrong_group = client.post(
+        "/api/inbox",
+        json={
+            "url": URL,
+            "platform": "Amiga",
+            "kind": "device_installation",
+            "group": "11_Device_Images",
+            "target_device": "macOS",
+        },
+    )
+    assert wrong_group.status_code == 422
+    accepted = client.post(
+        "/api/inbox",
+        json={
+            "url": URL,
+            "platform": "Amiga",
+            "kind": "device_installation",
+            "group": "12_Device_Installations",
+            "target_device": "macOS",
+        },
+    )
+    assert accepted.status_code == 202
+    body = accepted.json()
+    assert body["kind"] == "device_installation"
+    assert body["group"] == "12_Device_Installations"
+    assert body["target_device"] == "macOS"
+
+
 def test_inbox_accepts_multiline_urls_as_one_job(client):
     second = "https://example.org/second.zip"
     r = client.post(

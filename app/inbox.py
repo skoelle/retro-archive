@@ -169,4 +169,6 @@ class InboxRequest(BaseModel):
                 self.target_device = normalize_target_device(self.target_device) or ""
             except InboundValidationError as exc:
                 raise ValueError(str(exc)) from exc
+            if self.group == "12_Device_Installations" and not self.target_device:
+                raise ValueError("target_device is required for device installations")
         return self

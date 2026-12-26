@@ -123,6 +123,8 @@ class JobQueue:
         clean_device = normalize_target_device(target_device)
         if category is None and clean_device:
             raise InboundValidationError("target_device requires platform, kind and group")
+        if category and category[2] == "12_Device_Installations" and not clean_device:
+            raise InboundValidationError("target_device is required for device installations")
         url_list = list(urls) if urls is not None else ([url] if url else [])
         if not url_list or any(not isinstance(item, str) or not item.strip() for item in url_list):
             raise InboundValidationError("url is required")

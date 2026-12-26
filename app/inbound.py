@@ -293,6 +293,14 @@ def normalize_category(
         raise InboundValidationError("invalid kind")
     if values[2] not in TAXONOMY_GROUPS:
         raise InboundValidationError("invalid target group")
+    if values[1] == "device_installation" and values[2] != "12_Device_Installations":
+        raise InboundValidationError(
+            "device_installation requires target group 12_Device_Installations"
+        )
+    if values[2] == "12_Device_Installations" and values[1] != "device_installation":
+        raise InboundValidationError(
+            "target group 12_Device_Installations requires kind device_installation"
+        )
     return platform_name, values[1], values[2]
 
 
@@ -308,18 +316,18 @@ def _packaging(is_dir: bool, name: str) -> str:
 
 
 def _target_dir(
-    settings: Settings, group: str, platform: str, entry_name: str
+    settings: Settings, group: str, folder_segment: str, entry_name: str
 ) -> tuple[Path, Path, Path]:
     group_dir = safe_child(settings.archive_root, group)
-    platform_dir = safe_child(group_dir, platform)
-    entry_dir = safe_child(platform_dir, entry_name)
-    for parent in (group_dir, platform_dir):
+    segment_dir = safe_child(group_dir, folder_segment)
+    entry_dir = safe_child(segment_dir, entry_name)
+    for parent in (group_dir, segment_dir):
         if os.path.lexists(parent) and not parent.is_dir():
             raise InboundConflict(f"target parent is not a folder: {parent.name}")
     relative = entry_dir.relative_to(settings.archive_root).as_posix()
     if os.path.lexists(entry_dir):
         raise InboundConflict(f"target already exists: {relative}")
-    return group_dir, platform_dir, entry_dir
+    return group_dir, segment_dir, entry_dir
 
 
 def _rollback_move(source_path: Path, moved_to: Path, target_dir: Path, is_dir: bool) -> None:
@@ -401,7 +409,21 @@ def _categorize_locked(
         except SidecarError as exc:
             raise InboundValidationError(f"cannot categorize: {exc}") from exc
     entry_name = _entry_name(item, is_dir)
-    group_dir, platform_dir, target_dir = _target_dir(settings, group, platform, entry_name)
+    override = normalize_target_device(target_device)
+    if group == "12_Device_Installations":
+        if override is None:
+            raise InboundValidationError("target_device is required for device installations")
+        canonical_override = devices.canonical_device(
+            devices.load_devices(settings.config_dir), override
+        )
+        folder_segment = _validate_segment(
+            canonical_override or override, "target device"
+        )
+    else:
+        folder_segment = platform
+    group_dir, segment_dir, target_dir = _target_dir(
+        settings, group, folder_segment, entry_name
+    )
     size_bytes = _path_size(source_path)
     packaging = _packaging(is_dir, item)
     source_job = _find_source(item, _load_done_jobs())
@@ -417,7 +439,6 @@ def _categorize_locked(
         else ((source_job["url"] or None) if source_job else None)
     )
     guide_url = (source_job["guide_url"] or "").strip() if source_job else ""
-    override = normalize_target_device(target_device)
     clean_device = _resolve_device(
         settings,
         kind=kind,
@@ -454,7 +475,7 @@ def _categorize_locked(
     created_entry_dir = False
     try:
         group_dir.mkdir(parents=True, exist_ok=True)
-        platform_dir.mkdir(parents=True, exist_ok=True)
+        segment_dir.mkdir(parents=True, exist_ok=True)
         if os.path.lexists(target_dir):
             relative = target_dir.relative_to(settings.archive_root).as_posix()
             raise InboundConflict(f"target already exists: {relative}")
@@ -509,11 +530,10 @@ async def categorize_item(
     target_device: str = "",
 ) -> dict[str, Any]:
     """Move one inbound item into the taxonomy, write meta.yaml and update the index."""
-    if kind not in ENTRY_KINDS:
-        raise InboundValidationError("invalid kind")
-    if group not in TAXONOMY_GROUPS:
-        raise InboundValidationError("invalid target group")
-    platform_name = search.canonical_platform(_validate_segment(platform, "platform"))
+    category = normalize_category(platform, kind, group)
+    if category is None:
+        raise InboundValidationError("platform, kind and group must be set together")
+    platform_name = search.canonical_platform(_validate_segment(category[0], "platform"))
     item_name = _validate_segment(
         item, "item", strip=False, max_length=255, allow_hidden_prefix=True
     )
@@ -522,5 +542,5 @@ async def categorize_item(
         raise InboundConflict("item is still being downloaded")
     with _CATEGORIZE_LOCK:
         return _categorize_locked(
-            settings, item_name, platform_name, kind, group, target_device
+            settings, item_name, platform_name, category[1], category[2], target_device
         )

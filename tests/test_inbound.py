@@ -479,6 +479,8 @@ def test_taxonomy_groups_include_software_groups():
     assert "83_Tools_PC_Games" in TAXONOMY_GROUPS
     assert "84_PC_Savegames" in TAXONOMY_GROUPS
     assert "85_PC_Mods" in TAXONOMY_GROUPS
+    assert "12_Device_Installations" in TAXONOMY_GROUPS
+    assert "device_installation" in ENTRY_KINDS
     assert "savegame" in ENTRY_KINDS
 
 
@@ -570,6 +572,85 @@ def test_categorize_savegame_group_and_kind(tmp_path, sample_archive, fake_aria2
     assert meta["platform"] == "Windows" and meta["kind"] == "savegame"
 
 
+def test_categorize_device_installation_uses_target_device_folder(
+    tmp_path, sample_archive, fake_aria2
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    source = sample_archive / "_inbound" / "FS-UAE"
+    source.mkdir()
+    (source / "config.ini").write_bytes(b"config")
+    result = asyncio.run(
+        _categorize(
+            cfg,
+            fake_aria2,
+            "FS-UAE",
+            "Amiga",
+            "device_installation",
+            "12_Device_Installations",
+            target_device="  macOS  ",
+        )
+    )
+    target = sample_archive / "12_Device_Installations" / "macOS" / "FS-UAE"
+    assert result["path"] == "12_Device_Installations/macOS/FS-UAE"
+    assert result["platform"] == "Amiga"
+    assert result["target_device"] == "macOS"
+    assert result["kind"] == "device_installation"
+    assert result["packaging"] == "folder"
+    assert (target / "config.ini").read_bytes() == b"config"
+    meta = sidecar.read_meta(target)
+    assert meta["kind"] == "device_installation"
+    assert meta["platform"] == "Amiga"
+    assert meta["target_device"] == "macOS"
+    assert search.search_entries("FS-UAE", device="macOS")["total"] == 1
+
+
+def test_categorize_device_installation_requires_target_device(
+    tmp_path, sample_archive, fake_aria2
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    source = sample_archive / "_inbound" / "MAME"
+    source.mkdir()
+    (source / "rom.zip").write_bytes(b"rom")
+    with pytest.raises(InboundValidationError, match="target_device is required"):
+        asyncio.run(
+            _categorize(
+                cfg,
+                fake_aria2,
+                "MAME",
+                "Arcade",
+                "device_installation",
+                "12_Device_Installations",
+            )
+        )
+    assert source.exists()
+    assert not (sample_archive / "12_Device_Installations" / "macOS" / "MAME").exists()
+
+
+def test_categorize_device_installation_rejects_bad_folder_segment(
+    tmp_path, sample_archive, fake_aria2
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    source = sample_archive / "_inbound" / "MAME"
+    source.mkdir()
+    (source / "rom.zip").write_bytes(b"rom")
+    with pytest.raises(InboundValidationError):
+        asyncio.run(
+            _categorize(
+                cfg,
+                fake_aria2,
+                "MAME",
+                "Arcade",
+                "device_installation",
+                "12_Device_Installations",
+                target_device="../escape",
+            )
+        )
+    assert source.exists()
+
+
 def test_categorize_media_kinds_and_group(tmp_path, sample_archive, fake_aria2):
     cfg = _cfg(tmp_path, sample_archive)
     db.init_db(cfg.db_path)
@@ -629,6 +710,8 @@ def test_categorize_conflict_does_not_move_anything(
         ("lone.zip", "GameCube/Wii", "collection", "01_Collections", InboundValidationError),
         ("lone.zip", "Amiga", "bogus", "01_Collections", InboundValidationError),
         ("lone.zip", "Amiga", "collection", "99_Other", InboundValidationError),
+        ("lone.zip", "Amiga", "device_installation", "01_Collections", InboundValidationError),
+        ("lone.zip", "Amiga", "emulator", "12_Device_Installations", InboundValidationError),
         ("missing.zip", "Amiga", "collection", "01_Collections", InboundNotFound),
         ("../lone.zip", "Amiga", "collection", "01_Collections", InboundValidationError),
         (".", "Amiga", "collection", "01_Collections", InboundValidationError),
