@@ -24,6 +24,7 @@ ENTRY_KINDS = (
     "tool",
     "music",
     "video",
+    "photos",
     "savegame",
     "other",
 )
@@ -43,6 +44,7 @@ TAXONOMY_GROUPS = (
     "84_PC_Savegames",
     "85_PC_Mods",
     "91_media",
+    "92_Event_Photos",
 )
 PACKAGING_VALUES = ("folder", "archive", "image", "file")
 

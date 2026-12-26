@@ -376,6 +376,12 @@ not belong in the archive. Playback in the contents browser is read-only: only
 allowlisted audio and video formats are served inline, with no uploads, changes or
 transcoding.
 
+`92_Event_Photos` holds photos of retro fairs and community meetups, organized as
+`92_Event_Photos/Fairs/<entry>` or `92_Event_Photos/Meetups/<entry>` with
+`kind: photos`. Entry names usually combine event and year (for example
+`Revision 2025`). Private retro photo collections and general non-event photos do
+not belong in the archive.
+
 The **Rescan** button rebuilds the index from `meta.yaml` files in the background
 (`scanner.rebuild_index`). While it runs, the panel polls `/partials/archive` via HTMX
 and then shows the updated indexed count. No JSON endpoints are involved. **Preview

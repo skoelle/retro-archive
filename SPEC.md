@@ -11,7 +11,7 @@ Self-hosted service (one container, one Python process) that:
 - keeps a searchable catalog of the retro archive (collections, games, ROM directories, device images, emulators),
 - mirrors the archive on demand to an exFAT USB disk.
 
-Retro content, retro books and documentation in `54_Documentation`, retro-game videos (for example intros and trailers) and retro-game music (soundtracks) in `91_media`, and personal PC savegames in `84_PC_Savegames` are in scope. Films, series, concerts, general non-retro books and other non-retro media remain out of scope.
+Retro content, retro books and documentation in `54_Documentation`, retro-community event photos in `92_Event_Photos`, retro-game videos (for example intros and trailers) and retro-game music (soundtracks) in `91_media`, and personal PC savegames in `84_PC_Savegames` are in scope. Films, series, concerts, general non-retro books and other non-retro media remain out of scope.
 
 ## 2. Principles
 
@@ -27,6 +27,7 @@ Retro content, retro books and documentation in `54_Documentation`, retro-game v
 - Per-file metadata.
 - Launching emulators.
 - Films, series, concerts and other non-retro media, even inside `91_media`.
+- Private retro photo collections, museum photos and general non-event photos outside `92_Event_Photos`.
 - Non-PC savegames outside the dedicated `84_PC_Savegames` group.
 
 ## 4. Directory taxonomy
@@ -51,11 +52,12 @@ The numeric prefixes are real folder names (on the NAS and on the USB disk). Gap
   84_PC_Savegames/     personal savegames for PC games, separate entries per game
   85_PC_Mods/          PC game mods and mod collections for modern Windows games
   91_media/            retro-game videos (intros, trailers) and game music (`Music` / `Video`)
+  92_Event_Photos/     photos of retro fairs and community meetups (`Fairs` / `Meetups`)
 ```
 
 Rules:
 
-- Level 2 is the platform or device (e.g. `Atari ST`, `Amiga`, `DOS_WIN`, `Dreamcast`, `MiSTer`); for `54_Documentation` it is the subject platform the work is about (or `General`), for `84_PC_Savegames` it is `Windows` and for `91_media` the media type (`Music` or `Video`).
+- Level 2 is the platform or device (e.g. `Atari ST`, `Amiga`, `DOS_WIN`, `Dreamcast`, `MiSTer`); for `54_Documentation` it is the subject platform the work is about (or `General`), for `84_PC_Savegames` it is `Windows`, for `91_media` the media type (`Music` or `Video`) and for `92_Event_Photos` the event type (`Fairs` or `Meetups`).
 - Canonical platform names:
   - `DOS_WIN` covers retro DOS and Windows through Windows 98 (including Windows 95/98 and DOS-era PC content); it is never used for modern Windows content.
   - `Windows` is the platform for modern Windows (Windows 10/11-era) games, mods, tools, software and savegames; it is used for all modern Windows content (not `Windows 11`). No platform-folder rename is planned.
@@ -69,6 +71,7 @@ Rules:
 - `84_PC_Savegames` holds personal save data for PC games as separate entries under `<group>/Windows/<entry>` with `kind: savegame`; keep one representation per save entry (extracted folder or archive) and never mix savegames with games, tools, software or media.
 - `85_PC_Mods` holds PC game mods and mod collections as entries directly under the group (`<group>/<entry>`) with `platform: Windows`; keep mods separate from tools, savegames, games and software.
 - `91_media` holds only retro-game videos (for example intros and trailers) and retro-game music (soundtracks); films, series, concerts and other non-retro media do not belong in the archive.
+- `92_Event_Photos` holds photos of retro fairs and community meetups as entries under `<group>/Fairs/<entry>` or `<group>/Meetups/<entry>` with `kind: photos`; entry names typically combine event and year (for example `Revision 2025`), and private retro photo collections or general non-event photos do not belong in the archive.
 - An **entry** is a folder that contains `meta.yaml`. Everything below it is opaque: a folder with thousands of files is one index row.
 - Folders starting with `_` (for example `_inbound`, `_workbench`) and metadata folders such as `@eaDir` are not entries and are skipped by the scanner.
 - A lone archive or image is wrapped into a folder of the same base name when it is categorized.
@@ -79,7 +82,7 @@ Rules:
 ```yaml
 schema: 1
 title: "Example Collection 2024.10"
-kind: collection        # collection | game | roms | device_image | emulator | magazine | metadata | book | documentation | tool | music | video | savegame | other
+kind: collection        # collection | game | roms | device_image | emulator | magazine | metadata | book | documentation | tool | music | video | photos | savegame | other
 platform: Amiga         # computer or console
 target_device: null     # e.g. MiSTer, Batocera
 packaging: archive      # folder | archive | image | file
@@ -168,7 +171,7 @@ notes: ""
 
 1. An item lands directly in `_inbound/` (download or import). The app ensures `_inbound/` exists on startup, before accepting a download job and when listing inbound items; if it is missing at runtime, it is recreated on demand and creation failures are logged without blocking listing or queueing. `/inbound` lists direct children with size, modification age (UTC mtime) and source. `.aria2` control files, `.DS_Store`, `@eaDir`, `#recycle`, symlinks and files reported by active aria2 jobs are hidden and cannot be categorized; while a multi-URL job is running its whole `<title>` staging folder is hidden and protected. Other names starting with `_` or `.` are listed and may be categorized.
 2. For a download, the newest `done` job whose `files` contains the item path or a path below it supplies `source.url`, and its `title` and `note` provide the initial values when non-empty. For multi-URL jobs `source.url` is `null`; the folder `<title>` carries all files as one entry. Its optional `guide_url` is carried into `getting_started` with `file: null`; manual categorization triggers the same best-effort guide fetch as automatic categorization. Imports have `source.url: null`, a title from the entry name and empty notes.
-3. The user picks `platform`, `kind` and the target group. `platform` is a single safe folder segment (no separators, traversal or reserved names); if it matches an existing indexed platform case-insensitively, the existing spelling is reused, otherwise the trimmed input is kept. `kind` is one of collection, game, roms, device_image, emulator, magazine, metadata, book, documentation, tool, music, video, savegame, other; the group is one of the fixed taxonomy groups. An optional `target_device` field on the inbound form accepts a trimmed value up to 100 characters without control characters (configured device aliases are canonicalized).
+3. The user picks `platform`, `kind` and the target group. `platform` is a single safe folder segment (no separators, traversal or reserved names); if it matches an existing indexed platform case-insensitively, the existing spelling is reused, otherwise the trimmed input is kept. `kind` is one of collection, game, roms, device_image, emulator, magazine, metadata, book, documentation, tool, music, video, photos, savegame, other; the group is one of the fixed taxonomy groups. An optional `target_device` field on the inbound form accepts a trimmed value up to 100 characters without control characters (configured device aliases are canonicalized).
 4. Target path is `<group>/<platform>/<entry name>`. A folder is moved with its contents; a single file is wrapped into a folder named after its stem and keeps its original filename. The entry name is derived from the folder name or file stem with leading `_`, `.` and spaces removed so the scanner indexes it; if the result is empty or still not a valid scanner-visible segment, categorization fails without moving anything. Moves never overwrite an existing target: a conflict is reported and nothing is moved.
 5. The app writes `meta.yaml` (schema 1) atomically in the entry folder. Defaults: `title` from the matched job or the entry name; `platform`, `kind`; `target_device` is the explicit inbound override when supplied, otherwise derived from the section 5 device rules for `kind: device_image`, otherwise `null`; `packaging` is `folder` for folders, `archive` for `.zip`, `.7z` or `.rar`, `image` for `.iso` or `.img`, otherwise `file`; `needs_extract: false`; `size_bytes` from the item; `source.url` and `source.added` (current UTC date); `getting_started` when the source job has `guide_url` (URL plus `file: null`); `tags: []`; `usb: false`; `duplicate_of: null`; `notes`. Unknown keys in an existing valid `meta.yaml` are preserved; an invalid `meta.yaml` aborts before any move.
 6. After the move the index is updated for that entry. If writing `meta.yaml` fails, the move is rolled back where possible and the failure is reported. Index update failures are logged; the next startup rebuild recovers the index.
@@ -243,6 +246,7 @@ Device image backfill is an explicit two-step `/archive` action:
 
 ## 15. Changelog
 
+- v0.50: new top-level group `92_Event_Photos` for photos of retro fairs and community meetups with entry kind `photos`; entries use `<group>/Fairs/<entry>` or `<group>/Meetups/<entry>` (typically event plus year), and private retro photo collections or general non-event photos stay out of scope.
 - v0.49: entry contents performance: listings collect names/types without stat-ing every child, filter/sort/paginate, and stat only the requested page; a disposable in-memory LRU scan cache keyed by directory identity/mtime/size invalidates on directory changes; large-folder scans run in a background thread with a 2-second page wait and a pending message instead of blocking the event loop, and the cache is cleared on app shutdown.
 - v0.48: new top-level group `54_Documentation` for retro books, manuals and documentation about computers and games, with entry kinds `book` and `documentation` (existing `magazine` remains for retro magazines); entries use `<group>/<platform>/<entry>` where level 2 is the subject platform or `General`, and general non-retro books/documentation stay out of scope.
 - v0.47: documentation clarification: the aria2 instance must be exclusive to retro-archive because startup removes every active/waiting download not tracked by queued/running jobs; `91_media` is limited to retro-game videos (intros, trailers) and game music (soundtracks), excluding films, series and concerts; contents-browser playback stays read-only and inline for allowlisted audio/video.

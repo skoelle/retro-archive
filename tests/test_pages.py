@@ -46,6 +46,7 @@ def test_index_page_has_download_form(client):
     assert 'value="metadata"' in r.text and 'value="07_Metadata"' in r.text
     assert 'value="music"' in r.text and 'value="video"' in r.text
     assert 'value="91_media"' in r.text
+    assert 'value="photos"' in r.text and 'value="92_Event_Photos"' in r.text
     assert 'value="51_BBS"' in r.text
     assert 'value="52_Sound"' in r.text
     assert 'value="53_Graphics"' in r.text
@@ -293,6 +294,7 @@ def test_inbound_page_lists_items_and_htmx_forms(sample_client):
     assert 'value="metadata"' in r.text and 'value="07_Metadata"' in r.text
     assert 'value="music"' in r.text and 'value="video"' in r.text
     assert 'value="91_media"' in r.text
+    assert 'value="photos"' in r.text and 'value="92_Event_Photos"' in r.text
     assert 'value="51_BBS"' in r.text
     assert 'value="52_Sound"' in r.text
     assert 'value="53_Graphics"' in r.text

@@ -527,6 +527,31 @@ def test_taxonomy_includes_media_group_and_kinds():
     assert "91_media" in TAXONOMY_GROUPS
     assert "music" in ENTRY_KINDS
     assert "video" in ENTRY_KINDS
+    assert "92_Event_Photos" in TAXONOMY_GROUPS
+    assert "photos" in ENTRY_KINDS
+
+
+def test_categorize_event_photos_group_and_kind(tmp_path, sample_archive, fake_aria2):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    for folder, platform in (
+        ("revision-2025", "Fairs"),
+        ("retro-meetup-2025", "Meetups"),
+    ):
+        source = sample_archive / "_inbound" / folder
+        source.mkdir()
+        (source / "photo1.jpg").write_bytes(b"jpg1")
+        (source / "photo2.jpg").write_bytes(b"jpg2")
+        result = asyncio.run(
+            _categorize(cfg, fake_aria2, folder, platform, "photos", "92_Event_Photos")
+        )
+        target = sample_archive / "92_Event_Photos" / platform / folder
+        assert result["path"] == f"92_Event_Photos/{platform}/{folder}"
+        assert result["kind"] == "photos" and result["packaging"] == "folder"
+        assert (target / "photo1.jpg").read_bytes() == b"jpg1"
+        assert (target / "photo2.jpg").read_bytes() == b"jpg2"
+        meta = sidecar.read_meta(target)
+        assert meta["platform"] == platform and meta["kind"] == "photos"
 
 
 def test_categorize_savegame_group_and_kind(tmp_path, sample_archive, fake_aria2):
