@@ -29,21 +29,6 @@ def _cfg(tmp_path: Path, sample_archive: Path) -> Settings:
     return Settings(archive_root=sample_archive, config_dir=tmp_path / "config")
 
 
-DEVICES_YAML = """devices:
-  - name: MiSTer
-    aliases: [mister]
-  - name: Pi400
-    aliases: [pi400, pi 400]
-  - name: The A1200
-    aliases: [thea1200, a1200]
-"""
-
-
-def _write_devices(cfg: Settings) -> None:
-    cfg.config_dir.mkdir(parents=True, exist_ok=True)
-    (cfg.config_dir / "devices.yaml").write_text(DEVICES_YAML, encoding="utf-8")
-
-
 def _insert_job(
     cfg: Settings,
     url: str,
@@ -789,11 +774,10 @@ def test_categorize_rolls_back_when_meta_write_fails(
     assert not (sample_archive / "01_Collections" / "Amiga" / "lone").exists()
 
 
-def test_categorize_derives_target_device_for_device_images(
+def test_categorize_does_not_derive_target_device_for_device_images(
     tmp_path, sample_archive, fake_aria2
 ):
     cfg = _cfg(tmp_path, sample_archive)
-    _write_devices(cfg)
     db.init_db(cfg.db_path)
 
     result = asyncio.run(
@@ -802,47 +786,21 @@ def test_categorize_derives_target_device_for_device_images(
         )
     )
     target = sample_archive / "11_Device_Images" / "MiSTer" / "boot"
-    assert result["target_device"] == "MiSTer"
-    assert sidecar.read_meta(target)["target_device"] == "MiSTer"
-
-    result = asyncio.run(
-        _categorize(
-            cfg, fake_aria2, "Pack Folder", "Pi400", "device_image", "11_Device_Images"
-        )
-    )
-    target = sample_archive / "11_Device_Images" / "Pi400" / "Pack Folder"
-    assert result["target_device"] == "Pi400"
-    assert sidecar.read_meta(target)["target_device"] == "Pi400"
-
-    folder = sample_archive / "_inbound" / "theA1200-fw-upgrade-v1.0.5"
-    folder.mkdir()
-    (folder / "firmware.bin").write_bytes(b"fw")
-    result = asyncio.run(
-        _categorize(
-            cfg,
-            fake_aria2,
-            "theA1200-fw-upgrade-v1.0.5",
-            "Amiga",
-            "device_image",
-            "11_Device_Images",
-        )
-    )
-    target = (
-        sample_archive
-        / "11_Device_Images"
-        / "Amiga"
-        / "theA1200-fw-upgrade-v1.0.5"
-    )
-    assert result["target_device"] == "The A1200"
-    assert sidecar.read_meta(target)["target_device"] == "The A1200"
+    assert result["target_device"] is None
+    assert sidecar.read_meta(target)["target_device"] is None
 
 
 def test_categorize_target_device_override_is_canonicalized(
     tmp_path, sample_archive, fake_aria2
 ):
     cfg = _cfg(tmp_path, sample_archive)
-    _write_devices(cfg)
     db.init_db(cfg.db_path)
+    with db.session_scope() as conn:
+        conn.execute(
+            "INSERT INTO entries (path, folder_name, title, kind, platform, target_device) "
+            "VALUES ('11_Device_Images/MiSTer/Existing', 'Existing', 'Existing', "
+            "'device_image', 'MiSTer', 'MiSTer')"
+        )
     result = asyncio.run(
         _categorize(
             cfg,
@@ -866,7 +824,6 @@ def test_categorize_rejects_invalid_target_device(
     tmp_path, sample_archive, fake_aria2, bad_device
 ):
     cfg = _cfg(tmp_path, sample_archive)
-    _write_devices(cfg)
     db.init_db(cfg.db_path)
     source = sample_archive / "_inbound" / "boot.img"
     with pytest.raises(InboundValidationError, match="target device"):

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app import db, devices, logos
+from app import db, logos
 from app.config import Settings
 from app.main import create_app
 
@@ -53,22 +53,17 @@ def test_format_priority_and_jpeg_media_type(tmp_path):
     assert dreamcast is not None and dreamcast.media_type == "image/jpeg"
 
 
-def test_device_logo_matches_configured_aliases(tmp_path):
-    alias_logo = _write_logo(tmp_path, "devices", "a1200.webp", b"webp")
+def test_device_logo_matches_normalized_direct_name(tmp_path):
+    a1200 = _write_logo(tmp_path, "devices", "The A1200.webp", b"webp")
     direct_logo = _write_logo(tmp_path, "devices", "Pi400.png", b"png")
-    catalog = logos.load_logos(
-        tmp_path,
-        devices.DeviceCatalog(
-            (devices.Device("The A1200", ("a1200", "amiga1200")),)
-        ),
-    )
+    catalog = logos.load_logos(tmp_path)
 
     assert catalog.device_url("The A1200") == "/logos/device/thea1200"
-    assert catalog.device_url("a1200") == "/logos/device/a1200"
-    assert catalog.device_url("amiga1200") == "/logos/device/amiga1200"
-    for name in ("The A1200", "a1200", "amiga1200"):
+    assert catalog.device_url("the-a1200") == "/logos/device/thea1200"
+    assert catalog.device_url("a1200") is None
+    for name in ("The A1200", "the-a1200"):
         logo = catalog.lookup("device", name)
-        assert logo is not None and logo.path == alias_logo
+        assert logo is not None and logo.path == a1200
     direct = catalog.lookup("device", "pi 400")
     assert direct is not None and direct.path == direct_logo
 

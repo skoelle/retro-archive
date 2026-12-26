@@ -181,14 +181,10 @@ def test_auto_categorizes_after_download(tmp_path, clean_env, fake_aria2: FakeAr
     assert row["source_url"] == URL and row["notes"] == "auto note"
 
 
-def test_auto_categorizes_device_image_target_device(
+def test_auto_categorizes_device_image_without_derived_target_device(
     tmp_path, clean_env, fake_aria2: FakeAria2
 ):
     cfg = _settings(tmp_path)
-    cfg.config_dir.mkdir(parents=True, exist_ok=True)
-    (cfg.config_dir / "devices.yaml").write_text(
-        "devices:\n  - name: MiSTer\n    aliases: [mister]\n", encoding="utf-8"
-    )
     db.init_db(cfg.db_path)
     source = _write_inbound(cfg, "boot.img")
     fake_aria2.script(
@@ -228,7 +224,7 @@ def test_auto_categorizes_device_image_target_device(
         row = conn.execute(
             "SELECT target_device FROM entries WHERE path = '11_Device_Images/MiSTer/boot'"
         ).fetchone()
-    assert row["target_device"] == "MiSTer"
+    assert row["target_device"] is None
 
 
 def test_auto_categorizes_hidden_prefixed_download(
@@ -1066,11 +1062,6 @@ def test_auto_categorization_uses_explicit_target_device(
     tmp_path, clean_env, fake_aria2: FakeAria2
 ):
     cfg = _settings(tmp_path)
-    cfg.config_dir.mkdir(parents=True, exist_ok=True)
-    (cfg.config_dir / "devices.yaml").write_text(
-        "devices:\n  - name: Pi400\n    aliases: [pi400, pi 400]\n",
-        encoding="utf-8",
-    )
     db.init_db(cfg.db_path)
     source = _write_inbound(cfg, "boot.img")
     fake_aria2.script(
@@ -1107,13 +1098,13 @@ def test_auto_categorization_uses_explicit_target_device(
     assert done["category_path"] == "11_Device_Images/Amiga/boot"
     assert done["target_device"] == "pi400"
     target = cfg.archive_root / "11_Device_Images" / "Amiga" / "boot"
-    assert sidecar.read_meta(target)["target_device"] == "Pi400"
+    assert sidecar.read_meta(target)["target_device"] == "pi400"
     with db.session_scope() as conn:
         row = conn.execute(
             "SELECT target_device FROM entries "
             "WHERE path = '11_Device_Images/Amiga/boot'"
         ).fetchone()
-    assert row["target_device"] == "Pi400"
+    assert row["target_device"] == "pi400"
 
 
 def test_enqueue_multi_url_validation_and_folder_conflict(

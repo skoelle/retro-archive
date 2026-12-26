@@ -160,6 +160,24 @@ def test_update_entry_moves_folder_on_platform_change(tmp_path, sample_archive):
     assert search.search_entries("AmigaVision 2024")["total"] == 0
 
 
+def test_update_entry_reuses_existing_target_device_spelling(
+    tmp_path, sample_archive
+):
+    cfg = _indexed(tmp_path, sample_archive)
+    with db.session_scope() as conn:
+        conn.execute(
+            "INSERT INTO entries (path, folder_name, title, target_device) "
+            "VALUES ('11_Device_Images/Amiga/First', 'First', 'First', 'The A1200')"
+        )
+    result = entries.update_entry(
+        cfg.archive_root,
+        PATH,
+        **{**VALID, "target_device": "the-a1200"},
+    )
+    assert result["target_device"] == "The A1200"
+    assert sidecar.read_meta(sample_archive / PATH)["target_device"] == "The A1200"
+
+
 def test_update_entry_platform_change_does_not_move_device_installation(
     tmp_path, sample_archive
 ):

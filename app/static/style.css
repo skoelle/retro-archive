@@ -821,7 +821,7 @@ footer a {
 
 .backfill-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(10rem, 16rem) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(10rem, 16rem);
   align-items: center;
   gap: 0.55rem 0.75rem;
   padding: 0.55rem 0.65rem;

@@ -50,10 +50,6 @@ class Settings(BaseSettings):
         return self.config_dir / "archive.db"
 
     @property
-    def devices_path(self) -> Path:
-        return self.config_dir / "devices.yaml"
-
-    @property
     def logs_dir(self) -> Path:
         return self.config_dir / "logs"
 

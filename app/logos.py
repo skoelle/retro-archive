@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Mapping
 from urllib.parse import quote
 
-from . import devices
 from .paths import is_ignored
 
 log = logging.getLogger(__name__)
@@ -131,25 +130,13 @@ def _scan_directory(directory: Path) -> dict[str, Logo]:
     return logos
 
 
-def load_logos(
-    archive_root: Path, device_catalog: devices.DeviceCatalog | None = None
-) -> LogoCatalog:
+def load_logos(archive_root: Path) -> LogoCatalog:
     """Load logos from <ARCHIVE_ROOT>/_logos; missing or unreadable input yields no logos."""
     root = archive_root / LOGOS_DIR_NAME
     try:
         platforms = _scan_directory(root / PLATFORMS_DIR_NAME)
-        raw_devices = _scan_directory(root / DEVICES_DIR_NAME)
-        resolved_devices = dict(raw_devices)
-        if device_catalog is not None:
-            for device in device_catalog.devices:
-                keys = [normalize_name(value) for value in (device.name, *device.aliases)]
-                keys = [key for key in keys if key]
-                logo = next((raw_devices[key] for key in keys if key in raw_devices), None)
-                if logo is None:
-                    continue
-                for key in keys:
-                    resolved_devices[key] = logo
+        devices = _scan_directory(root / DEVICES_DIR_NAME)
     except Exception as exc:  # noqa: BLE001
         log.warning("cannot load logos from %s: %s", root, exc)
         return LogoCatalog()
-    return LogoCatalog(platforms=platforms, devices=resolved_devices)
+    return LogoCatalog(platforms=platforms, devices=devices)

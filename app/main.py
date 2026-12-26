@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
-from . import api, archive_view, backfill, contents, devices, guides, logos, scanner, search, tools
+from . import api, archive_view, backfill, contents, guides, logos, scanner, search, tools
 from .aria2 import Aria2Client
 from .config import Settings, ensure_dirs, get_settings
 from .db import init_db, session_scope, utc_iso
@@ -164,18 +164,7 @@ async def _admin_context(
 ) -> dict[str, object]:
     cfg = request.app.state.settings
     checks = _system_checks(cfg)
-    report = devices.load_devices_report(cfg.config_dir)
     indexed_devices = search.list_device_counts()
-    device_config = {
-        "path": str(cfg.devices_path),
-        "status": report.status,
-        "issues": list(report.issues),
-        "devices": [
-            {"name": device.name, "aliases": list(device.aliases)}
-            for device in report.catalog.devices
-        ],
-        "fallback_active": not report.catalog.devices and bool(indexed_devices),
-    }
     system = {
         "status": checks["status"],
         "archive_root": str(cfg.archive_root),
@@ -189,8 +178,7 @@ async def _admin_context(
     return {
         "title": "Admin",
         "device_backfill": device_backfill,
-        "devices": _device_options(cfg, report.catalog),
-        "device_config": device_config,
+        "devices": search.list_devices(),
         "indexed_devices": indexed_devices,
         "system": system,
         "aria2_status": await _aria2_status(request.app.state.aria2),
@@ -212,27 +200,6 @@ def _edit_form_values(entry: dict[str, Any]) -> dict[str, Any]:
         "usb": entry["usb"],
         "needs_extract": entry["needs_extract"],
     }
-
-
-def _device_options(
-    cfg: Settings, catalog: devices.DeviceCatalog | None = None
-) -> list[str]:
-    """Configured device names merged with values already present in the index."""
-    try:
-        loaded = catalog if catalog is not None else devices.load_devices(cfg.config_dir)
-        names = devices.device_names(loaded)
-    except Exception as exc:  # noqa: BLE001
-        log.warning("could not load device suggestions: %s", exc)
-        names = []
-    options: list[str] = []
-    seen: set[str] = set()
-    for name in (*names, *search.list_devices()):
-        key = name.casefold()
-        if key in seen:
-            continue
-        seen.add(key)
-        options.append(name)
-    return options
 
 
 def _edit_context(
@@ -385,7 +352,7 @@ def _index_context(
         "platforms": search.list_platforms(),
         "kinds": ENTRY_KINDS,
         "groups": TAXONOMY_GROUPS,
-        "devices": _device_options(cfg),
+        "devices": search.list_devices(),
         "form": form or _download_form(),
         "message": message,
         "error": error,
@@ -404,7 +371,7 @@ def _inbound_context(
         "kinds": ENTRY_KINDS,
         "groups": TAXONOMY_GROUPS,
         "platforms": search.list_platforms(),
-        "devices": device_options or [],
+        "devices": device_options if device_options is not None else search.list_devices(),
         "message": message,
         "error": error,
     }
@@ -413,12 +380,7 @@ def _inbound_context(
 def _logo_catalog(cfg: Settings) -> logos.LogoCatalog:
     """Load platform and device logos without letting filesystem errors escape."""
     try:
-        device_catalog = devices.load_devices(cfg.config_dir)
-    except Exception as exc:  # noqa: BLE001
-        log.warning("could not load device config for logos: %s", exc)
-        device_catalog = devices.DeviceCatalog()
-    try:
-        return logos.load_logos(cfg.archive_root, device_catalog)
+        return logos.load_logos(cfg.archive_root)
     except Exception as exc:  # noqa: BLE001
         log.warning("could not load logos: %s", exc)
         return logos.LogoCatalog()
@@ -634,7 +596,7 @@ def create_app(
             request,
             "inbound.html",
             _inbound_context(
-                items, device_options=_device_options(st.settings)
+                items, device_options=search.list_devices()
             ),
         )
 
@@ -646,7 +608,7 @@ def create_app(
             request,
             "partials/inbound.html",
             _inbound_context(
-                items, device_options=_device_options(st.settings)
+                items, device_options=search.list_devices()
             ),
         )
 
@@ -689,7 +651,7 @@ def create_app(
                 items,
                 message,
                 error,
-                device_options=_device_options(st.settings),
+                device_options=search.list_devices(),
             ),
         )
 
@@ -918,7 +880,7 @@ def create_app(
                     None,
                     None,
                     str(exc),
-                    device_options=_device_options(cfg),
+                    device_options=search.list_devices(),
                 ),
                 status_code=404,
             )
@@ -930,7 +892,7 @@ def create_app(
                     None,
                     None,
                     str(exc),
-                    device_options=_device_options(cfg),
+                    device_options=search.list_devices(),
                 ),
                 status_code=400,
             )
@@ -940,7 +902,7 @@ def create_app(
             _edit_context(
                 entry,
                 _edit_form_values(entry),
-                device_options=_device_options(cfg),
+                device_options=search.list_devices(),
             ),
         )
 
@@ -1001,7 +963,7 @@ def create_app(
                     entry,
                     form,
                     str(exc),
-                    device_options=_device_options(cfg),
+                    device_options=search.list_devices(),
                 ),
                 status_code=404,
             )
@@ -1018,7 +980,7 @@ def create_app(
                     entry,
                     form,
                     str(exc),
-                    device_options=_device_options(cfg),
+                    device_options=search.list_devices(),
                 ),
                 status_code=400,
             )
@@ -1061,7 +1023,7 @@ def create_app(
         cfg = request.app.state.settings
         result: dict[str, Any]
         try:
-            preview = backfill.preview_device_backfill(cfg, search.list_devices())
+            preview = backfill.preview_device_backfill(cfg)
         except Exception as exc:  # noqa: BLE001
             log.exception("device backfill preview failed: %s", exc)
             result = {
@@ -1093,11 +1055,8 @@ def create_app(
                 {"path": path, "device": device}
                 for path, device in zip(path_values, device_values)
             ]
-            fallback_devices = search.list_devices()
             try:
-                applied = backfill.apply_device_backfill(
-                    cfg, assignments, fallback_devices
-                )
+                applied = backfill.apply_device_backfill(cfg, assignments)
             except Exception as exc:  # noqa: BLE001
                 log.exception("device backfill apply failed: %s", exc)
                 result = {
@@ -1107,15 +1066,12 @@ def create_app(
             else:
                 result = {"mode": "apply", **applied}
                 try:
-                    result["remaining"] = backfill.preview_device_backfill(
-                        cfg, fallback_devices
-                    )
+                    result["remaining"] = backfill.preview_device_backfill(cfg)
                 except Exception as exc:  # noqa: BLE001
                     log.exception("device backfill re-scan failed: %s", exc)
                     result["remaining"] = {
                         "available": False,
-                        "suggestions": [],
-                        "unmatched": [],
+                        "items": [],
                         "errors": [],
                     }
         return templates.TemplateResponse(

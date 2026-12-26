@@ -880,12 +880,6 @@ def test_search_device_filter_and_badge(sample_client):
 
 def test_admin_system_status_and_device_overview(sample_client):
     client, cfg, fake = sample_client
-    cfg.config_dir.mkdir(parents=True, exist_ok=True)
-    (cfg.config_dir / "devices.yaml").write_text(
-        "devices:\n  - name: MiSTer\n    aliases: [fpga]\n"
-        "  - name: The A1200\n    aliases: [a1200]\n",
-        encoding="utf-8",
-    )
     fake.statuses["active-gid"] = {"gid": "active-gid", "status": "active"}
     fake.statuses["waiting-gid"] = {"gid": "waiting-gid", "status": "waiting"}
     with db.session_scope() as conn:
@@ -907,12 +901,11 @@ def test_admin_system_status_and_device_overview(sample_client):
     assert "02_Games/PS2/Broken" in page.text
     assert "Last scan:" in page.text
     assert 'hx-post="/admin/rescan"' in page.text
-    assert "Configured devices" in page.text
-    assert "MiSTer" in page.text and "aliases: fpga" in page.text
-    assert "The A1200" in page.text and "aliases: a1200" in page.text
     assert "Target devices in archive" in page.text
+    assert "<strong>MiSTer</strong>" in page.text
     assert '>1 entry</span>' in page.text
-    assert "Fallback active" not in page.text
+    assert "Configured devices" not in page.text
+    assert "devices.yaml" not in page.text
 
     fake.transport_error = RuntimeError("aria2 down")
     unreachable = client.get("/admin")
@@ -920,48 +913,19 @@ def test_admin_system_status_and_device_overview(sample_client):
     assert "unreachable" in unreachable.text
 
 
-def test_admin_reports_missing_and_invalid_device_config(sample_client):
-    client, cfg, _fake = sample_client
-    page = client.get("/admin")
-    assert "devices.yaml not found (optional)." in page.text
-    assert "No target_device values in archive." in page.text
-
-    cfg.config_dir.mkdir(parents=True, exist_ok=True)
-    (cfg.config_dir / "devices.yaml").write_text("devices: [", encoding="utf-8")
-    invalid = client.get("/admin")
-    assert "cannot load device config" in invalid.text
-    assert "No configured devices." in invalid.text
-
-
-def test_admin_backfill_uses_archive_target_devices_as_fallback(sample_client):
+def test_admin_devices_empty_state(sample_client):
     client, _cfg, _fake = sample_client
+    page = client.get("/admin")
+    assert "No target_device values in archive yet." in page.text
+
+
+def test_admin_device_backfill_preview_and_assign(sample_client):
+    client, cfg, _fake = sample_client
     with db.session_scope() as conn:
         conn.execute(
             "UPDATE entries SET target_device = 'MiSTer' "
             "WHERE path = '11_Device_Images/MiSTer/ImagePack'"
         )
-    page = client.get("/admin")
-    assert "Fallback active" in page.text
-    assert "target device name from the archive" in page.text
-    assert "automatic backfill matching" in page.text
-    assert "Target devices in archive" in page.text
-    assert '>1 entry</span>' in page.text
-
-    preview = client.post("/admin/backfill-devices/preview")
-    assert preview.status_code == 200
-    assert "1 suggestion" in preview.text
-    assert "11_Device_Images/MiSTer/ImagePack" in preview.text
-    assert 'value="MiSTer"' in preview.text
-
-
-def test_admin_device_backfill_preview_and_assign(sample_client):
-    client, cfg, _fake = sample_client
-    cfg.config_dir.mkdir(parents=True, exist_ok=True)
-    (cfg.config_dir / "devices.yaml").write_text(
-        "devices:\n  - name: MiSTer\n    aliases: [mister]\n"
-        "  - name: Pi400\n    aliases: [pi400, pi 400]\n",
-        encoding="utf-8",
-    )
     package = cfg.archive_root / "11_Device_Images" / "MiSTer" / "ImagePack"
     manual = cfg.archive_root / "11_Device_Images" / "Amiga" / "ManualImage"
     manual.mkdir(parents=True)
@@ -983,11 +947,11 @@ def test_admin_device_backfill_preview_and_assign(sample_client):
 
     preview = client.post("/admin/backfill-devices/preview")
     assert preview.status_code == 200
-    assert "1 suggestion" in preview.text and "1 unmatched" in preview.text
+    assert "2 device_image entries need a target device" in preview.text
     assert "11_Device_Images/MiSTer/ImagePack" in preview.text
     assert "11_Device_Images/Amiga/ManualImage" in preview.text
-    assert 'value="MiSTer"' in preview.text
     assert "Apply assignments" in preview.text
+    assert "Suggested" not in preview.text and "No match" not in preview.text
     assert (package / "meta.yaml").read_bytes() == before
     assert (manual / "meta.yaml").read_bytes() == manual_before
 
@@ -998,7 +962,7 @@ def test_admin_device_backfill_preview_and_assign(sample_client):
                 "11_Device_Images/MiSTer/ImagePack",
                 "11_Device_Images/Amiga/ManualImage",
             ],
-            "device": ["MiSTer", "Pi400"],
+            "device": ["mister", "Pi400"],
         },
     )
     assert applied.status_code == 200
@@ -1008,7 +972,7 @@ def test_admin_device_backfill_preview_and_assign(sample_client):
     assert sidecar.read_meta(package)["target_device"] == "MiSTer"
     assert sidecar.read_meta(manual)["target_device"] == "Pi400"
     assert "Remaining assignments" in applied.text
-    assert "0 suggestions" in applied.text
+    assert "0 device_image entries need a target device" in applied.text
 
     archive = client.get("/archive")
     assert '<span class="badge entry-device">MiSTer</span>' in archive.text
@@ -1025,8 +989,7 @@ def test_admin_device_backfill_preview_and_assign(sample_client):
     assert '<option value="MiSTer"></option>' in inbound.text
 
     again = client.post("/admin/backfill-devices/preview")
-    assert "0 suggestions" in again.text
-    assert "0 unmatched" in again.text
+    assert "0 device_image entries need a target device" in again.text
     assert "02_Games/PS2/Broken" in again.text
 
     invalid = client.post(

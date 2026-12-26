@@ -7,21 +7,9 @@ from pathlib import Path
 from app import backfill, db, scanner, search, sidecar
 from app.config import Settings
 
-DEVICES_YAML = """devices:
-  - name: MiSTer
-    aliases: [mister]
-  - name: Pi400
-    aliases: [pi400, pi 400]
-  - name: The A1200
-    aliases: [thea1200, a1200]
-"""
-
 
 def _settings(tmp_path: Path, sample_archive: Path) -> Settings:
-    cfg = Settings(archive_root=sample_archive, config_dir=tmp_path / "config")
-    cfg.config_dir.mkdir(parents=True, exist_ok=True)
-    (cfg.config_dir / "devices.yaml").write_text(DEVICES_YAML, encoding="utf-8")
-    return cfg
+    return Settings(archive_root=sample_archive, config_dir=tmp_path / "config")
 
 
 def _write_entry(sample_archive: Path, relative: str, meta: str) -> Path:
@@ -53,7 +41,7 @@ custom_key: keep me
         sample_archive,
         "11_Device_Images/MiSTer/AlreadySet",
         "schema: 1\ntitle: Already Set\nkind: device_image\nplatform: Amiga\n"
-        "target_device: Custom Device\n",
+        "target_device: MiSTer\n",
     )
     unknown = _write_entry(
         sample_archive,
@@ -61,6 +49,7 @@ custom_key: keep me
         "schema: 1\ntitle: Unknown Image\nkind: device_image\nplatform: Amiga\n",
     )
     package = sample_archive / "11_Device_Images" / "MiSTer" / "ImagePack"
+    assert scanner.rebuild_index(sample_archive) == 7
     before = {
         path: (path / "meta.yaml").read_bytes()
         for path in (a1200, already, unknown, package)
@@ -69,13 +58,10 @@ custom_key: keep me
     preview = backfill.preview_device_backfill(cfg)
     assert preview["available"] is True
     assert [item["path"] for item in preview["errors"]] == ["02_Games/PS2/Broken"]
-    suggested = {item["path"]: item["device"] for item in preview["suggestions"]}
-    assert suggested == {
-        "11_Device_Images/Amiga/theA1200-fw-upgrade-v1.0.5": "The A1200",
-        "11_Device_Images/MiSTer/ImagePack": "MiSTer",
-    }
-    assert [item["path"] for item in preview["unmatched"]] == [
-        "11_Device_Images/Amiga/Unknown"
+    assert sorted(item["path"] for item in preview["items"]) == [
+        "11_Device_Images/Amiga/Unknown",
+        "11_Device_Images/Amiga/theA1200-fw-upgrade-v1.0.5",
+        "11_Device_Images/MiSTer/ImagePack",
     ]
     for path, content in before.items():
         assert (path / "meta.yaml").read_bytes() == content
@@ -85,9 +71,9 @@ custom_key: keep me
         [
             {
                 "path": "11_Device_Images/Amiga/theA1200-fw-upgrade-v1.0.5",
-                "device": "a1200",
+                "device": "The A1200",
             },
-            {"path": "11_Device_Images/MiSTer/ImagePack", "device": "MiSTer"},
+            {"path": "11_Device_Images/MiSTer/ImagePack", "device": "mister"},
             {"path": "11_Device_Images/Amiga/Unknown", "device": "Pi 400"},
             {"path": "11_Device_Images/MiSTer/AlreadySet", "device": "MiSTer"},
             {"path": "11_Device_Images/Amiga/Unknown", "device": "  "},
@@ -104,33 +90,35 @@ custom_key: keep me
     assert {item["path"]: item["device"] for item in result["applied"]} == {
         "11_Device_Images/Amiga/theA1200-fw-upgrade-v1.0.5": "The A1200",
         "11_Device_Images/MiSTer/ImagePack": "MiSTer",
-        "11_Device_Images/Amiga/Unknown": "Pi400",
+        "11_Device_Images/Amiga/Unknown": "Pi 400",
     }
     assert sidecar.read_meta(a1200)["target_device"] == "The A1200"
     assert sidecar.read_meta(a1200)["custom_key"] == "keep me"
     assert sidecar.read_meta(package)["target_device"] == "MiSTer"
-    assert sidecar.read_meta(unknown)["target_device"] == "Pi400"
+    assert sidecar.read_meta(unknown)["target_device"] == "Pi 400"
     assert (already / "meta.yaml").read_bytes() == before[already]
 
-    assert search.search_entries(device="MiSTer")["items"][0]["path"] == (
-        "11_Device_Images/MiSTer/ImagePack"
-    )
+    assert {
+        item["path"] for item in search.search_entries(device="MiSTer")["items"]
+    } == {
+        "11_Device_Images/MiSTer/AlreadySet",
+        "11_Device_Images/MiSTer/ImagePack",
+    }
     assert search.search_entries(device="The A1200")["items"][0]["path"] == (
         "11_Device_Images/Amiga/theA1200-fw-upgrade-v1.0.5"
     )
-    assert search.search_entries(device="Pi400")["items"][0]["path"] == (
+    assert search.search_entries(device="Pi 400")["items"][0]["path"] == (
         "11_Device_Images/Amiga/Unknown"
     )
     assert search.search_entries("The A1200")["total"] == 1
 
     again = backfill.preview_device_backfill(cfg)
-    assert again["suggestions"] == []
-    assert again["unmatched"] == []
+    assert again["items"] == []
     assert backfill.apply_device_backfill(cfg, [])["applied"] == []
 
 
-def test_preview_reports_malformed_meta_and_missing_config(tmp_path, sample_archive):
-    cfg = Settings(archive_root=sample_archive, config_dir=tmp_path / "no-config")
+def test_preview_reports_malformed_meta(tmp_path, sample_archive):
+    cfg = _settings(tmp_path, sample_archive)
     db.init_db(cfg.db_path)
     broken = _write_entry(
         sample_archive,
@@ -138,36 +126,13 @@ def test_preview_reports_malformed_meta_and_missing_config(tmp_path, sample_arch
         "title: [broken\n",
     )
     preview = backfill.preview_device_backfill(cfg)
-    assert preview["suggestions"] == []
-    assert [item["path"] for item in preview["unmatched"]] == [
+    assert [item["path"] for item in preview["items"]] == [
         "11_Device_Images/MiSTer/ImagePack"
     ]
     assert len(preview["errors"]) == 2
     assert "02_Games/PS2/Broken" in [item["path"] for item in preview["errors"]]
     assert "11_Device_Images/Amiga/Broken" in [item["path"] for item in preview["errors"]]
     assert (broken / "meta.yaml").read_text(encoding="utf-8") == "title: [broken\n"
-
-
-def test_preview_and_apply_use_fallback_devices_without_config(
-    tmp_path, sample_archive
-):
-    cfg = Settings(archive_root=sample_archive, config_dir=tmp_path / "no-config")
-    db.init_db(cfg.db_path)
-    package = sample_archive / "11_Device_Images" / "MiSTer" / "ImagePack"
-    package_rel = "11_Device_Images/MiSTer/ImagePack"
-
-    without_fallback = backfill.preview_device_backfill(cfg)
-    assert [item["path"] for item in without_fallback["unmatched"]] == [package_rel]
-    with_fallback = backfill.preview_device_backfill(cfg, ["MiSTer"])
-    assert {item["path"]: item["device"] for item in with_fallback["suggestions"]} == {
-        package_rel: "MiSTer"
-    }
-
-    result = backfill.apply_device_backfill(
-        cfg, [{"path": package_rel, "device": "mister"}], ["MiSTer"]
-    )
-    assert result["applied"] == [{"path": package_rel, "device": "MiSTer"}]
-    assert sidecar.read_meta(package)["target_device"] == "MiSTer"
 
 
 def test_apply_continues_after_meta_write_failure(
@@ -218,8 +183,7 @@ def test_backfill_reports_unavailable_archive_root(tmp_path):
     preview = backfill.preview_device_backfill(cfg)
     assert preview == {
         "available": False,
-        "suggestions": [],
-        "unmatched": [],
+        "items": [],
         "errors": [],
     }
     applied = backfill.apply_device_backfill(

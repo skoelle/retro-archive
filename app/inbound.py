@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import devices, guides, scanner, search
+from . import guides, scanner, search
 from .aria2 import Aria2Client, Aria2Error
 from .config import Settings, ensure_inbound_dir
 from .db import session_scope
@@ -358,30 +358,6 @@ def normalize_target_device(value: str | None) -> str | None:
     return cleaned
 
 
-def _resolve_device(
-    settings: Settings,
-    *,
-    kind: str,
-    relative_path: str,
-    entry_name: str,
-    title: str,
-    source_url: str | None,
-    override: str | None,
-) -> str | None:
-    catalog = devices.load_devices(settings.config_dir)
-    if override is not None:
-        return devices.canonical_device(catalog, override)
-    if kind != "device_image":
-        return None
-    return devices.derive_device(
-        catalog,
-        relative_path=relative_path,
-        entry_name=entry_name,
-        title=title,
-        source_url=source_url,
-    )
-
-
 def _categorize_locked(
     settings: Settings,
     item: str,
@@ -410,15 +386,13 @@ def _categorize_locked(
             raise InboundValidationError(f"cannot categorize: {exc}") from exc
     entry_name = _entry_name(item, is_dir)
     override = normalize_target_device(target_device)
+    clean_device = (
+        search.canonical_target_device(override) if override is not None else None
+    )
     if group == "12_Device_Installations":
-        if override is None:
+        if clean_device is None:
             raise InboundValidationError("target_device is required for device installations")
-        canonical_override = devices.canonical_device(
-            devices.load_devices(settings.config_dir), override
-        )
-        folder_segment = _validate_segment(
-            canonical_override or override, "target device"
-        )
+        folder_segment = _validate_segment(clean_device, "target device")
     else:
         folder_segment = platform
     group_dir, segment_dir, target_dir = _target_dir(
@@ -439,15 +413,6 @@ def _categorize_locked(
         else ((source_job["url"] or None) if source_job else None)
     )
     guide_url = (source_job["guide_url"] or "").strip() if source_job else ""
-    clean_device = _resolve_device(
-        settings,
-        kind=kind,
-        relative_path=target_dir.relative_to(settings.archive_root).as_posix(),
-        entry_name=entry_name,
-        title=title,
-        source_url=source_url,
-        override=override,
-    )
     fields: dict[str, Any] = {
         "schema": 1,
         "title": title,

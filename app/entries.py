@@ -258,6 +258,8 @@ def update_entry(
         meta = _read_existing(folder)
         current_platform = _text(meta.get("platform"))
         clean_platform = search.canonical_platform(clean_platform)
+        if clean_device is not None:
+            clean_device = search.canonical_target_device(clean_device)
         fields: dict[str, Any] = {
             "title": clean_title,
             "kind": clean_kind,

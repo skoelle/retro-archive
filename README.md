@@ -68,7 +68,7 @@ addresses and credentials out of the repository.
 
 | Container path | Purpose |
 |---|---|
-| `/config` | SQLite index, logs and `devices.yaml`. Local volume, never NFS (SQLite locking). |
+| `/config` | SQLite index and logs. Local volume, never NFS (SQLite locking). |
 | `/archive` | Archive root with `_inbound/` and the numbered taxonomy groups. Shared with aria2. |
 | `/usb` | Optional exFAT USB disk for the on-demand mirror. |
 
@@ -117,9 +117,8 @@ also offers optional classification (`platform`, `kind`, `target group`):
   `/inbound`. A single URL produces one file; multiple URLs produce the title folder
   with all files.
 - **Target device (optional)** is only allowed together with all three classification
-  fields. It overrides automatic device derivation (for example platform `Amiga`,
-  kind `device_image`, target device `Pi400`) and uses the same suggestions and
-  `devices.yaml` alias canonicalization as the inbound form.
+  fields. It uses the same indexed suggestions and normalization against existing
+  archive devices as the inbound form.
 - If automatic categorization fails (for example because the target already exists),
   the download remains `done`, the file or folder stays in `_inbound/`, and the job
   shows the categorization error for manual follow-up. If any URL of a multi-URL job
@@ -191,8 +190,8 @@ Example request body:
 - `platform`, `kind` and `group` are all-or-nothing: set all three for automatic
   categorization after `done`, or leave all empty for manual categorization. Invalid
   or partial selections return `422`. `target_device` is optional but requires those
-  three fields; it overrides automatic device derivation and is canonicalized via
-  `devices.yaml` when the item is categorized. `category_status` is `pending`, `done`,
+  three fields; it is canonicalized against existing indexed target devices when the
+  item is categorized. `category_status` is `pending`, `done`,
   `failed` or `null`; automatic success fills `category_path`, while failure fills
   `category_error` and leaves the item in `_inbound/`. Pending categorization is retried
   after restart.
@@ -219,9 +218,8 @@ Open `/inbound` to categorize items in `_inbound/`:
 - `_inbound/` is created at startup and recreated on demand before every download and
   whenever `/inbound` is read, so it can recover if removed while the app is running.
 - Pick a platform (suggestions come from indexed entries), a kind and a target group,
-  then **Categorize**. For `device_image` entries an optional **Target device** field
-  overrides the automatic device derivation (see below); leaving it empty derives the
-  device from the configured device list.
+  then **Categorize**. An optional **Target device** field uses existing indexed
+  target devices as suggestions; leaving it empty stores no target device.
 - A single file is wrapped into a new folder named after its stem and keeps its original
   filename; a folder is moved with its contents. Leading `_`, `.` and spaces are removed
   from the target entry folder name so the scanner indexes it; if nothing remains, the
@@ -232,9 +230,9 @@ Open `/inbound` to categorize items in `_inbound/`:
   `packaging` is `folder`, `archive` (`.zip`, `.7z`, `.rar`), `image` (`.iso`, `.img`) or
   `file`; `size_bytes` is measured; `source.url`, `title` and `notes` come from the newest
   matching finished download job when present; `source.added` is the current UTC date;
-  `target_device` is derived as described under **Device images**; `tags` is empty,
-  `usb` false and `duplicate_of` null. Unknown keys in an existing `meta.yaml` are
-  preserved; an invalid `meta.yaml` stops categorization before any move.
+  `target_device` is the explicit value when supplied, otherwise `null`; `tags` is
+  empty, `usb` false and `duplicate_of` null. Unknown keys in an existing `meta.yaml`
+  are preserved; an invalid `meta.yaml` stops categorization before any move.
 - After a successful move the entry is added to the SQLite index immediately.
 - Downloads started with all three classification fields on `/` or `POST /api/inbox`
   use the same move and metadata rules automatically after completion. If that fails,
@@ -296,8 +294,8 @@ _logos/
   `.jpg`/`.jpeg`.
 - Filenames match case-insensitively and ignore spaces and punctuation, so
   `Atari ST`, `atari_st` and `atari-st.png` belong together.
-- Device logos also match the canonical names and aliases configured in
-  `<CONFIG_DIR>/devices.yaml`; a direct filename match works without a config entry.
+- Device logos match directly by normalized filename; there is no separate device alias
+  configuration.
 - Logos appear in `/archive` group overview/headings, entry cards (large at the bottom
   right) and device badges, and in `/search` results next to platforms and device badges.
   Missing logos simply render without an image; unknown files, symlinks and hidden names
@@ -308,34 +306,17 @@ _logos/
 ## Device images
 
 `device_image` entries can carry a `target_device` (for example `MiSTer`, `Pi400` or
-`The A1200`). Configure the known device names and aliases in
-`<CONFIG_DIR>/devices.yaml`:
+`The A1200`). Target devices are ordinary entry metadata just like platforms: the
+distinct indexed values form the known device list and suggestion source. There is no
+separate `devices.yaml`; files left from older installations are ignored.
 
-```yaml
-devices:
-  - name: MiSTer
-    aliases: [mister]
-  - name: Pi400
-    aliases: [pi400, pi 400]
-  - name: The A1200
-    aliases: [thea1200, a1200]
-```
-
-Matching is case-insensitive and ignores punctuation and spaces. When a `device_image`
-entry has no `target_device`, categorization derives it in this order:
-
-1. the level-2 path folder (exact name/alias match, for example
-   `11_Device_Images/MiSTer/...` or `.../Pi400/...`);
-2. the entry folder name (for example `theA1200-fw-upgrade-v1.0.5` → `The A1200`);
-3. the title, then the source URL.
-
-The longest matching alias wins; no match leaves `target_device` null. An existing
-non-empty `target_device` is never overwritten. The Inbound form also accepts an
-optional **Target device** value, and `/archive/edit` can always change it later. Missing
-or malformed `devices.yaml` files are logged and treated as an empty device list; the
-admin backfill then falls back to the distinct `target_device` names already present in
-the archive as canonical names without aliases. Existing `target_device` values in
-`meta.yaml` remain available regardless of `devices.yaml`.
+Non-empty `target_device` inputs are trimmed, limited to 100 characters without control
+characters, and matched case-insensitively ignoring punctuation and spaces against
+existing archive devices. For example, entering `the-a1200` reuses `The A1200` when that
+value already exists; the first spelling of a new device is kept. Missing
+`target_device` stays `null`; nothing is derived automatically from paths, titles or
+URLs. The download and inbound forms offer indexed devices as suggestions, and
+`/archive/edit` can always change the value later.
 
 ### Device installations
 
@@ -343,20 +324,20 @@ the archive as canonical names without aliases. Existing `target_device` values 
 on a target device rather than disk images. Entries use
 `12_Device_Installations/<target_device>/<entry>` with `kind: device_installation`,
 a required `target_device` (for example `macOS`) and `platform` naming the emulated
-system where applicable (for example `Amiga` or `Arcade`). The configurable target
-device is the level-2 folder; changing the platform metadata leaves the entry in place,
-while changing `target_device` moves it to the new device folder.
+system where applicable (for example `Amiga` or `Arcade`). The target device is the
+level-2 folder; changing the platform metadata leaves the entry in place, while
+changing `target_device` moves it to the new device folder.
 
 ### Device backfill
 
 Existing entries are not changed automatically. Open **Admin** (`/admin`) and click
 **Preview device backfill** to scan `meta.yaml` files without writing anything. The
-preview lists suggested devices, unmatched entries and unreadable metadata. Every
-`device_image` entry with a missing `target_device` has an editable device field:
-suggested devices are prefilled, unmatched entries can be filled in manually, and blank
-fields are skipped. **Apply assignments** writes only the submitted values, preserves
-unknown `meta.yaml` keys, never overwrites an existing `target_device`, reports
-per-entry failures and updates the index. Startup and **Rescan** never write metadata.
+preview lists every `device_image` entry with a missing `target_device` and unreadable
+metadata. Each row has an editable device field with suggestions from indexed archive
+devices, and blank fields are skipped. **Apply assignments** writes only the submitted
+values, preserves unknown `meta.yaml` keys, never overwrites an existing
+`target_device`, reports per-entry failures and updates the index. Startup and **Rescan**
+never write metadata.
 
 ## Admin
 
@@ -370,12 +351,9 @@ Open `/admin` for operational status and maintenance:
   issues from invalid or unreadable `meta.yaml` files. **Rescan** rebuilds the index from
   `meta.yaml` files in the background and polls `/partials/admin` via HTMX while
   running. A failed scan or missing archive root keeps the existing index.
-- **Devices** separates **Configured devices** from **Target devices in archive**.
-  Configured shows the `devices.yaml` path, status, validation issues, and names with
-  aliases; a missing file is optional and only disables alias-based matching. Archive
-  targets lists distinct `target_device` values from indexed entries with their entry
-  counts. If no configured devices exist but archive targets do, the archive names are
-  used automatically as a fallback catalog for backfill matching, and the page says so.
+- **Devices** lists the distinct `target_device` values from indexed entries with their
+  entry counts. These values are maintained on the entries themselves and used as
+  suggestions throughout the UI.
 - **Device backfill** lives here as described under **Device images**.
 
 ## Archive

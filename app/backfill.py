@@ -8,7 +8,7 @@ import stat
 from pathlib import Path
 from typing import Any
 
-from . import devices, entries, paths, scanner
+from . import entries, paths, scanner, search
 from .config import Settings
 from .sidecar import SidecarError, read_meta, update_meta
 
@@ -19,47 +19,16 @@ def _text(value: Any) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _source_url(meta: dict[str, Any]) -> str:
-    source = meta.get("source")
-    if not isinstance(source, dict):
-        return ""
-    return _text(source.get("url")).strip()
-
-
-def _device_catalog(
-    settings: Settings, fallback_devices: tuple[str, ...] | list[str]
-) -> devices.DeviceCatalog:
-    catalog = devices.load_devices(settings.config_dir)
-    if catalog.devices:
-        return catalog
-    names: list[str] = []
-    seen: set[str] = set()
-    for raw_name in fallback_devices:
-        name = _text(raw_name).strip()
-        key = name.casefold()
-        if not name or key in seen:
-            continue
-        seen.add(key)
-        names.append(name)
-    if not names:
-        return catalog
-    return devices.DeviceCatalog(tuple(devices.Device(name) for name in names))
-
-
-def preview_device_backfill(
-    settings: Settings, fallback_devices: tuple[str, ...] | list[str] = ()
-) -> dict[str, Any]:
-    """List device_image entries with missing target_device and a derivable device."""
+def preview_device_backfill(settings: Settings) -> dict[str, Any]:
+    """List device_image entries with a missing target_device."""
     result: dict[str, Any] = {
         "available": True,
-        "suggestions": [],
-        "unmatched": [],
+        "items": [],
         "errors": [],
     }
     if not settings.archive_root.is_dir():
         result["available"] = False
         return result
-    catalog = _device_catalog(settings, fallback_devices)
     for entry_dir in scanner.iter_entry_dirs(settings.archive_root):
         try:
             relative = entry_dir.relative_to(settings.archive_root).as_posix()
@@ -76,19 +45,9 @@ def preview_device_backfill(
         if _text(meta.get("target_device")).strip():
             continue
         title = _text(meta.get("title")).strip() or entry_dir.name
-        source_url = _source_url(meta)
-        device = devices.derive_device(
-            catalog,
-            relative_path=relative,
-            entry_name=entry_dir.name,
-            title=title,
-            source_url=source_url,
+        result["items"].append(
+            {"path": relative, "title": title, "entry_name": entry_dir.name}
         )
-        item = {"path": relative, "title": title, "entry_name": entry_dir.name}
-        if device is None:
-            result["unmatched"].append(item)
-        else:
-            result["suggestions"].append({**item, "device": device})
     return result
 
 
@@ -110,26 +69,22 @@ def _entry_folder(archive_root: Path, relative: str) -> Path:
     return folder
 
 
-def _clean_device(catalog: devices.DeviceCatalog, value: Any) -> str:
+def _clean_device(value: Any) -> str:
     raw = _text(value).strip()
     if not raw:
         raise ValueError("target device must not be empty")
-    if len(raw) > devices.MAX_DEVICE_NAME_LENGTH:
+    if len(raw) > entries.MAX_DEVICE_LENGTH:
         raise ValueError(
-            f"target device must be at most {devices.MAX_DEVICE_NAME_LENGTH} characters"
+            f"target device must be at most {entries.MAX_DEVICE_LENGTH} characters"
         )
     if any(ord(char) < 32 or ord(char) == 127 for char in raw):
         raise ValueError("target device contains control characters")
-    device = devices.canonical_device(catalog, raw)
-    if device is None:
-        raise ValueError("invalid target device")
-    return device
+    return search.canonical_target_device(raw)
 
 
 def apply_device_backfill(
     settings: Settings,
     assignments: list[dict[str, Any]],
-    fallback_devices: tuple[str, ...] | list[str] = (),
 ) -> dict[str, Any]:
     """Write explicitly submitted target_device assignments, preserving meta keys."""
     result: dict[str, Any] = {
@@ -141,7 +96,6 @@ def apply_device_backfill(
     if not settings.archive_root.is_dir():
         result["available"] = False
         return result
-    catalog = _device_catalog(settings, fallback_devices)
     with entries.ENTRY_LOCK:
         for assignment in assignments:
             if not isinstance(assignment, dict):
@@ -151,7 +105,7 @@ def apply_device_backfill(
             if not raw_device.strip():
                 continue
             try:
-                device = _clean_device(catalog, raw_device)
+                device = _clean_device(raw_device)
             except ValueError as exc:
                 result["failed"].append({"path": relative, "error": str(exc)})
                 continue

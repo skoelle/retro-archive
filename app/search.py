@@ -148,6 +148,23 @@ def list_devices() -> list[str]:
     return _distinct("target_device")
 
 
+def _device_key(value: str) -> str:
+    return "".join(char for char in (value or "").casefold() if char.isalnum())
+
+
+def canonical_target_device(device: str) -> str:
+    """Reuse an existing target_device spelling under normalized name matching."""
+    cleaned = (device or "").strip()
+    if not cleaned:
+        return cleaned
+    key = _device_key(cleaned)
+    if key:
+        for existing in list_devices():
+            if _device_key(existing) == key:
+                return existing
+    return cleaned
+
+
 def list_device_counts() -> list[dict[str, Any]]:
     """Return indexed target devices with their entry counts."""
     try:

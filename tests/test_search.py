@@ -92,6 +92,20 @@ def test_list_platforms_and_kinds(tmp_path, sample_archive):
     assert search.list_kinds() == ["collection", "device_image", "emulator", "game"]
 
 
+def test_canonical_target_device_reuses_existing_spelling(tmp_path, sample_archive):
+    _indexed(tmp_path, sample_archive)
+    with db.session_scope() as conn:
+        conn.execute(
+            "INSERT INTO entries (path, folder_name, title, target_device) "
+            "VALUES ('11_Device_Images/Amiga/First', 'First', 'First', 'The A1200')"
+        )
+
+    assert search.canonical_target_device("the-a1200") == "The A1200"
+    assert search.canonical_target_device("  the a1200  ") == "The A1200"
+    assert search.canonical_target_device("Pi 400") == "Pi 400"
+    assert search.canonical_target_device("") == ""
+
+
 def test_device_filter_and_fts_index(tmp_path, sample_archive):
     _indexed(tmp_path, sample_archive)
     assert search.list_devices() == []

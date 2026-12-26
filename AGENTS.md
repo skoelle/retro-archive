@@ -21,14 +21,13 @@ FastAPI (app/main.py, lifespan)
 |-- Inbox (app/inbox.py): open POST /api/inbox, optional mailpoll.py
 |-- Inbound (app/inbound.py): lists _inbound/, categorizes moves, meta defaults
 |-- Entries (app/entries.py): loads/updates meta.yaml, refreshes index rows
-|-- Devices (app/devices.py): configurable target_device derivation from devices.yaml
 |-- Guides (app/guides.py): per-entry getting started text files, safe URL fetch/extract
 |-- Contents (app/contents.py): read-only entry directory listing and media resolution
 |-- Logos (app/logos.py): read-only platform/device logos from <ARCHIVE_ROOT>/_logos
 |-- Backfill (app/backfill.py): explicit preview and per-entry device assignments
 |-- Sidecar (app/sidecar.py): read/write meta.yaml
 |-- Scanner (app/scanner.py): rebuilds the index from meta.yaml
-|-- Search (app/search.py): FTS5 queries
+|-- Search (app/search.py): FTS5 queries and target-device canonicalization
 |-- Archive view (app/archive_view.py): digit-range/group/platform view models
 |-- Importer (app/importer.py): migration-plan.csv, dry-run by default
 |-- REST API (app/api.py) + UI (Jinja2 templates, HTMX, app/static/)

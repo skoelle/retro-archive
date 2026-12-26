@@ -4,14 +4,13 @@
   {% elif not preview.available %}
   <p class="flash error" role="alert">Archive root is not available.</p>
   {% else %}
-    {% set suggestion_count = preview.suggestions|length %}
-    {% set unmatched_count = preview.unmatched|length %}
+    {% set item_count = preview["items"]|length %}
     {% set error_count = preview.errors|length %}
     <p class="flash" role="status">
-      {{ suggestion_count }} suggestion{{ '' if suggestion_count == 1 else 's' }},
-      {{ unmatched_count }} unmatched, {{ error_count }} error{{ '' if error_count == 1 else 's' }}.
+      {{ item_count }} device_image {{ "entry needs" if item_count == 1 else "entries need" }} a target device,
+      {{ error_count }} error{{ '' if error_count == 1 else 's' }}.
     </p>
-    {% if preview.suggestions or preview.unmatched %}
+    {% if item_count %}
     <form
       class="backfill-form"
       method="post"
@@ -21,27 +20,7 @@
       hx-swap="outerHTML"
     >
       <div class="backfill-table">
-        {% for item in preview.suggestions %}
-        <div class="backfill-row">
-          <input type="hidden" name="path" value="{{ item.path }}">
-          <div class="backfill-item">
-            <code>{{ item.path }}</code>
-            <span class="backfill-title">{{ item.title }}</span>
-          </div>
-          <input
-            class="backfill-device-input"
-            type="text"
-            name="device"
-            value="{{ item.device }}"
-            list="device-options"
-            maxlength="100"
-            placeholder="Target device"
-            aria-label="Target device for {{ item.path }}"
-          >
-          <span class="badge guide-flag">Suggested</span>
-        </div>
-        {% endfor %}
-        {% for item in preview.unmatched %}
+        {% for item in preview["items"] %}
         <div class="backfill-row">
           <input type="hidden" name="path" value="{{ item.path }}">
           <div class="backfill-item">
@@ -58,7 +37,6 @@
             placeholder="Target device"
             aria-label="Target device for {{ item.path }}"
           >
-          <span class="badge guide-missing">No match</span>
         </div>
         {% endfor %}
       </div>
@@ -160,33 +138,7 @@
 
   <section class="admin-section" aria-labelledby="admin-devices-heading">
     <h2 id="admin-devices-heading">Devices</h2>
-    <h3>Configured devices</h3>
-    <p class="backfill-note">Configuration file: <code>{{ device_config.path }}</code>.</p>
-    {% if device_config.status == "missing" %}
-    <p class="flash">devices.yaml not found (optional). Automatic alias matching is unavailable.</p>
-    {% elif device_config.issues %}
-    <ul class="backfill-list backfill-errors">
-      {% for issue in device_config.issues %}
-      <li>{{ issue }}</li>
-      {% endfor %}
-    </ul>
-    {% endif %}
-    {% if device_config.devices %}
-    <ul class="admin-device-list">
-      {% for device in device_config.devices %}
-      <li>
-        <strong>{{ device.name }}</strong>
-        {% if device.aliases %}<span class="muted">aliases: {{ device.aliases|join(", ") }}</span>{% endif %}
-      </li>
-      {% endfor %}
-    </ul>
-    {% elif device_config.status != "missing" %}
-    <p class="empty">No configured devices.</p>
-    {% endif %}
-    {% if device_config.fallback_active %}
-    <p class="backfill-note">Fallback active: using {{ indexed_devices|length }} target device name{{ '' if indexed_devices|length == 1 else 's' }} from the archive for automatic backfill matching.</p>
-    {% endif %}
-
+    <p class="backfill-note">Target devices are maintained as <code>target_device</code> values on archive entries; this list is derived from the index and used as suggestions.</p>
     <h3>Target devices in archive</h3>
     {% if indexed_devices %}
     <ul class="admin-device-list">
@@ -198,7 +150,7 @@
       {% endfor %}
     </ul>
     {% else %}
-    <p class="empty">No target_device values in archive.</p>
+    <p class="empty">No target_device values in archive yet.</p>
     {% endif %}
   </section>
 
@@ -206,7 +158,7 @@
     <div class="section-head">
       <div>
         <h2 id="device-backfill-heading">Device backfill</h2>
-        <p class="backfill-note">Assign missing target devices for device_image entries. Suggested matches are prefilled; unmatched entries can be assigned manually. Preview does not write files.</p>
+        <p class="backfill-note">Assign missing target devices for device_image entries. Devices are suggested from target_device values in the archive. Preview does not write files.</p>
       </div>
       <form
         method="post"
