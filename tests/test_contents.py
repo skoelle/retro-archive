@@ -2,6 +2,9 @@
 # Licensed under the MIT License. See LICENSE file in project root for details.
 from __future__ import annotations
 
+import asyncio
+import os
+import threading
 from pathlib import Path
 
 import pytest
@@ -360,3 +363,127 @@ def test_archive_media_file_streams_inline_media_and_ranges(client, cfg):
         ).status_code
         == 404
     )
+
+
+def test_list_folder_stats_only_requested_page(tmp_path, monkeypatch):
+    root = tmp_path / "archive"
+    folder = _entry(root)
+    for index in range(10):
+        (folder / f"file{index:02d}.zip").write_bytes(b"x")
+    original = Path.lstat
+    seen: list[str] = []
+
+    def counted_lstat(self: Path, *args, **kwargs):
+        if self.parent == folder:
+            seen.append(self.name)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "lstat", counted_lstat)
+    result = contents.list_folder(
+        root, "01_Collections/Amiga/MediaDemo", limit=2, offset=3
+    )
+    assert [item["name"] for item in result["items"]] == ["file03.zip", "file04.zip"]
+    assert result["total"] == 10
+    assert sorted(seen) == ["file03.zip", "file04.zip"]
+
+
+def test_folder_contents_cache_reuses_scan_and_invalidates(tmp_path, monkeypatch):
+    root = tmp_path / "archive"
+    folder = _entry(root)
+    (folder / "a.zip").write_bytes(b"a")
+    (folder / "b.zip").write_bytes(b"b")
+    calls: list[Path] = []
+    original = contents._scan_entries
+
+    def counted(path: Path):
+        calls.append(path)
+        return original(path)
+
+    monkeypatch.setattr(contents, "_scan_entries", counted)
+    cache = contents.FolderContentsCache(scan_timeout=1.0)
+
+    async def scenario():
+        try:
+            first = await cache.list_folder(root, "01_Collections/Amiga/MediaDemo", limit=1)
+            second = await cache.list_folder(root, "01_Collections/Amiga/MediaDemo", limit=2)
+            assert [i["name"] for i in first["items"]] == ["a.zip"]
+            assert [i["name"] for i in second["items"]] == ["a.zip", "b.zip"]
+            assert len(calls) == 1
+            (folder / "c.zip").write_bytes(b"c")
+            future = folder.stat().st_mtime + 10
+            os.utime(folder, (future, future))
+            third = await cache.list_folder(root, "01_Collections/Amiga/MediaDemo")
+            assert [i["name"] for i in third["items"]] == ["a.zip", "b.zip", "c.zip"]
+            assert len(calls) == 2
+        finally:
+            await cache.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_folder_contents_cache_returns_pending_for_slow_scan(tmp_path, monkeypatch):
+    root = tmp_path / "archive"
+    folder = _entry(root)
+    (folder / "track.mp3").write_bytes(b"audio")
+    release = threading.Event()
+    calls = 0
+    original = contents._scan_entries
+
+    def slow_scan(path: Path):
+        nonlocal calls
+        calls += 1
+        release.wait(timeout=2.0)
+        return original(path)
+
+    monkeypatch.setattr(contents, "_scan_entries", slow_scan)
+    cache = contents.FolderContentsCache(scan_timeout=0.01)
+
+    async def scenario():
+        try:
+            with pytest.raises(contents.ContentsPending, match="being prepared"):
+                await cache.list_folder(root, "01_Collections/Amiga/MediaDemo")
+            with pytest.raises(contents.ContentsPending, match="being prepared"):
+                await cache.list_folder(root, "01_Collections/Amiga/MediaDemo")
+            release.set()
+            for _ in range(100):
+                await asyncio.sleep(0.01)
+                try:
+                    result = await cache.list_folder(root, "01_Collections/Amiga/MediaDemo")
+                except contents.ContentsPending:
+                    continue
+                break
+            else:
+                raise AssertionError("background scan did not finish")
+            assert [item["name"] for item in result["items"]] == ["track.mp3"]
+            assert calls == 1
+        finally:
+            release.set()
+            await cache.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_entry_page_shows_pending_then_cached_contents(client, cfg, monkeypatch):
+    rel = "01_Collections/Amiga/MediaDemo"
+    folder = _entry(cfg.archive_root, rel)
+    (folder / "track.mp3").write_bytes(b"audio")
+    release = threading.Event()
+    original = contents._scan_entries
+
+    def slow_scan(path: Path):
+        release.wait(timeout=2.0)
+        return original(path)
+
+    monkeypatch.setattr(contents, "_scan_entries", slow_scan)
+    client.app.state.contents_cache = contents.FolderContentsCache(scan_timeout=0.01)
+    page = client.get("/archive/entry", params={"path": rel})
+    assert page.status_code == 200
+    assert "Contents listing is being prepared" in page.text
+    assert 'role="status"' in page.text
+    release.set()
+    for _ in range(100):
+        page = client.get("/archive/entry", params={"path": rel})
+        if "track.mp3" in page.text:
+            break
+        assert "Contents listing is being prepared" in page.text
+    assert "track.mp3" in page.text and "1 item in this folder" in page.text

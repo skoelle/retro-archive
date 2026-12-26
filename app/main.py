@@ -157,10 +157,11 @@ def _edit_context(
     }
 
 
-def _entry_detail_context(
+async def _entry_detail_context(
     cfg: Settings,
     path: str,
     *,
+    cache: contents.FolderContentsCache,
     preview: dict[str, str] | None = None,
     guide_error: str | None = None,
     fetch_url: str = "",
@@ -185,12 +186,16 @@ def _entry_detail_context(
         status = 400
     contents_data: dict[str, Any] | None = None
     contents_error: str | None = None
+    contents_pending = False
     media_preview: dict[str, str] | None = None
     if entry is not None:
         try:
-            contents_data = contents.list_folder(
+            contents_data = await cache.list_folder(
                 cfg.archive_root, path, subdir=subdir, offset=contents_offset
             )
+        except contents.ContentsPending as exc:
+            contents_error = str(exc)
+            contents_pending = True
         except contents.ContentsError as exc:
             contents_error = str(exc)
         if file:
@@ -213,6 +218,7 @@ def _entry_detail_context(
         "entry": entry,
         "contents": contents_data,
         "contents_error": contents_error,
+        "contents_pending": contents_pending,
         "contents_offset": (
             contents_data["offset"] if contents_data is not None else max(contents_offset, 0)
         ),
@@ -391,6 +397,7 @@ def create_app(
         app.state.settings = cfg
         app.state.aria2 = client
         app.state.queue = queue
+        app.state.contents_cache = contents.FolderContentsCache()
         app.state.rescan = {"running": False, "message": "", "error": False}
         if start_background:
             await queue.start()
@@ -398,6 +405,7 @@ def create_app(
         try:
             yield
         finally:
+            await app.state.contents_cache.aclose()
             if start_background:
                 await queue.stop()
             await client.aclose()
@@ -639,9 +647,10 @@ def create_app(
         contents_offset: int = 0,
     ) -> HTMLResponse:
         cfg = request.app.state.settings
-        context, status = _entry_detail_context(
+        context, status = await _entry_detail_context(
             cfg,
             path,
+            cache=request.app.state.contents_cache,
             saved=bool(saved),
             subdir=subdir,
             file=file,
@@ -691,8 +700,12 @@ def create_app(
             clean_url = guides.normalize_guide_url(url)
             text = await guides.fetch_guide_text(clean_url)
         except guides.GuideValidationError as exc:
-            context, status = _entry_detail_context(
-                cfg, path, guide_error=str(exc), fetch_url=url
+            context, status = await _entry_detail_context(
+                cfg,
+                path,
+                cache=request.app.state.contents_cache,
+                guide_error=str(exc),
+                fetch_url=url,
             )
             return templates.TemplateResponse(
                 request,
@@ -701,8 +714,12 @@ def create_app(
                 status_code=status if status != 200 else 400,
             )
         except guides.GuideFetchError as exc:
-            context, status = _entry_detail_context(
-                cfg, path, guide_error=str(exc), fetch_url=url
+            context, status = await _entry_detail_context(
+                cfg,
+                path,
+                cache=request.app.state.contents_cache,
+                guide_error=str(exc),
+                fetch_url=url,
             )
             return templates.TemplateResponse(
                 request,
@@ -712,9 +729,10 @@ def create_app(
             )
         except Exception as exc:  # noqa: BLE001
             log.exception("guide fetch failed: %s", exc)
-            context, status = _entry_detail_context(
+            context, status = await _entry_detail_context(
                 cfg,
                 path,
+                cache=request.app.state.contents_cache,
                 guide_error="Could not fetch guide page; see logs.",
                 fetch_url=url,
             )
@@ -724,9 +742,10 @@ def create_app(
                 context,
                 status_code=status if status != 200 else 502,
             )
-        context, status = _entry_detail_context(
+        context, status = await _entry_detail_context(
             cfg,
             path,
+            cache=request.app.state.contents_cache,
             preview={"url": clean_url, "text": text},
             fetch_url=clean_url,
         )
@@ -745,16 +764,21 @@ def create_app(
         try:
             guides.save_guide(cfg.archive_root, path, url, text)
         except guides.GuideNotFound as exc:
-            context, _status = _entry_detail_context(
-                cfg, path, preview={"url": url, "text": text}, error=str(exc)
+            context, _status = await _entry_detail_context(
+                cfg,
+                path,
+                cache=request.app.state.contents_cache,
+                preview={"url": url, "text": text},
+                error=str(exc),
             )
             return templates.TemplateResponse(
                 request, "archive_entry.html", context, status_code=404
             )
         except guides.GuideError as exc:
-            context, status = _entry_detail_context(
+            context, status = await _entry_detail_context(
                 cfg,
                 path,
+                cache=request.app.state.contents_cache,
                 preview={"url": url, "text": text},
                 error=str(exc),
             )

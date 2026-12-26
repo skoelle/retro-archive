@@ -356,8 +356,13 @@ The entry **Contents** section is a read-only browser of the entry folder: direc
 are navigable with breadcrumbs, files show sizes, and only `.DS_Store`, `@eaDir`,
 `#recycle`, `meta.yaml` and symlinks are hidden. Names starting with `_` or `.` (for
 example `_Soundtrack/_bonus.mp3`) remain browsable and playable when allowlisted.
-Browsers without a plugin cannot play every media codec (for example some `.mkv`
-files); use the **Open media** or **Download** links in that case.
+Listings scan names/types without per-file `stat` and fetch sizes only for the visible
+page. A disposable in-memory cache keyed by directory identity/mtime/size makes repeat
+views fast; large folders are scanned in a background thread with a short wait, showing
+`Contents listing is being prepared for this large folder; try again shortly.` until the
+next attempt uses the cached listing. Browsers without a plugin cannot play every media
+codec (for example some `.mkv` files); use the **Open media** or **Download** links in
+that case.
 
 `54_Documentation` holds retro books, manuals, hardware/software documentation and
 retro magazines, organized as `54_Documentation/<platform>/<entry>` with the subject

@@ -115,6 +115,9 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   tracked and persisted instead of treating the metadata parent as complete.
   Startup orphan cleanup: active/waiting aria2 GIDs not referenced by queued/running
   jobs are force-removed before the worker resumes.
+  Large-folder contents browsing: names/types scanned without per-file stat, only the
+  visible page stat-ed, disposable in-memory LRU cache keyed by directory signature,
+  background scans with 2-second wait and pending message.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -209,6 +212,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Reconcile aria2 against tracked jobs on worker startup.** Reason: aria2's session restores downloads after a container restart, including downloads from failed or completed jobs. Removing active/waiting GIDs that belong to no queued/running job (while keeping tracked `followedBy` children) prevents untracked resume and parallel torrent downloads without manual session-file cleanup.
 - **Retro books and documentation get their own top-level group `54_Documentation` with kinds `book` and `documentation`.** Reason: manuals, books and documentation are neither software, games, metadata nor media; extending the 5x topic groups keeps the `<group>/<platform>/<entry>` layout with the subject platform (or `General` for cross-platform works), while the existing `magazine` kind covers retro magazines and general non-retro works stay out of scope. No schema change is needed.
 - **`91_media` contains only retro-game videos and retro-game music; inline playback stays read-only.** Reason: the media group is for game-related videos (for example intros and trailers) and game soundtracks; films, series, concerts and other non-retro media do not belong in the archive. The contents browser lists files and serves allowlisted audio/video formats inline for playback without writes, uploads, edits or transcoding.
+- **Large directories are browsed via disposable async listing cache, not per-file indexing.** Reason: MAME has ~42,000 files in one folder; stat-ing all children on every request over NFS exceeded timeouts and blocked the event loop. Scanning names/types only, stat-ing just the visible page, caching the scan by directory signature, and running slow scans in a thread with a short wait/pending message keeps the filesystem as the source of truth, preserves rebuildability, and keeps other app requests responsive without schema or persistent cache files.
 
 ## Open points
 

@@ -3,9 +3,11 @@
 """Read-only browsing of entry folder contents and playable media resolution."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import stat
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +16,8 @@ from .paths import safe_child
 log = logging.getLogger(__name__)
 CONTENTS_LIMIT = 100
 MAX_CONTENTS_LIMIT = 200
+CONTENTS_SCAN_TIMEOUT = 2.0
+CONTENTS_CACHE_MAX_FOLDERS = 32
 HIDDEN_CONTENT_NAMES = frozenset({"meta.yaml", ".DS_Store", "@eaDir", "#recycle"})
 
 MEDIA_TYPES: dict[str, tuple[str, str]] = {
@@ -48,6 +52,10 @@ class ContentsValidationError(ContentsError):
 
 class ContentsUnsupported(ContentsError):
     """The selected file is not an allowed inline media type."""
+
+
+class ContentsPending(ContentsError):
+    """A large folder listing is still being scanned in the background."""
 
 
 def _bounded_int(
@@ -102,6 +110,99 @@ def media_info(name: str) -> tuple[str, str] | None:
     return MEDIA_TYPES.get(Path(name).suffix.casefold())
 
 
+def _scan_entries(folder: Path) -> tuple[tuple[str, bool], ...]:
+    """Collect hidden-filtered (name, is_dir) pairs without stat-ing file sizes."""
+    entries: list[tuple[str, bool]] = []
+    try:
+        with os.scandir(folder) as iterator:
+            for raw in iterator:
+                name = raw.name
+                if name in HIDDEN_CONTENT_NAMES:
+                    continue
+                try:
+                    if raw.is_symlink():
+                        continue
+                    if raw.is_dir(follow_symlinks=False):
+                        is_dir = True
+                    elif raw.is_file(follow_symlinks=False):
+                        is_dir = False
+                    else:
+                        continue
+                except OSError as exc:
+                    log.warning("could not inspect %s: %s", raw.path, exc)
+                    continue
+                entries.append((name, is_dir))
+    except OSError as exc:
+        log.warning("could not list entry folder %s: %s", folder, exc)
+        raise ContentsError("folder contents could not be read") from exc
+    entries.sort(key=lambda item: (not item[1], item[0].casefold(), item[0]))
+    return tuple(entries)
+
+
+def _build_page(
+    folder: Path,
+    current: Path,
+    entries: tuple[tuple[str, bool], ...],
+    limit: int,
+    offset: int,
+) -> dict[str, Any]:
+    """Build one page; only selected page entries are stat-ed for sizes."""
+    items: list[dict[str, Any]] = []
+    relative_parts = current.relative_to(folder).parts
+    for name, is_dir in entries[offset : offset + limit]:
+        if is_dir:
+            size = 0
+            mime = ""
+            kind = ""
+        else:
+            path = current / name
+            try:
+                info = path.lstat()
+            except OSError as exc:
+                log.warning("could not inspect %s: %s", path, exc)
+                continue
+            if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+                continue
+            size = max(int(info.st_size), 0)
+            media = media_info(name)
+            mime = media[0] if media else ""
+            kind = media[1] if media else ""
+        items.append(
+            {
+                "name": name,
+                "is_dir": is_dir,
+                "size_bytes": size,
+                "media_type": mime,
+                "media_kind": kind,
+                "relative_path": "/".join((*relative_parts, name)),
+            }
+        )
+    breadcrumbs: list[dict[str, str]] = []
+    accumulated: list[str] = []
+    for part in relative_parts:
+        accumulated.append(part)
+        breadcrumbs.append({"name": part, "path": "/".join(accumulated)})
+    return {
+        "folder_name": folder.name,
+        "subdir": "/".join(relative_parts),
+        "breadcrumbs": breadcrumbs,
+        "items": items,
+        "total": len(entries),
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+def _directory_signature(folder: Path) -> tuple[int, int, int]:
+    try:
+        info = folder.lstat()
+    except OSError as exc:
+        raise ContentsNotFound("folder not found") from exc
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+        raise ContentsNotFound("folder not found")
+    return (int(info.st_ino), int(info.st_mtime_ns), int(info.st_size))
+
+
 def list_folder(
     archive_root: Path,
     entry_path: str,
@@ -115,64 +216,118 @@ def list_folder(
     offset = _bounded_int(offset, 0, 0)
     folder = _entry_folder(archive_root, entry_path)
     current = _resolve_subdir(folder, subdir)
-    try:
-        with os.scandir(current) as iterator:
-            raw_items = list(iterator)
-    except OSError as exc:
-        log.warning("could not list entry folder %s: %s", current, exc)
-        raise ContentsError("folder contents could not be read") from exc
+    entries = _scan_entries(current)
+    return _build_page(folder, current, entries, limit, offset)
 
-    items: list[dict[str, Any]] = []
-    relative_parts = current.relative_to(folder).parts
-    for raw in raw_items:
-        name = raw.name
-        if name in HIDDEN_CONTENT_NAMES:
-            continue
+
+class FolderContentsCache:
+    """Disposable in-memory listing cache with background scans and a short wait."""
+
+    def __init__(
+        self,
+        *,
+        scan_timeout: float = CONTENTS_SCAN_TIMEOUT,
+        max_folders: int = CONTENTS_CACHE_MAX_FOLDERS,
+    ) -> None:
+        self.scan_timeout = max(float(scan_timeout), 0.0)
+        self.max_folders = max(int(max_folders), 1)
+        self._cache: OrderedDict[
+            str, tuple[tuple[int, int, int], tuple[tuple[str, bool], ...]]
+        ] = OrderedDict()
+        self._pending: dict[
+            str, tuple[tuple[int, int, int], asyncio.Task[tuple[tuple[str, bool], ...]]]
+        ] = {}
+
+    @staticmethod
+    def _consume_task_result(task: asyncio.Task[tuple[tuple[str, bool], ...]]) -> None:
+        if task.cancelled():
+            return
+        exc = task.exception()
+        if exc is not None:
+            log.warning("background folder contents scan failed: %s", exc)
+
+    def _store(
+        self,
+        key: str,
+        signature: tuple[int, int, int],
+        entries: tuple[tuple[str, bool], ...],
+    ) -> None:
+        self._cache[key] = (signature, entries)
+        self._cache.move_to_end(key)
+        while len(self._cache) > self.max_folders:
+            self._cache.popitem(last=False)
+
+    async def _scan_and_store(
+        self,
+        key: str,
+        current: Path,
+        signature: tuple[int, int, int],
+    ) -> tuple[tuple[str, bool], ...]:
         try:
-            info = raw.stat(follow_symlinks=False)
-        except OSError as exc:
-            log.warning("could not inspect %s: %s", raw.path, exc)
-            continue
-        if stat.S_ISLNK(info.st_mode):
-            continue
-        if stat.S_ISDIR(info.st_mode):
-            is_dir = True
-            size = 0
-            mime = ""
-            kind = ""
-        elif stat.S_ISREG(info.st_mode):
-            is_dir = False
-            size = max(int(info.st_size), 0)
-            media = media_info(name)
-            mime = media[0] if media else ""
-            kind = media[1] if media else ""
+            entries = await asyncio.to_thread(_scan_entries, current)
+        except ContentsError:
+            if self._pending.get(key, (None, None))[0] == signature:
+                self._pending.pop(key, None)
+            raise
+        except Exception as exc:  # noqa: BLE001
+            if self._pending.get(key, (None, None))[0] == signature:
+                self._pending.pop(key, None)
+            raise ContentsError("folder contents could not be read") from exc
+        if self._pending.get(key, (None, None))[0] == signature:
+            self._pending.pop(key, None)
+        self._store(key, signature, entries)
+        return entries
+
+    async def list_folder(
+        self,
+        archive_root: Path,
+        entry_path: str,
+        *,
+        subdir: str = "",
+        limit: int = CONTENTS_LIMIT,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        limit = _bounded_int(limit, CONTENTS_LIMIT, 1, MAX_CONTENTS_LIMIT)
+        offset = _bounded_int(offset, 0, 0)
+        folder = _entry_folder(archive_root, entry_path)
+        current = _resolve_subdir(folder, subdir)
+        signature = _directory_signature(current)
+        key = str(current)
+        cached = self._cache.get(key)
+        if cached is not None and cached[0] == signature:
+            self._cache.move_to_end(key)
+            return _build_page(folder, current, cached[1], limit, offset)
+        pending = self._pending.get(key)
+        if pending is not None and pending[0] == signature:
+            task = pending[1]
         else:
-            continue
-        items.append(
-            {
-                "name": name,
-                "is_dir": is_dir,
-                "size_bytes": size,
-                "media_type": mime,
-                "media_kind": kind,
-                "relative_path": "/".join((*relative_parts, name)),
-            }
-        )
-    items.sort(key=lambda item: (not item["is_dir"], item["name"].casefold(), item["name"]))
-    breadcrumbs: list[dict[str, str]] = []
-    accumulated: list[str] = []
-    for part in relative_parts:
-        accumulated.append(part)
-        breadcrumbs.append({"name": part, "path": "/".join(accumulated)})
-    return {
-        "folder_name": folder.name,
-        "subdir": "/".join(relative_parts),
-        "breadcrumbs": breadcrumbs,
-        "items": items[offset : offset + limit],
-        "total": len(items),
-        "limit": limit,
-        "offset": offset,
-    }
+            task = asyncio.create_task(self._scan_and_store(key, current, signature))
+            task.add_done_callback(self._consume_task_result)
+            self._pending[key] = (signature, task)
+        try:
+            entries = await asyncio.wait_for(
+                asyncio.shield(task), timeout=self.scan_timeout
+            )
+        except TimeoutError as exc:
+            raise ContentsPending(
+                "Contents listing is being prepared for this large folder; try again shortly."
+            ) from exc
+        except asyncio.CancelledError:
+            raise
+        except ContentsError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise ContentsError("folder contents could not be read") from exc
+        return _build_page(folder, current, entries, limit, offset)
+
+    async def aclose(self) -> None:
+        tasks = [task for _, task in self._pending.values() if not task.done()]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        self._pending.clear()
+        self._cache.clear()
 
 
 def resolve_media_file(

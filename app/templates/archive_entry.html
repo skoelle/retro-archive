@@ -64,7 +64,9 @@
 </section>
 
 <section class="entry-contents card" id="contents" aria-labelledby="contents-heading">
-  {% if contents_error %}
+  {% if contents_pending %}
+  <p class="flash success" role="status">{{ contents_error }}</p>
+  {% elif contents_error %}
   <p class="flash error" role="alert">{{ contents_error }}</p>
   {% endif %}
   {% if contents %}
