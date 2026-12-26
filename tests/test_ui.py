@@ -41,6 +41,13 @@ def test_index_page(client):
     assert '<img class="brand-icon" src="/static/favicon.svg"' in header
     assert header.index("favicon.svg") < header.index("Retro Archive")
     assert header.index('<a href="/inbound">Inbound</a>') < header.index('<a href="/archive">Archive</a>')
+    cards = r.text.split('<section class="cards">', 1)[1].split("</section>", 1)[0]
+    assert cards.count('<a class="card card-link" href=') == 4
+    assert '<a class="card card-link" href="/admin">' in cards
+    assert "Inbox" in cards and "Archive" in cards and "Search" in cards and "Status" in cards
+    positions = [cards.index(f">{title}<") for title in ("Inbox", "Archive", "Search", "Status")]
+    assert positions == sorted(positions)
+    assert "Open inbound" not in cards and "Browse the archive" not in cards
     assert "Downloads" in r.text
     assert "Latest downloads" in r.text
     assert 'id="downloads"' in r.text

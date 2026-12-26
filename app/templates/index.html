@@ -7,25 +7,26 @@
 </section>
 
 <section class="cards">
-  <article class="card">
+  <a class="card card-link" href="/inbound">
+    <h2>Inbox</h2>
+    <p>Incoming downloads and imports arrive here.</p>
+  </a>
+  <a class="card card-link" href="/archive">
+    <h2>Archive</h2>
+    <p>Categorized entries indexed from meta.yaml.</p>
+  </a>
+  <a class="card card-link" href="/search">
+    <h2>Search</h2>
+    <p>Full-text search over titles, platforms, tags and notes.</p>
+  </a>
+  <a class="card card-link" href="/admin">
     <h2>Status</h2>
     <p>
       <span class="badge {{ status.state }}">{{ status.state }}</span>
       {% if status.reason %}{{ status.reason }}{% else %}The service is up and the index database is ready.{% endif %}
+      System status and maintenance in Admin.
     </p>
-  </article>
-  <article class="card">
-    <h2>Inbox</h2>
-    <p>Incoming downloads and imports arrive here. <a href="/inbound">Open inbound</a></p>
-  </article>
-  <article class="card">
-    <h2>Archive</h2>
-    <p>Categorized entries indexed from meta.yaml. <a href="/archive">Browse the archive</a></p>
-  </article>
-  <article class="card">
-    <h2>Search</h2>
-    <p>Full-text search over titles, platforms, tags and notes. <a href="/search">Search the archive</a></p>
-  </article>
+  </a>
 </section>
 
 <section class="jobs" id="downloads" aria-labelledby="downloads-heading">

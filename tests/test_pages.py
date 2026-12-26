@@ -493,8 +493,12 @@ def test_archive_page_groups_entries_nav_and_htmx(sample_client):
     ):
         assert text in r.text
     home = client.get("/")
+    cards = home.text.split('<section class="cards">', 1)[1].split("</section>", 1)[0]
+    card_hrefs = ["/inbound", "/archive", "/search", "/admin"]
+    assert cards.count('class="card card-link"') == 4
+    positions = [cards.index(f'href="{href}"') for href in card_hrefs]
+    assert positions == sorted(positions)
     assert '<a href="/archive">Archive</a>' in home.text
-    assert '<a href="/archive">Browse the archive</a>' in home.text
 
 
 def test_archive_partial_returns_fragment(sample_client):
