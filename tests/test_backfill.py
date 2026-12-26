@@ -31,7 +31,7 @@ def _write_entry(sample_archive: Path, relative: str, meta: str) -> Path:
     return folder
 
 
-def test_preview_does_not_write_and_apply_updates_only_missing_devices(
+def test_preview_does_not_write_and_apply_uses_explicit_assignments(
     tmp_path, sample_archive
 ):
     cfg = _settings(tmp_path, sample_archive)
@@ -80,16 +80,37 @@ custom_key: keep me
     for path, content in before.items():
         assert (path / "meta.yaml").read_bytes() == content
 
-    result = backfill.apply_device_backfill(cfg)
+    result = backfill.apply_device_backfill(
+        cfg,
+        [
+            {
+                "path": "11_Device_Images/Amiga/theA1200-fw-upgrade-v1.0.5",
+                "device": "a1200",
+            },
+            {"path": "11_Device_Images/MiSTer/ImagePack", "device": "MiSTer"},
+            {"path": "11_Device_Images/Amiga/Unknown", "device": "Pi 400"},
+            {"path": "11_Device_Images/MiSTer/AlreadySet", "device": "MiSTer"},
+            {"path": "11_Device_Images/Amiga/Unknown", "device": "  "},
+        ],
+    )
     assert result["available"] is True
-    assert [item["path"] for item in result["failed"]] == ["02_Games/PS2/Broken"]
-    assert result["skipped"] == []
-    assert {item["path"]: item["device"] for item in result["applied"]} == suggested
+    assert result["failed"] == []
+    assert result["skipped"] == [
+        {
+            "path": "11_Device_Images/MiSTer/AlreadySet",
+            "reason": "metadata changed",
+        }
+    ]
+    assert {item["path"]: item["device"] for item in result["applied"]} == {
+        "11_Device_Images/Amiga/theA1200-fw-upgrade-v1.0.5": "The A1200",
+        "11_Device_Images/MiSTer/ImagePack": "MiSTer",
+        "11_Device_Images/Amiga/Unknown": "Pi400",
+    }
     assert sidecar.read_meta(a1200)["target_device"] == "The A1200"
     assert sidecar.read_meta(a1200)["custom_key"] == "keep me"
     assert sidecar.read_meta(package)["target_device"] == "MiSTer"
+    assert sidecar.read_meta(unknown)["target_device"] == "Pi400"
     assert (already / "meta.yaml").read_bytes() == before[already]
-    assert (unknown / "meta.yaml").read_bytes() == before[unknown]
 
     assert search.search_entries(device="MiSTer")["items"][0]["path"] == (
         "11_Device_Images/MiSTer/ImagePack"
@@ -97,11 +118,15 @@ custom_key: keep me
     assert search.search_entries(device="The A1200")["items"][0]["path"] == (
         "11_Device_Images/Amiga/theA1200-fw-upgrade-v1.0.5"
     )
+    assert search.search_entries(device="Pi400")["items"][0]["path"] == (
+        "11_Device_Images/Amiga/Unknown"
+    )
     assert search.search_entries("The A1200")["total"] == 1
 
     again = backfill.preview_device_backfill(cfg)
     assert again["suggestions"] == []
-    assert backfill.apply_device_backfill(cfg)["applied"] == []
+    assert again["unmatched"] == []
+    assert backfill.apply_device_backfill(cfg, [])["applied"] == []
 
 
 def test_preview_reports_malformed_meta_and_missing_config(tmp_path, sample_archive):
@@ -142,7 +167,16 @@ def test_apply_continues_after_meta_write_failure(
         return real_update(folder, fields)
 
     monkeypatch.setattr(backfill, "update_meta", fail_package)
-    result = backfill.apply_device_backfill(cfg)
+    result = backfill.apply_device_backfill(
+        cfg,
+        [
+            {
+                "path": "11_Device_Images/Amiga/theA1200-fw-upgrade-v1.0.5",
+                "device": "The A1200",
+            },
+            {"path": "11_Device_Images/MiSTer/ImagePack", "device": "MiSTer"},
+        ],
+    )
     assert [item["path"] for item in result["applied"]] == [
         "11_Device_Images/Amiga/theA1200-fw-upgrade-v1.0.5"
     ]
@@ -166,6 +200,35 @@ def test_backfill_reports_unavailable_archive_root(tmp_path):
         "unmatched": [],
         "errors": [],
     }
-    applied = backfill.apply_device_backfill(cfg)
+    applied = backfill.apply_device_backfill(
+        cfg, [{"path": "11_Device_Images/MiSTer/ImagePack", "device": "MiSTer"}]
+    )
     assert applied["available"] is False and applied["applied"] == []
     assert scanner.rebuild_index(cfg.archive_root) is None
+
+
+def test_apply_reports_invalid_device_and_path_assignments(tmp_path, sample_archive):
+    cfg = _settings(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    unknown = _write_entry(
+        sample_archive,
+        "11_Device_Images/Amiga/Unknown",
+        "schema: 1\ntitle: Unknown Image\nkind: device_image\nplatform: Amiga\n",
+    )
+    result = backfill.apply_device_backfill(
+        cfg,
+        [
+            {"path": "11_Device_Images/Amiga/Unknown", "device": "x" * 101},
+            {"path": "../../outside", "device": "MiSTer"},
+            {"path": "01_Collections/Amiga/AmigaVision", "device": "MiSTer"},
+        ],
+    )
+    assert result["applied"] == []
+    assert [item["path"] for item in result["failed"]] == [
+        "11_Device_Images/Amiga/Unknown",
+        "../../outside",
+    ]
+    assert result["skipped"] == [
+        {"path": "01_Collections/Amiga/AmigaVision", "reason": "metadata changed"}
+    ]
+    assert "target_device" not in (sidecar.read_meta(unknown) or {})

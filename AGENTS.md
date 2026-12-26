@@ -25,7 +25,7 @@ FastAPI (app/main.py, lifespan)
 |-- Guides (app/guides.py): per-entry getting started text files, safe URL fetch/extract
 |-- Contents (app/contents.py): read-only entry directory listing and media resolution
 |-- Logos (app/logos.py): read-only platform/device logos from <ARCHIVE_ROOT>/_logos
-|-- Backfill (app/backfill.py): explicit preview/apply device backfill
+|-- Backfill (app/backfill.py): explicit preview and per-entry device assignments
 |-- Sidecar (app/sidecar.py): read/write meta.yaml
 |-- Scanner (app/scanner.py): rebuilds the index from meta.yaml
 |-- Search (app/search.py): FTS5 queries
@@ -65,7 +65,7 @@ Use `vim` in all examples, never `nano`.
 
 1. **Never delete or overwrite user files.** Moves fail on conflict. Duplicates are only flagged.
 2. **Never extract archives.**
-3. **meta.yaml is only written on explicit user action.** Manual categorize/edit, device backfill apply, a classification submitted with a download form/API request, saving a getting started guide, or submitting a download with a guide URL qualifies. Unknown keys are preserved.
+3. **meta.yaml is only written on explicit user action.** Manual categorize/edit, device backfill assignment, a classification submitted with a download form/API request, saving a getting started guide, or submitting a download with a guide URL qualifies. Unknown keys are preserved.
 4. **The index must be rebuildable** from the filesystem alone. Do not store state only in the DB.
 5. **No private data in the repo.** No real hostnames, IPs, tokens, share names or personal paths. `.env` stays in `.gitignore`.
 6. **One download worker.** No parallel download logic beyond what aria2 does itself.

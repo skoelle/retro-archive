@@ -588,7 +588,6 @@ def test_archive_group_filter_and_empty_group(sample_client):
     assert "group 02_Games" in filtered.text
     assert 'class="archive-group active"' in filtered.text
     assert '{"group": "02_Games"}' in filtered.text
-    assert 'name="group" value="02_Games"' in filtered.text
 
     full = client.get("/archive", params={"group": "02_Games"})
     assert full.status_code == 200
@@ -733,31 +732,69 @@ def test_search_device_filter_and_badge(sample_client):
     assert '<span class="badge entry-device">MiSTer</span>' in partial.text
 
 
-def test_archive_device_backfill_preview_and_apply(sample_client):
+def test_admin_device_backfill_preview_and_assign(sample_client):
     client, cfg, _fake = sample_client
     cfg.config_dir.mkdir(parents=True, exist_ok=True)
     (cfg.config_dir / "devices.yaml").write_text(
-        "devices:\n  - name: MiSTer\n    aliases: [mister]\n", encoding="utf-8"
+        "devices:\n  - name: MiSTer\n    aliases: [mister]\n"
+        "  - name: Pi400\n    aliases: [pi400, pi 400]\n",
+        encoding="utf-8",
     )
     package = cfg.archive_root / "11_Device_Images" / "MiSTer" / "ImagePack"
+    manual = cfg.archive_root / "11_Device_Images" / "Amiga" / "ManualImage"
+    manual.mkdir(parents=True)
+    (manual / "meta.yaml").write_text(
+        "schema: 1\ntitle: Manual Image\nkind: device_image\nplatform: Amiga\n",
+        encoding="utf-8",
+    )
     before = (package / "meta.yaml").read_bytes()
-    preview = client.post("/archive/backfill-devices/preview")
-    assert preview.status_code == 200
-    assert "1 suggestion" in preview.text
-    assert "11_Device_Images/MiSTer/ImagePack" in preview.text
-    assert "Apply 1 device update" in preview.text
-    assert (package / "meta.yaml").read_bytes() == before
+    manual_before = (manual / "meta.yaml").read_bytes()
 
-    applied = client.post("/archive/backfill-devices/apply")
+    admin = client.get("/admin")
+    assert admin.status_code == 200
+    assert '<a href="/admin">Admin</a>' in admin.text
+    assert "Device backfill" in admin.text
+    assert 'action="/admin/backfill-devices/preview"' in admin.text
+    assert '<option value="MiSTer"></option>' in admin.text
+    archive_page = client.get("/archive")
+    assert "Device backfill" not in archive_page.text
+
+    preview = client.post("/admin/backfill-devices/preview")
+    assert preview.status_code == 200
+    assert "1 suggestion" in preview.text and "1 unmatched" in preview.text
+    assert "11_Device_Images/MiSTer/ImagePack" in preview.text
+    assert "11_Device_Images/Amiga/ManualImage" in preview.text
+    assert 'value="MiSTer"' in preview.text
+    assert "Apply assignments" in preview.text
+    assert (package / "meta.yaml").read_bytes() == before
+    assert (manual / "meta.yaml").read_bytes() == manual_before
+
+    applied = client.post(
+        "/admin/backfill-devices/apply",
+        data={
+            "path": [
+                "11_Device_Images/MiSTer/ImagePack",
+                "11_Device_Images/Amiga/ManualImage",
+            ],
+            "device": ["MiSTer", "Pi400"],
+        },
+    )
     assert applied.status_code == 200
-    assert "Device backfill applied: 1 updated" in applied.text
+    assert "Device assignments applied: 2 updated" in applied.text
     assert "11_Device_Images/MiSTer/ImagePack" in applied.text
+    assert "11_Device_Images/Amiga/ManualImage" in applied.text
     assert sidecar.read_meta(package)["target_device"] == "MiSTer"
+    assert sidecar.read_meta(manual)["target_device"] == "Pi400"
+    assert "Remaining assignments" in applied.text
+    assert "0 suggestions" in applied.text
 
     archive = client.get("/archive")
     assert '<span class="badge entry-device">MiSTer</span>' in archive.text
+    assert '<span class="badge entry-device">Pi400</span>' in archive.text
     search = client.get("/search?device=MiSTer")
     assert "1 result found." in search.text and "MiSTer Image Pack" in search.text
+    search = client.get("/search?device=Pi400")
+    assert "1 result found." in search.text and "Manual Image" in search.text
     edit = client.get("/archive/edit?path=11_Device_Images/MiSTer/ImagePack")
     assert 'list="device-options"' in edit.text
     assert '<option value="MiSTer"></option>' in edit.text
@@ -765,9 +802,16 @@ def test_archive_device_backfill_preview_and_apply(sample_client):
     assert 'list="device-options"' in inbound.text
     assert '<option value="MiSTer"></option>' in inbound.text
 
-    again = client.post("/archive/backfill-devices/preview")
+    again = client.post("/admin/backfill-devices/preview")
     assert "0 suggestions" in again.text
+    assert "0 unmatched" in again.text
     assert "02_Games/PS2/Broken" in again.text
+
+    invalid = client.post(
+        "/admin/backfill-devices/apply",
+        data={"path": ["11_Device_Images/MiSTer/ImagePack"], "device": []},
+    )
+    assert "Invalid assignment form." in invalid.text
 
 
 def test_archive_edit_save_updates_archive_and_search(sample_client):

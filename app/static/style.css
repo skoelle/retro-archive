@@ -723,6 +723,71 @@ footer a {
   color: var(--warn-fg);
 }
 
+.backfill-form {
+  margin: 0.75rem 0;
+}
+
+.backfill-table {
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 0.85rem;
+}
+
+.backfill-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(10rem, 16rem) auto;
+  align-items: center;
+  gap: 0.55rem 0.75rem;
+  padding: 0.55rem 0.65rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+}
+
+.backfill-item {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.backfill-item code {
+  overflow-wrap: anywhere;
+}
+
+.backfill-title {
+  color: var(--muted);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+.backfill-device-input {
+  width: 100%;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+  background: var(--card);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.88rem;
+}
+
+.backfill-remaining {
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--line);
+}
+
+.backfill-remaining h3 {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+}
+
+@media (max-width: 48rem) {
+  .backfill-row {
+    grid-template-columns: 1fr;
+  }
+}
+
 .badge.entry-device {
   margin-right: 0;
   background: var(--neutral-bg);

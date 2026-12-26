@@ -336,12 +336,14 @@ or malformed `devices.yaml` files are logged and treated as an empty device list
 
 ### Device backfill
 
-Existing entries are not changed automatically. `/archive` has **Preview device
-backfill**, which scans `meta.yaml` files and lists suggested devices, unmatched entries
-and unreadable metadata without writing anything. After reviewing the list, **Apply**
-writes `target_device` only for `device_image` entries where it is still missing,
-preserves unknown `meta.yaml` keys, reports per-entry failures and updates the index.
-Startup and **Rescan** never write metadata.
+Existing entries are not changed automatically. Open **Admin** (`/admin`) and click
+**Preview device backfill** to scan `meta.yaml` files without writing anything. The
+preview lists suggested devices, unmatched entries and unreadable metadata. Every
+`device_image` entry with a missing `target_device` has an editable device field:
+suggested devices are prefilled, unmatched entries can be filled in manually, and blank
+fields are skipped. **Apply assignments** writes only the submitted values, preserves
+unknown `meta.yaml` keys, never overwrites an existing `target_device`, reports
+per-entry failures and updates the index. Startup and **Rescan** never write metadata.
 
 ## Archive
 
@@ -384,9 +386,9 @@ not belong in the archive.
 
 The **Rescan** button rebuilds the index from `meta.yaml` files in the background
 (`scanner.rebuild_index`). While it runs, the panel polls `/partials/archive` via HTMX
-and then shows the updated indexed count. No JSON endpoints are involved. **Preview
-device backfill** and **Apply** use the device rules above; preview is read-only. Group
-filters stay active through pagination, Rescan, polling and backfill actions.
+and then shows the updated indexed count. No JSON endpoints are involved. Device
+backfill preview and assignment live under **Admin** (`/admin`); preview is read-only.
+Group filters stay active through pagination, Rescan and polling.
 
 ## Edit metadata
 

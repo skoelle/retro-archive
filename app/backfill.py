@@ -1,9 +1,11 @@
 # Copyright (c) 2026 Stefan Koelle (https://stefankoelle.de)
 # Licensed under the MIT License. See LICENSE file in project root for details.
-"""Explicit dry-run and apply backfill for missing device_image target devices."""
+"""Explicit dry-run and assignment backfill for missing device_image target devices."""
 from __future__ import annotations
 
 import logging
+import stat
+from pathlib import Path
 from typing import Any
 
 from . import devices, entries, paths, scanner
@@ -68,23 +70,69 @@ def preview_device_backfill(settings: Settings) -> dict[str, Any]:
     return result
 
 
-def apply_device_backfill(settings: Settings) -> dict[str, Any]:
-    """Write derived target_device values for previewed candidates, preserving meta keys."""
-    preview = preview_device_backfill(settings)
+def _entry_folder(archive_root: Path, relative: str) -> Path:
+    folder = paths.safe_child(archive_root, relative)
+    parts = folder.relative_to(archive_root).parts
+    current = archive_root
+    info: Any = None
+    for part in parts:
+        current = current / part
+        try:
+            info = current.lstat()
+        except OSError as exc:
+            raise ValueError("entry folder not found") from exc
+        if stat.S_ISLNK(info.st_mode):
+            raise ValueError("symlinked entry paths are not supported")
+    if info is None or not stat.S_ISDIR(info.st_mode):
+        raise ValueError("entry path is not a folder")
+    return folder
+
+
+def _clean_device(catalog: devices.DeviceCatalog, value: Any) -> str:
+    raw = _text(value).strip()
+    if not raw:
+        raise ValueError("target device must not be empty")
+    if len(raw) > devices.MAX_DEVICE_NAME_LENGTH:
+        raise ValueError(
+            f"target device must be at most {devices.MAX_DEVICE_NAME_LENGTH} characters"
+        )
+    if any(ord(char) < 32 or ord(char) == 127 for char in raw):
+        raise ValueError("target device contains control characters")
+    device = devices.canonical_device(catalog, raw)
+    if device is None:
+        raise ValueError("invalid target device")
+    return device
+
+
+def apply_device_backfill(
+    settings: Settings, assignments: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Write explicitly submitted target_device assignments, preserving meta keys."""
     result: dict[str, Any] = {
-        "available": preview["available"],
+        "available": True,
         "applied": [],
         "skipped": [],
-        "failed": list(preview["errors"]),
-        "unmatched": preview["unmatched"],
+        "failed": [],
     }
-    if not preview["available"]:
+    if not settings.archive_root.is_dir():
+        result["available"] = False
         return result
+    catalog = devices.load_devices(settings.config_dir)
     with entries.ENTRY_LOCK:
-        for suggestion in preview["suggestions"]:
-            relative = suggestion["path"]
+        for assignment in assignments:
+            if not isinstance(assignment, dict):
+                continue
+            relative = _text(assignment.get("path"))
+            raw_device = _text(assignment.get("device"))
+            if not raw_device.strip():
+                continue
             try:
-                folder = paths.safe_child(settings.archive_root, relative)
+                device = _clean_device(catalog, raw_device)
+            except ValueError as exc:
+                result["failed"].append({"path": relative, "error": str(exc)})
+                continue
+            try:
+                folder = _entry_folder(settings.archive_root, relative)
                 meta = read_meta(folder)
             except (ValueError, SidecarError) as exc:
                 result["failed"].append({"path": relative, "error": str(exc)})
@@ -94,16 +142,15 @@ def apply_device_backfill(settings: Settings) -> dict[str, Any]:
                 or _text(meta.get("kind")) != "device_image"
                 or _text(meta.get("target_device")).strip()
             ):
-                result["skipped"].append({"path": relative})
+                result["skipped"].append({"path": relative, "reason": "metadata changed"})
                 continue
-            device = suggestion["device"]
             try:
                 update_meta(folder, {"target_device": device})
             except SidecarError as exc:
-                log.warning("could not backfill device for %s: %s", relative, exc)
+                log.warning("could not assign device for %s: %s", relative, exc)
                 result["failed"].append({"path": relative, "error": str(exc)})
                 continue
             result["applied"].append({"path": relative, "device": device})
             if not scanner.index_entry(settings.archive_root, folder):
-                log.warning("backfilled %s but index update failed", relative)
+                log.warning("assigned %s but index update failed", relative)
     return result

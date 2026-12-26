@@ -1,0 +1,150 @@
+{% macro assignment_panel(preview) %}
+  {% if preview.error %}
+  <p class="flash error" role="alert">{{ preview.error }}</p>
+  {% elif not preview.available %}
+  <p class="flash error" role="alert">Archive root is not available.</p>
+  {% else %}
+    {% set suggestion_count = preview.suggestions|length %}
+    {% set unmatched_count = preview.unmatched|length %}
+    {% set error_count = preview.errors|length %}
+    <p class="flash" role="status">
+      {{ suggestion_count }} suggestion{{ '' if suggestion_count == 1 else 's' }},
+      {{ unmatched_count }} unmatched, {{ error_count }} error{{ '' if error_count == 1 else 's' }}.
+    </p>
+    {% if preview.suggestions or preview.unmatched %}
+    <form
+      class="backfill-form"
+      method="post"
+      action="/admin/backfill-devices/apply"
+      hx-post="/admin/backfill-devices/apply"
+      hx-target="#admin-panel"
+      hx-swap="outerHTML"
+    >
+      <div class="backfill-table">
+        {% for item in preview.suggestions %}
+        <div class="backfill-row">
+          <input type="hidden" name="path" value="{{ item.path }}">
+          <div class="backfill-item">
+            <code>{{ item.path }}</code>
+            <span class="backfill-title">{{ item.title }}</span>
+          </div>
+          <input
+            class="backfill-device-input"
+            type="text"
+            name="device"
+            value="{{ item.device }}"
+            list="device-options"
+            maxlength="100"
+            placeholder="Target device"
+            aria-label="Target device for {{ item.path }}"
+          >
+          <span class="badge guide-flag">Suggested</span>
+        </div>
+        {% endfor %}
+        {% for item in preview.unmatched %}
+        <div class="backfill-row">
+          <input type="hidden" name="path" value="{{ item.path }}">
+          <div class="backfill-item">
+            <code>{{ item.path }}</code>
+            <span class="backfill-title">{{ item.title }}</span>
+          </div>
+          <input
+            class="backfill-device-input"
+            type="text"
+            name="device"
+            value=""
+            list="device-options"
+            maxlength="100"
+            placeholder="Target device"
+            aria-label="Target device for {{ item.path }}"
+          >
+          <span class="badge guide-missing">No match</span>
+        </div>
+        {% endfor %}
+      </div>
+      <button type="submit" class="button">Apply assignments</button>
+    </form>
+    {% elif not error_count %}
+    <p class="empty">No device_image entries need a target device.</p>
+    {% endif %}
+    {% if preview.errors %}
+    <p class="backfill-note">Unreadable metadata:</p>
+    <ul class="backfill-list backfill-errors">
+      {% for item in preview.errors %}
+      <li><code>{{ item.path }}</code>: {{ item.error }}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  {% endif %}
+{% endmacro %}
+<div id="admin-panel">
+  <datalist id="device-options">
+    {% for name in devices %}
+    <option value="{{ name }}"></option>
+    {% endfor %}
+  </datalist>
+
+  <section class="device-backfill" aria-labelledby="device-backfill-heading">
+    <div class="section-head">
+      <div>
+        <h2 id="device-backfill-heading">Device backfill</h2>
+        <p class="backfill-note">Assign missing target devices for device_image entries. Suggested matches are prefilled; unmatched entries can be assigned manually. Preview does not write files.</p>
+      </div>
+      <form
+        method="post"
+        action="/admin/backfill-devices/preview"
+        hx-post="/admin/backfill-devices/preview"
+        hx-target="#admin-panel"
+        hx-swap="outerHTML"
+      >
+        <button type="submit" class="button secondary small">Preview device backfill</button>
+      </form>
+    </div>
+
+    {% if device_backfill %}
+      {% if device_backfill.error %}
+      <p class="flash error" role="alert">{{ device_backfill.error }}</p>
+      {% elif not device_backfill.available %}
+      <p class="flash error" role="alert">Archive root is not available.</p>
+      {% elif device_backfill.mode == "preview" %}
+      {{ assignment_panel(device_backfill) }}
+      {% elif device_backfill.mode == "apply" %}
+        {% set applied_count = device_backfill.applied|length %}
+        {% set skipped_count = device_backfill.skipped|length %}
+        {% set failed_count = device_backfill.failed|length %}
+        <p class="flash success" role="status">
+          Device assignments applied: {{ applied_count }} updated,
+          {{ skipped_count }} skipped, {{ failed_count }} failed.
+        </p>
+        {% if device_backfill.applied %}
+        <ul class="backfill-list">
+          {% for item in device_backfill.applied %}
+          <li><code>{{ item.path }}</code> &rarr; <strong>{{ item.device }}</strong></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        {% if device_backfill.skipped %}
+        <p class="backfill-note">Skipped:</p>
+        <ul class="backfill-list">
+          {% for item in device_backfill.skipped %}
+          <li><code>{{ item.path }}</code>{% if item.reason %}: {{ item.reason }}{% endif %}</li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        {% if device_backfill.failed %}
+        <ul class="backfill-list backfill-errors">
+          {% for item in device_backfill.failed %}
+          <li><code>{{ item.path }}</code>: {{ item.error }}</li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        {% if device_backfill.remaining %}
+        <div class="backfill-remaining">
+          <h3>Remaining assignments</h3>
+          {{ assignment_panel(device_backfill.remaining) }}
+        </div>
+        {% endif %}
+      {% endif %}
+    {% endif %}
+  </section>
+</div>

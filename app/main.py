@@ -85,7 +85,6 @@ def _archive_context(
     request: Request,
     offset: int,
     updated: str = "",
-    device_backfill: dict[str, Any] | None = None,
     group: str = "",
 ) -> dict[str, object]:
     offset = max(offset, 0)
@@ -104,8 +103,17 @@ def _archive_context(
         "limit": ARCHIVE_LIMIT,
         "rescan": request.app.state.rescan,
         "updated": updated,
-        "device_backfill": device_backfill,
         "logo_catalog": _logo_catalog(request.app.state.settings),
+    }
+
+
+def _admin_context(
+    request: Request, device_backfill: dict[str, Any] | None = None
+) -> dict[str, object]:
+    return {
+        "title": "Admin",
+        "device_backfill": device_backfill,
+        "devices": _device_options(request.app.state.settings),
     }
 
 
@@ -641,6 +649,12 @@ def create_app(
             _archive_context(request, offset, updated, group=group),
         )
 
+    @app.get("/admin", response_class=HTMLResponse)
+    async def admin_page(request: Request) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request, "admin.html", _admin_context(request)
+        )
+
     @app.get("/archive/entry", response_class=HTMLResponse)
     async def archive_entry_page(
         request: Request,
@@ -945,10 +959,8 @@ def create_app(
             _archive_context(request, 0, group=group),
         )
 
-    @app.post("/archive/backfill-devices/preview", response_class=HTMLResponse)
-    async def archive_device_backfill_preview(
-        request: Request, group: str = Form("")
-    ) -> HTMLResponse:
+    @app.post("/admin/backfill-devices/preview", response_class=HTMLResponse)
+    async def admin_device_backfill_preview(request: Request) -> HTMLResponse:
         cfg = request.app.state.settings
         result: dict[str, Any]
         try:
@@ -963,30 +975,51 @@ def create_app(
             result = {"mode": "preview", **preview}
         return templates.TemplateResponse(
             request,
-            "partials/archive.html",
-            _archive_context(request, 0, device_backfill=result, group=group),
+            "partials/admin.html",
+            _admin_context(request, result),
         )
 
-    @app.post("/archive/backfill-devices/apply", response_class=HTMLResponse)
-    async def archive_device_backfill_apply(
-        request: Request, group: str = Form("")
-    ) -> HTMLResponse:
+    @app.post("/admin/backfill-devices/apply", response_class=HTMLResponse)
+    async def admin_device_backfill_apply(request: Request) -> HTMLResponse:
         cfg = request.app.state.settings
+        form = await request.form()
+        path_values = [str(value) for value in form.getlist("path")]
+        device_values = [str(value) for value in form.getlist("device")]
         result: dict[str, Any]
-        try:
-            applied = backfill.apply_device_backfill(cfg)
-        except Exception as exc:  # noqa: BLE001
-            log.exception("device backfill apply failed: %s", exc)
+        if len(path_values) != len(device_values):
             result = {
                 "mode": "apply",
-                "error": "Device backfill apply failed; see logs.",
+                "error": "Invalid assignment form.",
             }
         else:
-            result = {"mode": "apply", **applied}
+            assignments = [
+                {"path": path, "device": device}
+                for path, device in zip(path_values, device_values)
+            ]
+            try:
+                applied = backfill.apply_device_backfill(cfg, assignments)
+            except Exception as exc:  # noqa: BLE001
+                log.exception("device backfill apply failed: %s", exc)
+                result = {
+                    "mode": "apply",
+                    "error": "Device backfill apply failed; see logs.",
+                }
+            else:
+                result = {"mode": "apply", **applied}
+                try:
+                    result["remaining"] = backfill.preview_device_backfill(cfg)
+                except Exception as exc:  # noqa: BLE001
+                    log.exception("device backfill re-scan failed: %s", exc)
+                    result["remaining"] = {
+                        "available": False,
+                        "suggestions": [],
+                        "unmatched": [],
+                        "errors": [],
+                    }
         return templates.TemplateResponse(
             request,
-            "partials/archive.html",
-            _archive_context(request, 0, device_backfill=result, group=group),
+            "partials/admin.html",
+            _admin_context(request, result),
         )
 
     @app.get("/logos/{kind}/{name}")
