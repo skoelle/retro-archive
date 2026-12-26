@@ -272,7 +272,7 @@ main {
 
 @media (min-width: 1000px) {
   .downloads-layout {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.7fr) minmax(18rem, 1fr);
   }
 }
 
@@ -344,43 +344,73 @@ main {
 
 .download-form {
   display: grid;
-  gap: 0.75rem;
+  gap: 1rem;
   margin: 0 0 1.25rem;
-  padding: 0.9rem 1rem;
+  padding: 1rem 1.1rem;
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 0.5rem;
+  border-radius: 0.55rem;
 }
 
-.download-fields,
+.download-details,
 .download-category-fields {
   display: grid;
-  gap: 0.65rem;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
 }
 
 @media (min-width: 640px) {
-  .download-fields {
-    grid-template-columns: 2fr 1fr 1fr;
-    align-items: end;
-  }
-
+  .download-details,
   .download-category-fields {
-    grid-template-columns: 1.1fr 1fr 1fr 1.1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 .download-form label {
   display: grid;
-  gap: 0.25rem;
+  gap: 0.3rem;
   color: var(--muted);
   font-size: 0.8rem;
   font-weight: 600;
 }
 
+.download-form .download-force {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.65rem 0.75rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  color: var(--fg);
+  font-size: 0.86rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.download-form .download-force input[type="checkbox"] {
+  width: auto;
+  margin: 0.15rem 0 0;
+  flex: none;
+  accent-color: var(--accent);
+}
+
+.download-form .download-force span {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.download-form .download-force strong {
+  color: var(--fg);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
 .download-form input,
-.download-form select {
+.download-form select,
+.download-form textarea {
   width: 100%;
-  padding: 0.4rem 0.5rem;
+  padding: 0.45rem 0.55rem;
   border: 1px solid var(--line);
   border-radius: 0.35rem;
   background: var(--bg);
@@ -389,11 +419,29 @@ main {
   font-size: 0.95rem;
 }
 
+.download-form textarea {
+  min-height: 7.5rem;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.download-form input:focus-visible,
+.download-form select:focus-visible,
+.download-form textarea:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .category-prefill {
+  display: grid;
+  gap: 0.65rem;
+  min-width: 0;
   margin: 0;
-  padding: 0.65rem 0.75rem;
+  padding: 0.75rem 0.85rem 0.85rem;
+  background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 0.4rem;
+  border-radius: 0.5rem;
 }
 
 .category-prefill legend {
@@ -404,12 +452,28 @@ main {
 }
 
 .category-prefill .muted {
-  margin: 0 0 0.55rem;
+  margin: 0;
   font-size: 0.82rem;
 }
 
-.download-form > .button {
-  justify-self: start;
+.category-prefill input,
+.category-prefill select {
+  background: var(--card);
+}
+
+.download-form-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.download-form-actions .button {
+  min-width: 10rem;
+}
+
+@media (max-width: 639px) {
+  .download-form-actions .button {
+    width: 100%;
+  }
 }
 
 .empty {
@@ -726,13 +790,13 @@ footer .build-info {
   font-weight: 600;
 }
 
-.inbound-form .field-hint {
+.field-hint {
   color: var(--muted);
   font-size: 0.72rem;
   font-weight: 500;
 }
 
-.inbound-form .inbound-device-field.is-required .field-hint {
+.classification-device-field.is-required .field-hint {
   color: var(--warn-fg);
   font-weight: 700;
 }

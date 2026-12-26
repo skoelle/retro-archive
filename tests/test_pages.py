@@ -39,8 +39,15 @@ def test_index_page_has_download_form(client):
     assert "Download again" in r.text
     assert 'list="platform-options"' in r.text
     assert 'list="device-options"' in r.text
-    assert "Target device (optional)" in r.text
+    assert "Target device" in r.text and ">optional</small>" in r.text
     assert "Optional categorization" in r.text
+    assert 'data-classification-form' in r.text
+    assert 'class="download-details"' in r.text
+    assert 'class="download-force"' in r.text
+    assert 'src="/static/classification.js?v=dev"' in r.text
+    assert 'optgroup label="0x · Groups 01–09"' in r.text
+    assert '>01 Collections</option>' in r.text
+    assert '>Device installation</option>' in r.text
     assert 'value="collection"' in r.text
     assert 'value="01_Collections"' in r.text
     assert 'value="metadata"' in r.text and 'value="07_Metadata"' in r.text
@@ -290,14 +297,14 @@ def test_inbound_page_lists_items_and_htmx_forms(sample_client):
     assert 'list="device-options"' in r.text
     assert 'name="target_device"' in r.text
     assert 'name="kind"' in r.text and 'name="group"' in r.text
-    assert 'data-inbound-form' in r.text
+    assert 'data-classification-form' in r.text
     assert 'class="inbound-form-fields"' in r.text
     assert 'Select kind' in r.text and 'Select target group' in r.text
     assert 'data-device-hint' in r.text and '>optional</small>' in r.text
     assert 'optgroup label="0x · Groups 01–09"' in r.text
     assert '>01 Collections</option>' in r.text
     assert '>Device installation</option>' in r.text
-    assert 'src="/static/inbound.js?v=dev"' in r.text
+    assert 'src="/static/classification.js?v=dev"' in r.text
     assert 'value="collection"' in r.text and 'value="01_Collections"' in r.text
     assert 'value="metadata"' in r.text and 'value="07_Metadata"' in r.text
     assert 'value="music"' in r.text and 'value="video"' in r.text

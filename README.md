@@ -107,8 +107,13 @@ torrent, submit a single `magnet:?xt=urn:btih:...` URI or a direct `http(s)`/`ft
 ending in `.torrent` (not mixed with other URLs or lines); the existing aria2 sidecar
 downloads it with `seed-time=0`, `bt-save-metadata=false` and, for `.torrent` URLs,
 `follow-torrent=mem`, so no seeding or leftover `.torrent` metadata remains after
-completion, and the torrent's top-level folder is categorized as one entry. The form
-also offers optional classification (`platform`, `kind`, `target group`):
+completion, and the torrent's top-level folder is categorized as one entry. The form is
+split into clear sections for the URL, optional title/note/guide details,
+**Download again**, optional classification and the submit action. Group choices show
+readable labels grouped by digit family (`01 Collections` instead of raw
+`01_Collections`), kind labels are readable, and the same classification script as
+`/inbound` couples `device_installation` with `12_Device_Installations` and the target
+device hint. The form offers optional classification (`platform`, `kind`, `target group`):
 
 - Leave all three classification fields empty to download into `_inbound/` and
   categorize manually later under `/inbound`.

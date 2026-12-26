@@ -213,7 +213,7 @@ def test_job_title_is_escaped(client):
     [
         ("/static/style.css", "text/css"),
         ("/static/favicon.svg", "image/svg+xml"),
-        ("/static/inbound.js", "javascript"),
+        ("/static/classification.js", "javascript"),
     ],
 )
 def test_static_assets(client, path, content_type):
@@ -255,7 +255,7 @@ def test_build_info_footer_admin_and_asset_version(tmp_path, clean_env, fake_ari
         assert "2026-12-26 21:39 UTC" in admin.text
 
         inbound = client.get("/inbound")
-        assert 'src="/static/inbound.js?v=4fc675a"' in inbound.text
+        assert 'src="/static/classification.js?v=4fc675a"' in inbound.text
 
 
 def test_status_badge_ok(client):

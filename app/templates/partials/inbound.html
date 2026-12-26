@@ -59,7 +59,7 @@
         hx-post="/inbound/categorize"
         hx-target="#inbound-panel"
         hx-swap="outerHTML"
-        data-inbound-form
+        data-classification-form
       >
         <input type="hidden" name="item" value="{{ item.name }}">
         <div class="inbound-form-fields">
@@ -97,7 +97,7 @@
               {% endfor %}
             </select>
           </label>
-          <label class="inbound-device-field">
+          <label class="classification-device-field">
             <span>Target device <small class="field-hint" data-device-hint>optional</small></span>
             <input
               type="text"

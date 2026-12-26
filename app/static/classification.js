@@ -37,14 +37,14 @@
   }
 
   function syncAll() {
-    document.querySelectorAll("[data-inbound-form]").forEach((form) => syncForm(form));
+    document.querySelectorAll("[data-classification-form]").forEach((form) => syncForm(form));
   }
 
   document.addEventListener("change", (event) => {
     const target = event.target;
     if (!(target instanceof HTMLElement)) return;
     if (target.name !== "kind" && target.name !== "group") return;
-    const form = target.closest("[data-inbound-form]");
+    const form = target.closest("[data-classification-form]");
     if (form) syncForm(form, target.name);
   });
   document.addEventListener("htmx:afterSwap", syncAll);

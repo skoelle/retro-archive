@@ -39,7 +39,7 @@
   {% endif %}
 
   <div class="downloads-layout">
-    <form class="download-form" method="post" action="/downloads">
+    <form class="download-form" method="post" action="/downloads" data-classification-form>
       <datalist id="platform-options">
         {% for name in platforms %}
         <option value="{{ name }}"></option>
@@ -50,19 +50,19 @@
         <option value="{{ name }}"></option>
         {% endfor %}
       </datalist>
-      <div class="download-fields">
-        <label class="download-url">
-          Download URL(s)
-          <textarea
-            name="url"
-            rows="5"
-            maxlength="1000000"
-            placeholder="https://example.org/file.7z&#10;https://example.org/file2.7z"
-            autocomplete="off"
-            required
-          >{{ form.url }}</textarea>
-          <small>One URL per line for a multi-file entry; a single magnet URI or .torrent URL is allowed for torrents. The title becomes the entry folder for multi-URL jobs.</small>
-        </label>
+      <label class="download-url">
+        Download URL(s)
+        <textarea
+          name="url"
+          rows="5"
+          maxlength="1000000"
+          placeholder="https://example.org/file.7z&#10;https://example.org/file2.7z"
+          autocomplete="off"
+          required
+        >{{ form.url }}</textarea>
+        <small>One URL per line for a multi-file entry; a single magnet URI or .torrent URL is allowed for torrents. The title becomes the entry folder for multi-URL jobs.</small>
+      </label>
+      <div class="download-details">
         <label>
           Title (optional)
           <input type="text" name="title" value="{{ form.title }}" maxlength="200">
@@ -83,12 +83,14 @@
           >
           <small>The guide text is fetched after the download is categorized.</small>
         </label>
-        <label class="download-force">
-          <input type="checkbox" name="force" value="true" {% if form.force %}checked{% endif %}>
-          Download again
-        </label>
       </div>
-      <p class="muted">Download again only applies when the URL is already finished; active jobs still return a conflict.</p>
+      <label class="download-force">
+        <input type="checkbox" name="force" value="true" {% if form.force %}checked{% endif %}>
+        <span>
+          <strong>Download again</strong>
+          <small>Only applies when the URL is already finished; active jobs still return a conflict.</small>
+        </span>
+      </label>
       <fieldset class="category-prefill">
         <legend>Optional categorization</legend>
         <p class="muted">Set all three fields to move the downloaded item automatically after completion. Leave all three empty to categorize it later under Inbound. Target device is optional and only allowed with the three classification fields.</p>
@@ -104,8 +106,8 @@
               placeholder="e.g. Amiga"
             >
           </label>
-          <label>
-            Target device (optional)
+          <label class="classification-device-field">
+            <span>Target device <small class="field-hint" data-device-hint>optional</small></span>
             <input
               type="text"
               name="target_device"
@@ -119,8 +121,8 @@
             Kind
             <select name="kind">
               <option value="">Categorize manually</option>
-              {% for value in kinds %}
-              <option value="{{ value }}" {% if value == form.kind %}selected{% endif %}>{{ value }}</option>
+              {% for option in kind_options %}
+              <option value="{{ option.value }}" {% if option.value == form.kind %}selected{% endif %}>{{ option.label }}</option>
               {% endfor %}
             </select>
           </label>
@@ -128,14 +130,20 @@
             Target group
             <select name="group">
               <option value="">Categorize manually</option>
-              {% for value in groups %}
-              <option value="{{ value }}" {% if value == form.group %}selected{% endif %}>{{ value }}</option>
+              {% for family in group_families %}
+              <optgroup label="{{ family.key }} · {{ family.title }}">
+                {% for group in family.groups %}
+                <option value="{{ group.value }}" {% if group.value == form.group %}selected{% endif %}>{{ group.code }} {{ group.name }}</option>
+                {% endfor %}
+              </optgroup>
               {% endfor %}
             </select>
           </label>
         </div>
       </fieldset>
-      <button type="submit" class="button">Start download</button>
+      <div class="download-form-actions">
+        <button type="submit" class="button">Start download</button>
+      </div>
     </form>
 
     <div class="jobs-panel">
@@ -151,4 +159,5 @@
     </div>
   </div>
 </section>
+<script src="/static/classification.js?v={{ app_asset_version }}" defer></script>
 {% endblock %}
