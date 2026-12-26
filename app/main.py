@@ -123,7 +123,14 @@ def _archive_context(
         return_params.append(("platform", platform_highlight))
     if offset > 0:
         return_params.append(("offset", str(offset)))
-    return_to = "/archive" + (f"?{urlencode(return_params)}" if return_params else "")
+    anchor = "#archive-entries"
+    if platform_highlight is not None and any(
+        item["group"] == group and item["platform"] == platform_highlight
+        for item in groups
+    ):
+        anchor = f"#{archive_view.platform_anchor(group, platform_highlight)}"
+    query = f"?{urlencode(return_params)}" if return_params else ""
+    return_to = f"/archive{query}{anchor}"
     return {
         "title": "Retro Archive",
         "groups": groups,

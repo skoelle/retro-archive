@@ -365,7 +365,8 @@ group and platform with entry counts and accumulated size, and lists entries wit
 device badge (when set), guide badge, path, size, tags and notes (50 per page with
 Previous/Next controls). Clicking a group card filters the listing to that group with an
 **All entries** reset link. Opening an entry from a filtered archive keeps that view in
-the entry's **Back to results** link. Clicking a group name filters to the whole group; clicking a
+the entry's **Back to results** link, including the highlighted platform anchor or
+entries-section anchor. Clicking a group name filters to the whole group; clicking a
 platform row keeps all group entries visible, highlights that platform in the overview
 and entry list, and jumps directly to its heading (including the correct later page for
 large groups). The highlight stays active through pagination and can be

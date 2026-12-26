@@ -449,7 +449,16 @@ def test_navigation_context_and_active_nav(sample_client):
     assert '<a href="/" class="active" aria-current="page">Downloads</a>' in home.text
     archive = client.get("/archive", params={"group": "02_Games"})
     assert '<a href="/archive" class="active" aria-current="page">Archive</a>' in archive.text
-    assert "return_to=/archive%3Fgroup%3D02_Games" in archive.text
+    assert "return_to=/archive%3Fgroup%3D02_Games%23archive-entries" in archive.text
+    amiga_anchor = archive_view.platform_anchor("01_Collections", "Amiga")
+    platform_archive = client.get(
+        "/archive", params={"group": "01_Collections", "platform": "Amiga"}
+    )
+    assert (
+        f"return_to=/archive%3Fgroup%3D01_Collections%26platform%3DAmiga"
+        f"%23{amiga_anchor}"
+        in platform_archive.text
+    )
     search = client.get("/search", params={"q": "Ami"})
     assert '<a href="/search" class="active" aria-current="page">Search</a>' in search.text
     assert "return_to=/search%3Fq%3DAmi" in search.text
@@ -467,9 +476,29 @@ def test_navigation_context_and_active_nav(sample_client):
 
     filtered = client.get(
         "/archive/entry",
-        params={"path": path, "return_to": "/archive?group=02_Games"},
+        params={
+            "path": path,
+            "return_to": "/archive?group=02_Games#archive-entries",
+        },
     )
-    assert '<a href="/archive?group=02_Games">&larr; Back to results</a>' in filtered.text
+    assert (
+        '<a href="/archive?group=02_Games#archive-entries">&larr; Back to results</a>'
+        in filtered.text
+    )
+    platform_filtered = client.get(
+        "/archive/entry",
+        params={
+            "path": path,
+            "return_to": (
+                f"/archive?group=01_Collections&platform=Amiga#{amiga_anchor}"
+            ),
+        },
+    )
+    assert (
+        f'<a href="/archive?group=01_Collections&amp;platform=Amiga#{amiga_anchor}">'
+        "&larr; Back to results</a>"
+        in platform_filtered.text
+    )
 
     fallback = client.get(
         "/archive/entry",
