@@ -1,0 +1,153 @@
+# Copyright (c) 2026 Stefan Koelle (https://stefankoelle.de)
+# Licensed under the MIT License. See LICENSE file in project root for details.
+from __future__ import annotations
+
+from app import archive_view
+
+
+def test_group_info_maps_codes_names_icons_and_families():
+    collections = archive_view.group_info("01_Collections")
+    assert collections["group"] == "01_Collections"
+    assert collections["code"] == "01"
+    assert collections["name"] == "Collections"
+    assert collections["icon"] == "collection"
+    assert collections["key"] == "0x"
+    assert collections["title"] == "Groups 01–09"
+
+    device_images = archive_view.group_info("11_Device_Images")
+    assert device_images["code"] == "11"
+    assert device_images["name"] == "Device Images"
+    assert device_images["icon"] == "device"
+    assert device_images["key"] == "1x"
+    assert device_images["title"] == "Groups 10–19"
+
+    unknown = archive_view.group_info("99_Extra")
+    assert unknown["code"] == "99"
+    assert unknown["name"] == "Extra"
+    assert unknown["icon"] == "fallback"
+    assert unknown["key"] == "9x"
+
+    custom = archive_view.group_info("Custom_Group")
+    assert custom["code"] == ""
+    assert custom["name"] == "Custom Group"
+    assert custom["icon"] == "fallback"
+    assert custom["key"] == "other"
+
+    root = archive_view.group_info("")
+    assert root["code"] == ""
+    assert root["name"] == "Root"
+    assert root["icon"] == "fallback"
+    assert root["key"] == "other"
+
+
+def test_build_group_overview_nests_platforms_and_totals():
+    rows = [
+        {
+            "group": "01_Collections",
+            "platform": "Amiga",
+            "entry_count": 2,
+            "total_bytes": 300,
+        },
+        {
+            "group": "01_Collections",
+            "platform": "Atari ST",
+            "entry_count": 1,
+            "total_bytes": 50,
+        },
+        {
+            "group": "02_Games",
+            "platform": "Dreamcast",
+            "entry_count": 1,
+            "total_bytes": 100,
+        },
+        {
+            "group": "11_Device_Images",
+            "platform": "MiSTer",
+            "entry_count": 1,
+            "total_bytes": 10,
+        },
+        {
+            "group": "51_BBS",
+            "platform": "Windows",
+            "entry_count": 1,
+            "total_bytes": 20,
+        },
+        {
+            "group": "81_Misc_Emulators",
+            "platform": "DOS_WIN",
+            "entry_count": 1,
+            "total_bytes": 30,
+        },
+        {
+            "group": "99_Extra",
+            "platform": "Platform",
+            "entry_count": 1,
+            "total_bytes": 40,
+        },
+        {
+            "group": "",
+            "platform": "",
+            "entry_count": 1,
+            "total_bytes": 5,
+        },
+    ]
+
+    families = archive_view.build_group_overview(rows)
+
+    assert [family["key"] for family in families] == [
+        "0x",
+        "1x",
+        "5x",
+        "8x",
+        "9x",
+        "other",
+    ]
+    assert [group["group"] for group in families[0]["groups"]] == [
+        "01_Collections",
+        "02_Games",
+    ]
+    collections = families[0]["groups"][0]
+    assert collections["entry_count"] == 3
+    assert collections["total_bytes"] == 350
+    assert collections["platforms"] == [
+        {"platform": "Amiga", "entry_count": 2, "total_bytes": 300},
+        {"platform": "Atari ST", "entry_count": 1, "total_bytes": 50},
+    ]
+    assert families[-1]["groups"][0]["name"] == "Root"
+
+
+def test_build_entry_families_nests_groups_and_platform_sections():
+    sections = [
+        {
+            "group": "01_Collections",
+            "platform": "Amiga",
+            "items": [{"title": "AmigaVision"}],
+        },
+        {
+            "group": "01_Collections",
+            "platform": "Atari ST",
+            "items": [{"title": "Atari Demo"}],
+        },
+        {
+            "group": "11_Device_Images",
+            "platform": "MiSTer",
+            "items": [{"title": "MiSTer Image"}],
+        },
+        {
+            "group": "51_BBS",
+            "platform": "Windows",
+            "items": [{"title": "PCBoard"}],
+        },
+    ]
+
+    families = archive_view.build_entry_families(sections)
+
+    assert [family["key"] for family in families] == ["0x", "1x", "5x"]
+    collections = families[0]["groups"][0]
+    assert collections["name"] == "Collections"
+    assert [platform["platform"] for platform in collections["platforms"]] == [
+        "Amiga",
+        "Atari ST",
+    ]
+    assert collections["platforms"][0]["items"] == [{"title": "AmigaVision"}]
+    assert families[2]["groups"][0]["icon"] == "bbs"

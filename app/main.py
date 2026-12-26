@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
-from . import api, backfill, contents, devices, guides, logos, scanner, search, tools
+from . import api, archive_view, backfill, contents, devices, guides, logos, scanner, search, tools
 from .aria2 import Aria2Client
 from .config import Settings, ensure_dirs, get_settings
 from .db import init_db, session_scope
@@ -91,9 +91,12 @@ def _archive_context(
     offset = max(offset, 0)
     group = group.strip() if isinstance(group, str) else ""
     result = search.archive_entries(limit=ARCHIVE_LIMIT, offset=offset, group=group)
+    groups = search.archive_groups()
     return {
         "title": "Retro Archive",
-        "groups": search.archive_groups(),
+        "groups": groups,
+        "group_families": archive_view.build_group_overview(groups),
+        "entry_families": archive_view.build_entry_families(result["sections"]),
         "result": result,
         "group": group,
         "offset": offset,

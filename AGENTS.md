@@ -29,12 +29,13 @@ FastAPI (app/main.py, lifespan)
 |-- Sidecar (app/sidecar.py): read/write meta.yaml
 |-- Scanner (app/scanner.py): rebuilds the index from meta.yaml
 |-- Search (app/search.py): FTS5 queries
+|-- Archive view (app/archive_view.py): digit-range/group/platform view models
 |-- Importer (app/importer.py): migration-plan.csv, dry-run by default
 |-- REST API (app/api.py) + UI (Jinja2 templates, HTMX, app/static/)
 `-- DB (app/db.py + app/models.py): SQLite on a local volume
 ```
 
-Data flow rule: `aria2.py`, `sidecar.py` and `contents.py` have no DB access. DB logic lives in `jobqueue.py`, `scanner.py`, `search.py`, `inbound.py`, `entries.py`, `guides.py` (index refresh after guide saves) and `api.py`.
+Data flow rule: `aria2.py`, `sidecar.py`, `contents.py` and `archive_view.py` have no DB access. DB logic lives in `jobqueue.py`, `scanner.py`, `search.py`, `inbound.py`, `entries.py`, `guides.py` (index refresh after guide saves) and `api.py`.
 
 ## Commands
 

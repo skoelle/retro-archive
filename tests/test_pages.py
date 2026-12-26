@@ -469,11 +469,17 @@ def test_archive_page_groups_entries_nav_and_htmx(sample_client):
     assert '<div id="archive-panel">' in r.text
     assert 'hx-post="/archive/rescan"' in r.text
     assert 'hx-target="#archive-panel"' in r.text
-    assert "01_Collections / Amiga" in r.text
+    assert 'class="group-family-key">0x<' in r.text
+    assert 'class="group-family-key">1x<' in r.text
+    assert 'class="group-family-key">8x<' in r.text
+    assert 'data-group="01_Collections"' in r.text
+    assert ">Collections<" in r.text
+    assert ">Amiga<" in r.text
+    assert 'class="group-icon group-icon-collection"' in r.text
     assert "1 entry" in r.text and "117.7 MB" in r.text
-    assert "02_Games / Dreamcast" in r.text
-    assert "11_Device_Images / MiSTer" in r.text
-    assert "81_Misc_Emulators / DOS_WIN" in r.text
+    assert 'data-group="02_Games"' in r.text
+    assert 'data-group="11_Device_Images"' in r.text
+    assert 'data-group="81_Misc_Emulators"' in r.text
     assert 'href="/archive?group=01_Collections#archive-entries"' in r.text
     assert 'href="/archive?group=81_Misc_Emulators#archive-entries"' in r.text
     assert 'id="archive-entries"' in r.text
@@ -501,6 +507,25 @@ def test_archive_partial_returns_fragment(sample_client):
     assert 'hx-post="/archive/rescan"' in r.text
 
 
+def test_archive_group_families_and_icons_include_5x(sample_client):
+    client, _cfg, _fake = sample_client
+    with db.session_scope() as conn:
+        conn.execute(
+            "INSERT INTO entries (path, folder_name, title, kind, platform, size_bytes) "
+            "VALUES ('51_BBS/Windows/PCBoard', 'PCBoard', 'PCBoard', 'other', 'Windows', 4096)"
+        )
+    partial = client.get("/partials/archive")
+    assert partial.status_code == 200
+    assert "5 entries indexed." in partial.text
+    keys = ("0x", "1x", "5x", "8x")
+    positions = [partial.text.index(f'class="group-family-key">{key}<') for key in keys]
+    assert positions == sorted(positions)
+    assert 'data-group="51_BBS"' in partial.text
+    assert ">BBS<" in partial.text
+    assert 'class="group-icon group-icon-bbs"' in partial.text
+    assert 'class="group-icon group-icon-emulator"' in partial.text
+
+
 def test_archive_pagination(sample_client):
     client, _cfg, _fake = sample_client
     with db.session_scope() as conn:
@@ -519,7 +544,10 @@ def test_archive_pagination(sample_client):
     first = client.get("/partials/archive")
     assert first.status_code == 200
     assert "55 entries indexed." in first.text
-    assert "99_Extra / Platform" in first.text
+    assert 'data-group="99_Extra"' in first.text
+    assert ">Extra<" in first.text
+    assert ">Platform<" in first.text
+    assert 'group-icon-fallback">99<' in first.text
     assert "51 entries" in first.text and "51.0 KB" in first.text
     assert "offset=50" in first.text and ">Next<" in first.text
     assert ">Previous<" not in first.text
