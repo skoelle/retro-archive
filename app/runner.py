@@ -20,6 +20,8 @@ from .paths import relative_inbound_path
 
 log = logging.getLogger(__name__)
 POLL_INTERVAL = 1.0
+TRANSPORT_RETRY_TIMEOUT = 300.0
+TRANSPORT_RETRY_INTERVAL = 10.0
 TERMINAL_STATUSES = frozenset({"done", "failed", "cancelled"})
 
 _STATUS_MAP = {
@@ -85,6 +87,35 @@ async def _read_status(client: Aria2Client, gid: str) -> Aria2Status:
     return status
 
 
+async def _read_status_with_retry(
+    client: Aria2Client,
+    gid: str,
+    retry_timeout: float,
+    retry_interval: float,
+) -> Aria2Status:
+    """Retry transient aria2 transport failures until the retry timeout expires."""
+    loop = asyncio.get_running_loop()
+    failed_at: float | None = None
+    while True:
+        try:
+            return await _read_status(client, gid)
+        except Aria2TransportError as exc:
+            now = loop.time()
+            if failed_at is None:
+                failed_at = now
+            elapsed = now - failed_at
+            if elapsed >= max(retry_timeout, 0.0):
+                raise
+            delay = min(max(retry_interval, 0.0), max(retry_timeout, 0.0) - elapsed)
+            log.warning(
+                "aria2 status transport error for %s: %s; retrying in %.1fs",
+                gid,
+                exc,
+                delay,
+            )
+            await asyncio.sleep(delay)
+
+
 def _followed_gid(status: Aria2Status) -> str | None:
     if not status.followed_by:
         return None
@@ -96,12 +127,19 @@ def _followed_gid(status: Aria2Status) -> str | None:
 
 
 async def _poll(
-    client: Aria2Client, gid: str, interval: float, inbound_dir: Path
+    client: Aria2Client,
+    gid: str,
+    interval: float,
+    inbound_dir: Path,
+    retry_timeout: float,
+    retry_interval: float,
 ) -> AsyncIterator[JobProgress]:
     while True:
         await asyncio.sleep(interval)
         try:
-            status = await _read_status(client, gid)
+            status = await _read_status_with_retry(
+                client, gid, retry_timeout, retry_interval
+            )
         except Aria2Error as exc:
             yield JobProgress(
                 status="failed", gid=gid, error=str(exc), transport_error=True
@@ -134,12 +172,16 @@ async def run_job(
     gid: str | None = None,
     interval: float = POLL_INTERVAL,
     directory: Path | None = None,
+    transport_retry_timeout: float = TRANSPORT_RETRY_TIMEOUT,
+    transport_retry_interval: float = TRANSPORT_RETRY_INTERVAL,
 ) -> AsyncIterator[JobProgress]:
     """Yield progress updates for one job until it reaches a terminal status."""
     target_dir = directory or inbound_dir
     if gid is not None:
         try:
-            status = await _read_status(client, gid)
+            status = await _read_status_with_retry(
+                client, gid, transport_retry_timeout, transport_retry_interval
+            )
         except Aria2TransportError as exc:
             yield JobProgress(
                 status="failed", gid=gid, error=str(exc), transport_error=True
@@ -177,5 +219,12 @@ async def run_job(
             )
             return
         yield JobProgress(status="running", gid=gid)
-    async for progress in _poll(client, gid, interval, inbound_dir):
+    async for progress in _poll(
+        client,
+        gid,
+        interval,
+        inbound_dir,
+        transport_retry_timeout,
+        transport_retry_interval,
+    ):
         yield progress

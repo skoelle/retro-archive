@@ -22,6 +22,7 @@ class FakeAria2:
         self.steps: dict[str, list[dict[str, Any]]] = {}
         self.method_errors: dict[str, dict[str, Any]] = {}
         self.method_transport_errors: dict[str, Exception] = {}
+        self.method_transport_failures: dict[str, list[Exception]] = {}
         self.http_status: int | None = None
         self.transport_error: Exception | None = None
         self._next_id = 1
@@ -48,6 +49,9 @@ class FakeAria2:
         method = body.get("method")
         if isinstance(method, str) and method in self.method_transport_errors:
             raise self.method_transport_errors[method]
+        failures = self.method_transport_failures.get(method)
+        if failures:
+            raise failures.pop(0)
         if method in self.method_errors:
             error = self.method_errors[method]
             return httpx.Response(

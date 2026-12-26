@@ -1211,6 +1211,87 @@ def test_multi_url_job_downloads_sequentially_and_auto_categorizes(
     assert first_poll < second_add
 
 
+def test_transport_error_retries_until_aria2_recovers(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    source = _write_inbound(cfg, "file.zip", b"partial-data")
+    fake_aria2.method_transport_failures["aria2.tellStatus"] = [
+        httpx.ConnectError("aria2 briefly down"),
+        httpx.ConnectError("aria2 briefly down"),
+    ]
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(cfg.inbound_dir),
+            files=[{"path": str(source)}],
+        ),
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(
+            cfg,
+            client,
+            poll_interval=0.001,
+            transport_retry_timeout=1.0,
+            transport_retry_interval=0.001,
+        )
+        try:
+            queue.enqueue(URL)
+            assert await queue.process_one() is True
+            return queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    job = asyncio.run(scenario())
+    assert job["status"] == "done"
+    assert job["files"] == ["file.zip"]
+    assert source.read_bytes() == b"partial-data"
+    tell_calls = [c for c in fake_aria2.calls if c["method"] == "aria2.tellStatus"]
+    assert len(tell_calls) >= 4
+    assert not [c for c in fake_aria2.calls if c["method"] == "aria2.forceRemove"]
+
+
+def test_transport_error_timeout_fails_without_deleting_partial_file(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    source = _write_inbound(cfg, "file.zip", b"partial-data")
+    fake_aria2.method_transport_errors["aria2.tellStatus"] = httpx.ConnectError("aria2 down")
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(
+            cfg,
+            client,
+            poll_interval=0.001,
+            transport_retry_timeout=0.03,
+            transport_retry_interval=0.005,
+        )
+        try:
+            queue.enqueue(URL)
+            assert await queue.process_one() is True
+            return queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    job = asyncio.run(scenario())
+    assert job["status"] == "failed"
+    assert "aria2 request failed: aria2 down" in job["error"]
+    assert job["files"] == [] and job["category_status"] is None
+    assert source.read_bytes() == b"partial-data"
+    tell_calls = [c for c in fake_aria2.calls if c["method"] == "aria2.tellStatus"]
+    assert len(tell_calls) >= 2
+    remove_calls = [c for c in fake_aria2.calls if c["method"] == "aria2.forceRemove"]
+    assert [c["params"] for c in remove_calls] == [["gid-1"]]
+
+
 def test_transport_error_stops_remaining_items_and_removes_gid(
     tmp_path, clean_env, fake_aria2: FakeAria2
 ):

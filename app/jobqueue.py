@@ -30,7 +30,13 @@ from .models import (
     job_to_dict,
 )
 from .paths import validate_segment
-from .runner import POLL_INTERVAL, TERMINAL_STATUSES, run_job
+from .runner import (
+    POLL_INTERVAL,
+    TERMINAL_STATUSES,
+    TRANSPORT_RETRY_INTERVAL,
+    TRANSPORT_RETRY_TIMEOUT,
+    run_job,
+)
 
 log = logging.getLogger(__name__)
 WAKEUP_TIMEOUT = 2.0
@@ -43,10 +49,22 @@ class JobQueue:
         settings: Settings,
         client: Aria2Client,
         poll_interval: float | None = None,
+        transport_retry_timeout: float | None = None,
+        transport_retry_interval: float | None = None,
     ) -> None:
         self.settings = settings
         self.client = client
         self.poll_interval = POLL_INTERVAL if poll_interval is None else poll_interval
+        self.transport_retry_timeout = (
+            TRANSPORT_RETRY_TIMEOUT
+            if transport_retry_timeout is None
+            else transport_retry_timeout
+        )
+        self.transport_retry_interval = (
+            TRANSPORT_RETRY_INTERVAL
+            if transport_retry_interval is None
+            else transport_retry_interval
+        )
         self._wakeup = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -284,6 +302,8 @@ class JobQueue:
                     gid=item["gid"],
                     interval=self.poll_interval,
                     directory=download_dir,
+                    transport_retry_timeout=self.transport_retry_timeout,
+                    transport_retry_interval=self.transport_retry_interval,
                 ):
                     if progress.gid:
                         item["gid"] = progress.gid
