@@ -9,12 +9,12 @@ import stat
 from pathlib import Path
 from typing import Any
 
-from .paths import is_ignored, safe_child
+from .paths import safe_child
 
 log = logging.getLogger(__name__)
 CONTENTS_LIMIT = 100
 MAX_CONTENTS_LIMIT = 200
-HIDDEN_CONTENT_NAMES = frozenset({"meta.yaml"})
+HIDDEN_CONTENT_NAMES = frozenset({"meta.yaml", ".DS_Store", "@eaDir", "#recycle"})
 
 MEDIA_TYPES: dict[str, tuple[str, str]] = {
     ".mp3": ("audio/mpeg", "audio"),
@@ -78,11 +78,13 @@ def _resolve_subdir(entry_folder: Path, subdir: str) -> Path:
     if subdir in ("", "."):
         return entry_folder
     try:
-        target = safe_child(entry_folder, subdir)
+        target = safe_child(entry_folder, subdir, allow_hidden=True)
     except ValueError as exc:
         raise ContentsValidationError("invalid folder path") from exc
     current = entry_folder
     for part in target.relative_to(entry_folder).parts:
+        if part in HIDDEN_CONTENT_NAMES:
+            raise ContentsValidationError("invalid folder path")
         current = current / part
         try:
             info = current.lstat()
@@ -124,7 +126,7 @@ def list_folder(
     relative_parts = current.relative_to(folder).parts
     for raw in raw_items:
         name = raw.name
-        if is_ignored(name) or name in HIDDEN_CONTENT_NAMES:
+        if name in HIDDEN_CONTENT_NAMES:
             continue
         try:
             info = raw.stat(follow_symlinks=False)
@@ -181,11 +183,13 @@ def resolve_media_file(
     if not isinstance(relative_file, str) or not relative_file:
         raise ContentsValidationError("invalid file path")
     try:
-        target = safe_child(folder, relative_file)
+        target = safe_child(folder, relative_file, allow_hidden=True)
     except ValueError as exc:
         raise ContentsValidationError("invalid file path") from exc
     current = folder
     for part in target.relative_to(folder).parts:
+        if part in HIDDEN_CONTENT_NAMES:
+            raise ContentsValidationError("invalid file path")
         current = current / part
         try:
             info = current.lstat()
@@ -199,7 +203,7 @@ def resolve_media_file(
         raise ContentsNotFound("file not found") from exc
     if not stat.S_ISREG(info.st_mode):
         raise ContentsNotFound("file not found")
-    if is_ignored(current.name) or current.name in HIDDEN_CONTENT_NAMES:
+    if current.name in HIDDEN_CONTENT_NAMES:
         raise ContentsValidationError("invalid file path")
     media = media_info(current.name)
     if media is None:

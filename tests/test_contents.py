@@ -31,8 +31,9 @@ def _populate(folder: Path) -> None:
     (disc / "nested.ogg").write_bytes(b"OggS")
     (folder / "@eaDir").mkdir()
     (folder / "@eaDir" / "ignored.mp3").write_bytes(b"ignored")
-    (folder / "_hidden").mkdir()
-    (folder / ".dotfile").write_text("hidden", encoding="utf-8")
+    (folder / "#recycle").mkdir()
+    (folder / "#recycle" / "old.mp3").write_bytes(b"old")
+    (folder / ".DS_Store").write_bytes(b"metadata")
 
 
 def test_list_folder_filters_sorts_and_paginates(tmp_path):
@@ -65,7 +66,8 @@ def test_list_folder_filters_sorts_and_paginates(tmp_path):
     assert by_name["clip.mkv"]["media_kind"] == "video"
     assert by_name["clip.mkv"]["media_type"] == "video/x-matroska"
     assert by_name["readme.txt"]["media_kind"] == ""
-    assert "meta.yaml" not in by_name
+    for hidden in ("meta.yaml", ".DS_Store", "@eaDir", "#recycle"):
+        assert hidden not in by_name
 
     page = contents.list_folder(
         root, "01_Collections/Amiga/MediaDemo", limit=2, offset=2
@@ -83,6 +85,59 @@ def test_list_folder_filters_sorts_and_paginates(tmp_path):
     assert nested["items"][0]["media_type"] == "audio/ogg"
 
 
+def test_list_folder_shows_leading_underscore_and_dot_names(tmp_path):
+    root = tmp_path / "archive"
+    folder = _entry(root)
+    soundtrack = folder / "_Soundtrack"
+    soundtrack.mkdir()
+    (soundtrack / "_bonus.mp3").write_bytes(b"bonus")
+    hidden_dir = folder / "_hidden"
+    hidden_dir.mkdir()
+    (hidden_dir / "secret.mp3").write_bytes(b"secret")
+    (folder / ".dotfile").write_text("visible", encoding="utf-8")
+    (folder / "#snapshot").mkdir()
+    (folder / "#snapshot" / "note.txt").write_text("visible", encoding="utf-8")
+    (folder / "@eaDir").mkdir()
+    (folder / "#recycle").mkdir()
+    (folder / ".DS_Store").write_bytes(b"metadata")
+    outside = tmp_path / "outside.mp3"
+    outside.write_bytes(b"outside")
+    (folder / "linked.mp3").symlink_to(outside)
+
+    result = contents.list_folder(root, "01_Collections/Amiga/MediaDemo")
+    names = [item["name"] for item in result["items"]]
+    assert names == ["#snapshot", "_hidden", "_Soundtrack", ".dotfile"]
+    assert "_Soundtrack" in names and "_hidden" in names
+    for hidden in ("meta.yaml", ".DS_Store", "@eaDir", "#recycle", "linked.mp3"):
+        assert hidden not in names
+
+    nested = contents.list_folder(
+        root, "01_Collections/Amiga/MediaDemo", subdir="_Soundtrack"
+    )
+    assert nested["subdir"] == "_Soundtrack"
+    assert nested["breadcrumbs"] == [{"name": "_Soundtrack", "path": "_Soundtrack"}]
+    assert nested["items"][0]["name"] == "_bonus.mp3"
+    assert nested["items"][0]["relative_path"] == "_Soundtrack/_bonus.mp3"
+    assert nested["items"][0]["media_kind"] == "audio"
+
+    for relative in ("_Soundtrack/_bonus.mp3", "_hidden/secret.mp3", ".dotfile"):
+        if relative.endswith(".mp3"):
+            path, mime, kind, resolved = contents.resolve_media_file(
+                root, "01_Collections/Amiga/MediaDemo", relative
+            )
+            assert path == folder / relative
+            assert mime == "audio/mpeg" and kind == "audio" and resolved == relative
+
+    for hidden in (
+        ".DS_Store",
+        "meta.yaml",
+        "@eaDir/ignored.mp3",
+        "#recycle/old.mp3",
+    ):
+        with pytest.raises(contents.ContentsValidationError):
+            contents.resolve_media_file(root, "01_Collections/Amiga/MediaDemo", hidden)
+
+
 def test_list_folder_rejects_unsafe_and_missing_paths(tmp_path):
     root = tmp_path / "archive"
     folder = _entry(root)
@@ -98,6 +153,8 @@ def test_list_folder_rejects_unsafe_and_missing_paths(tmp_path):
         contents.list_folder(root, "01_Collections/Amiga/MediaDemo", subdir="Missing")
     with pytest.raises(contents.ContentsNotFound):
         contents.list_folder(root, "01_Collections/Amiga/Missing")
+    with pytest.raises(contents.ContentsValidationError):
+        contents.list_folder(root, "01_Collections/Amiga/_HiddenEntry")
 
 
 def test_resolve_media_file_allows_only_safe_media(tmp_path):
@@ -107,6 +164,7 @@ def test_resolve_media_file_allows_only_safe_media(tmp_path):
     outside = tmp_path / "outside.mp3"
     outside.write_bytes(b"outside")
     (folder / "linked.mp3").symlink_to(outside)
+    (folder / "_hidden.mp3").write_bytes(b"hidden")
 
     path, mime, kind, relative = contents.resolve_media_file(
         root, "01_Collections/Amiga/MediaDemo", "track.mp3"
@@ -117,6 +175,10 @@ def test_resolve_media_file_allows_only_safe_media(tmp_path):
         root, "01_Collections/Amiga/MediaDemo", "Disc/nested.ogg"
     )
     assert mime == "audio/ogg" and kind == "audio" and relative == "Disc/nested.ogg"
+    _, mime, kind, relative = contents.resolve_media_file(
+        root, "01_Collections/Amiga/MediaDemo", "_hidden.mp3"
+    )
+    assert mime == "audio/mpeg" and kind == "audio" and relative == "_hidden.mp3"
 
     with pytest.raises(contents.ContentsUnsupported):
         contents.resolve_media_file(root, "01_Collections/Amiga/MediaDemo", "readme.txt")
@@ -124,8 +186,11 @@ def test_resolve_media_file_allows_only_safe_media(tmp_path):
         contents.resolve_media_file(root, "01_Collections/Amiga/MediaDemo", "../meta.yaml")
     with pytest.raises(contents.ContentsValidationError):
         contents.resolve_media_file(root, "01_Collections/Amiga/MediaDemo", "linked.mp3")
-    with pytest.raises(contents.ContentsValidationError):
-        contents.resolve_media_file(root, "01_Collections/Amiga/MediaDemo", "_hidden.mp3")
+    for hidden in ("@eaDir/ignored.mp3", "#recycle/old.mp3", ".DS_Store"):
+        with pytest.raises(contents.ContentsValidationError):
+            contents.resolve_media_file(
+                root, "01_Collections/Amiga/MediaDemo", hidden
+            )
     with pytest.raises(contents.ContentsNotFound):
         contents.resolve_media_file(root, "01_Collections/Amiga/MediaDemo", "missing.mp3")
     with pytest.raises(contents.ContentsNotFound):
@@ -174,6 +239,42 @@ def test_entry_detail_lists_contents_and_plays_media(client, cfg):
     assert "unsupported media type" in unsupported.text
 
 
+def test_entry_detail_browses_and_plays_hidden_prefixed_soundtrack(client, cfg):
+    rel = "01_Collections/Amiga/MediaDemo"
+    folder = _entry(cfg.archive_root, rel)
+    soundtrack = folder / "_Soundtrack"
+    soundtrack.mkdir()
+    (soundtrack / "_bonus.mp3").write_bytes(b"bonus-audio")
+
+    page = client.get("/archive/entry", params={"path": rel})
+    assert page.status_code == 200
+    assert "_Soundtrack" in page.text
+    assert "meta.yaml" not in page.text
+
+    nested = client.get(
+        "/archive/entry", params={"path": rel, "subdir": "_Soundtrack"}
+    )
+    assert nested.status_code == 200
+    assert "_bonus.mp3" in nested.text
+
+    player = client.get(
+        "/archive/entry",
+        params={"path": rel, "file": "_Soundtrack/_bonus.mp3"},
+    )
+    assert player.status_code == 200
+    assert "<audio controls" in player.text
+    assert "file=_Soundtrack/_bonus.mp3" in player.text
+
+    audio = client.get(
+        "/archive/file",
+        params={"path": rel, "file": "_Soundtrack/_bonus.mp3"},
+    )
+    assert audio.status_code == 200
+    assert audio.content == b"bonus-audio"
+    assert audio.headers["content-type"] == "audio/mpeg"
+    assert audio.headers["content-disposition"].startswith("inline;")
+
+
 def test_archive_media_file_streams_inline_media_and_ranges(client, cfg):
     rel = "01_Collections/Amiga/MediaDemo"
     folder = _entry(cfg.archive_root, rel)
@@ -181,6 +282,8 @@ def test_archive_media_file_streams_inline_media_and_ranges(client, cfg):
     outside = cfg.archive_root.parent / "outside.mp3"
     outside.write_bytes(b"outside")
     (folder / "linked.mp3").symlink_to(outside)
+    (folder / "_hidden").mkdir()
+    (folder / "_hidden" / "secret.mp3").write_bytes(b"secret-audio")
     audio_bytes = (folder / "track.mp3").read_bytes()
 
     audio = client.get("/archive/file", params={"path": rel, "file": "track.mp3"})
@@ -227,9 +330,20 @@ def test_archive_media_file_streams_inline_media_and_ranges(client, cfg):
         client.get("/archive/file", params={"path": rel, "file": "linked.mp3"}).status_code
         == 400
     )
+    hidden_prefix = client.get(
+        "/archive/file", params={"path": rel, "file": "_hidden/secret.mp3"}
+    )
+    assert hidden_prefix.status_code == 200
+    assert hidden_prefix.content == b"secret-audio"
     assert (
         client.get(
-            "/archive/file", params={"path": rel, "file": "_hidden/secret.mp3"}
+            "/archive/file", params={"path": rel, "file": "@eaDir/ignored.mp3"}
+        ).status_code
+        == 400
+    )
+    assert (
+        client.get(
+            "/archive/file", params={"path": rel, "file": "#recycle/old.mp3"}
         ).status_code
         == 400
     )

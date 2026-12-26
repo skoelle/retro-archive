@@ -350,9 +350,11 @@ Previous/Next controls). Clicking a group card filters the listing to that group
 contents browser and the getting started guide; **Edit metadata** remains its own action.
 
 The entry **Contents** section is a read-only browser of the entry folder: directories
-are navigable with breadcrumbs, files show sizes, and ignored names, symlinks and
-`meta.yaml` are hidden. Browsers without a plugin cannot play every media codec (for
-example some `.mkv` files); use the **Open media** or **Download** links in that case.
+are navigable with breadcrumbs, files show sizes, and only `.DS_Store`, `@eaDir`,
+`#recycle`, `meta.yaml` and symlinks are hidden. Names starting with `_` or `.` (for
+example `_Soundtrack/_bonus.mp3`) remain browsable and playable when allowlisted.
+Browsers without a plugin cannot play every media codec (for example some `.mkv`
+files); use the **Open media** or **Download** links in that case.
 
 The **Rescan** button rebuilds the index from `meta.yaml` files in the background
 (`scanner.rebuild_index`). While it runs, the panel polls `/partials/archive` via HTMX
