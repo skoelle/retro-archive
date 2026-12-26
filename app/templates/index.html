@@ -30,16 +30,16 @@
 </section>
 
 <section class="jobs" id="downloads" aria-labelledby="downloads-heading">
-  <h2 id="downloads-heading">Downloads</h2>
-  {% if message %}
-  <p class="flash success" role="status">{{ message }}</p>
-  {% endif %}
-  {% if error %}
-  <p class="flash error" role="alert">{{ error }}</p>
-  {% endif %}
-
   <div class="downloads-layout">
-    <form class="download-form" method="post" action="/downloads" data-classification-form>
+    <div class="downloads-main">
+      <h2 id="downloads-heading">Downloads</h2>
+      {% if message %}
+      <p class="flash success" role="status">{{ message }}</p>
+      {% endif %}
+      {% if error %}
+      <p class="flash error" role="alert">{{ error }}</p>
+      {% endif %}
+      <form class="download-form" method="post" action="/downloads" data-classification-form>
       <datalist id="platform-options">
         {% for name in platforms %}
         <option value="{{ name }}"></option>
@@ -141,13 +141,14 @@
           </label>
         </div>
       </fieldset>
-      <div class="download-form-actions">
-        <button type="submit" class="button">Start download</button>
-      </div>
-    </form>
+        <div class="download-form-actions">
+          <button type="submit" class="button">Start download</button>
+        </div>
+      </form>
+    </div>
 
     <div class="jobs-panel">
-      <h2>Latest downloads</h2>
+      <h2 id="latest-downloads-heading">Latest downloads</h2>
       <div
         id="job-list"
         hx-get="/partials/jobs"

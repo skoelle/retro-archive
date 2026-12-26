@@ -96,7 +96,11 @@ untouched.
 
 ### Web form
 
-Open `/` and enter the download URL; optionally add a title, note and a **Getting
+On `/`, the downloads area is a two-column grid: the left column has the **Downloads**
+heading above the form, and the right column has **Latest downloads** on the same row
+above the job cards. On narrow screens both columns stack.
+
+Enter the download URL; optionally add a title, note and a **Getting
 started URL**. The guide URL is stored on the job and, after automatic or manual
 categorization, becomes the entry's guide source URL; its text is fetched in the
 background. For a multi-file entry, enter **one URL per line** in the URL field (or

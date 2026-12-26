@@ -280,16 +280,9 @@ main {
   margin: 0;
 }
 
+.downloads-main,
 .jobs-panel {
   min-width: 0;
-}
-
-.jobs-panel h2 {
-  margin: 0 0 0.55rem;
-  color: var(--muted);
-  font-size: 0.85rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
 }
 
 .jobs-panel #job-list {
