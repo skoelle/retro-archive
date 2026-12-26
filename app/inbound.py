@@ -3,11 +3,14 @@
 """Lists inbound items and categorizes them into the archive taxonomy."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import stat
 import threading
+import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,6 +30,12 @@ _IMAGE_SUFFIXES = frozenset({".iso", ".img"})
 _INBOUND_IGNORED_NAMES = frozenset({".DS_Store", "@eaDir", "#recycle"})
 _CATEGORIZE_LOCK = threading.Lock()
 MAX_DEVICE_LENGTH = 100
+ACTIVE_STATUS_TIMEOUT = 2.0
+_ACTIVE_STATUS_KEYS = ("gid", "status", "dir", "files", "followedBy")
+INBOUND_SIZE_TTL = 30.0
+INBOUND_SIZE_CACHE_MAX = 128
+_SIZE_CACHE: OrderedDict[str, tuple[tuple[int, int, int, int], int, float]] = OrderedDict()
+_SIZE_CACHE_LOCK = threading.Lock()
 
 
 class InboundError(RuntimeError):
@@ -90,12 +99,12 @@ def _format_utc(timestamp: float) -> str:
 
 def _path_size(path: Path) -> int:
     try:
-        mode = path.lstat().st_mode
+        info = path.lstat()
     except OSError:
         return 0
-    if stat.S_ISREG(mode):
-        return path.lstat().st_size
-    if not stat.S_ISDIR(mode):
+    if stat.S_ISREG(info.st_mode):
+        return info.st_size
+    if not stat.S_ISDIR(info.st_mode):
         return 0
     total = 0
     for current, dirs, files in os.walk(path, followlinks=False):
@@ -104,12 +113,36 @@ def _path_size(path: Path) -> int:
         ]
         for name in files:
             try:
-                info = os.lstat(os.path.join(current, name))
+                item_info = os.lstat(os.path.join(current, name))
             except OSError:
                 continue
-            if stat.S_ISREG(info.st_mode):
-                total += info.st_size
+            if stat.S_ISREG(item_info.st_mode):
+                total += item_info.st_size
     return total
+
+
+def _cached_dir_size(path: Path, info: os.stat_result) -> int:
+    key = str(path)
+    signature = (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size)
+    now = time.monotonic()
+    with _SIZE_CACHE_LOCK:
+        entry = _SIZE_CACHE.get(key)
+        if (
+            entry is not None
+            and entry[0] == signature
+            and now - entry[2] <= INBOUND_SIZE_TTL
+        ):
+            _SIZE_CACHE.move_to_end(key)
+            return entry[1]
+        if entry is not None:
+            _SIZE_CACHE.pop(key, None)
+    size = _path_size(path)
+    with _SIZE_CACHE_LOCK:
+        _SIZE_CACHE[key] = (signature, size, now)
+        _SIZE_CACHE.move_to_end(key)
+        while len(_SIZE_CACHE) > INBOUND_SIZE_CACHE_MAX:
+            _SIZE_CACHE.popitem(last=False)
+    return size
 
 
 def _parse_files(raw: Any) -> list[str]:
@@ -122,7 +155,7 @@ def _parse_files(raw: Any) -> list[str]:
     return [item for item in parsed if isinstance(item, str)]
 
 
-def _load_done_jobs() -> list[dict[str, Any]]:
+def _load_done_sources() -> dict[str, dict[str, Any]]:
     try:
         with session_scope() as conn:
             rows = conn.execute(
@@ -131,30 +164,30 @@ def _load_done_jobs() -> list[dict[str, Any]]:
             ).fetchall()
     except Exception as exc:  # noqa: BLE001
         log.warning("could not load finished jobs: %s", exc)
-        return []
-    jobs: list[dict[str, Any]] = []
+        return {}
+    sources: dict[str, dict[str, Any]] = {}
     for row in rows:
-        items = decode_job_items(row)
-        jobs.append(
-            {
-                "id": row["id"],
-                "url": row["url"] or "",
-                "title": row["title"] or "",
-                "note": row["note"] or "",
-                "guide_url": row["guide_url"] or "",
-                "files": _parse_files(row["files"]),
-                "multi": len(items) > 1,
-            }
-        )
-    return jobs
+        files = _parse_files(row["files"])
+        job = {
+            "id": row["id"],
+            "url": row["url"] or "",
+            "title": row["title"] or "",
+            "note": row["note"] or "",
+            "guide_url": row["guide_url"] or "",
+            "files": files,
+            "multi": len(decode_job_items(row)) > 1,
+        }
+        for relative in files:
+            top_level = relative.split("/", 1)[0]
+            if top_level:
+                sources.setdefault(top_level, job)
+    return sources
 
 
-def _find_source(item_name: str, jobs: list[dict[str, Any]]) -> dict[str, Any] | None:
-    for job in jobs:
-        for relative in job["files"]:
-            if relative == item_name or relative.startswith(item_name + "/"):
-                return job
-    return None
+def _find_source(
+    item_name: str, sources: dict[str, dict[str, Any]]
+) -> dict[str, Any] | None:
+    return sources.get(item_name)
 
 
 def _is_active(name: str, active_paths: set[str]) -> bool:
@@ -169,7 +202,7 @@ def scan_inbound(settings: Settings, active_paths: set[str] | None = None) -> li
         return []
     inbound = settings.inbound_dir
     active = active_paths or set()
-    jobs = _load_done_jobs()
+    sources = _load_done_sources()
     try:
         with os.scandir(inbound) as iterator:
             names = sorted((entry.name for entry in iterator), key=str.casefold)
@@ -197,18 +230,53 @@ def scan_inbound(settings: Settings, active_paths: set[str] | None = None) -> li
             is_dir = False
         else:
             continue
-        source = _find_source(name, jobs)
+        source = _find_source(name, sources)
+        size_bytes = _cached_dir_size(path, info) if is_dir else info.st_size
         items.append(
             InboundItem(
                 name=name,
                 is_dir=is_dir,
-                size_bytes=_path_size(path),
+                size_bytes=size_bytes,
                 modified_at=_format_utc(info.st_mtime),
                 source_url=(source["url"] or None) if source else None,
                 source_title=(source["title"] if source else "") or "",
             )
         )
     return items
+
+
+async def _active_gid_paths(
+    settings: Settings, client: Aria2Client, gid: str
+) -> list[str]:
+    async def fetch() -> Any:
+        status = await client.tell_status(
+            gid, keys=_ACTIVE_STATUS_KEYS, timeout=ACTIVE_STATUS_TIMEOUT
+        )
+        if len(status.followed_by) == 1:
+            status = await client.tell_status(
+                status.followed_by[0],
+                keys=_ACTIVE_STATUS_KEYS,
+                timeout=ACTIVE_STATUS_TIMEOUT,
+            )
+        return status
+
+    try:
+        status = await asyncio.wait_for(fetch(), timeout=ACTIVE_STATUS_TIMEOUT)
+    except TimeoutError:
+        log.warning("active download check timed out for %s", gid)
+        return []
+    except Aria2Error as exc:
+        log.warning("active download check failed for %s: %s", gid, exc)
+        return []
+    paths: list[str] = []
+    for raw in status.files:
+        try:
+            paths.append(
+                relative_inbound_path(settings.inbound_dir, status.directory, raw)
+            )
+        except ValueError:
+            log.warning("ignoring aria2 file outside inbound directory: %s", raw)
+    return paths
 
 
 async def active_inbound_paths(settings: Settings, client: Aria2Client) -> set[str]:
@@ -223,32 +291,27 @@ async def active_inbound_paths(settings: Settings, client: Aria2Client) -> set[s
         log.warning("could not load running jobs: %s", exc)
         return set()
     paths: set[str] = set()
+    gids: set[str] = set()
     for row in rows:
         items = decode_job_items(row)
         if len(items) > 1 and row["title"]:
             paths.add(str(row["title"]))
-        gids = {item["gid"] for item in items if item["gid"]}
+        gids.update(item["gid"] for item in items if item["gid"])
         if row["gid"]:
             gids.add(str(row["gid"]))
-        for gid in gids:
-            try:
-                status = await client.tell_status(gid)
-                if len(status.followed_by) == 1:
-                    status = await client.tell_status(status.followed_by[0])
-            except Aria2Error as exc:
-                log.warning("active download check failed for %s: %s", gid, exc)
-                continue
-            for raw in status.files:
-                try:
-                    paths.add(relative_inbound_path(settings.inbound_dir, status.directory, raw))
-                except ValueError:
-                    log.warning("ignoring aria2 file outside inbound directory: %s", raw)
+    if gids:
+        results = await asyncio.gather(
+            *(_active_gid_paths(settings, client, gid) for gid in sorted(gids))
+        )
+        for gid_paths in results:
+            paths.update(gid_paths)
     return paths
 
 
 async def list_inbound(settings: Settings, client: Aria2Client) -> list[InboundItem]:
     """List inbound items, hiding files of active aria2 downloads."""
-    return scan_inbound(settings, await active_inbound_paths(settings, client))
+    active = await active_inbound_paths(settings, client)
+    return await asyncio.to_thread(scan_inbound, settings, active)
 
 
 def _validate_segment(
@@ -400,7 +463,7 @@ def _categorize_locked(
     )
     size_bytes = _path_size(source_path)
     packaging = _packaging(is_dir, item)
-    source_job = _find_source(item, _load_done_jobs())
+    source_job = _find_source(item, _load_done_sources())
     title = (
         source_job["title"].strip()
         if source_job and source_job["title"].strip()

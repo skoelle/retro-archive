@@ -230,6 +230,10 @@ Open `/inbound` to categorize items in `_inbound/`:
   whole while it is running. Other names starting with `_` or `.` are listed.
 - `_inbound/` is created at startup and recreated on demand before every download and
   whenever `/inbound` is read, so it can recover if removed while the app is running.
+- Active aria2 checks for `_inbound/` run concurrently with a short 2-second timeout;
+  if aria2 is slow or unreachable, the page still loads and multi-URL staging folders
+  stay hidden. Folder sizes are cached briefly, and the scan runs off the request event
+  loop so large inbound folders do not freeze the rest of the app.
 - Pick a platform (suggestions come from indexed entries), a kind and a target group,
   then **Categorize**. Group choices show readable `01 Collections`-style labels grouped
   by digit family, and kind labels are readable; explicit placeholders prevent accidental

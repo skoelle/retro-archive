@@ -195,13 +195,17 @@ class Aria2Client:
         return result
 
     async def tell_status(
-        self, gid: str, *, keys: tuple[str, ...] | None = None
+        self,
+        gid: str,
+        *,
+        keys: tuple[str, ...] | None = None,
+        timeout: float | None = None,
     ) -> Aria2Status:
         """Fetch the current status for a GID, optionally limited to selected keys."""
         params: list[Any] = [gid]
         if keys is not None:
             params.append(list(keys))
-        result = await self._call("aria2.tellStatus", params)
+        result = await self._call("aria2.tellStatus", params, timeout=timeout)
         return parse_status(result)
 
     async def force_remove(self, gid: str) -> str:

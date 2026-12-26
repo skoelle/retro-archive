@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -202,6 +204,170 @@ def test_list_inbound_survives_aria2_error(tmp_path, sample_archive, fake_aria2)
     fake_aria2.method_errors["aria2.tellStatus"] = {"code": 1, "message": "rpc down"}
     items = asyncio.run(_list(cfg, fake_aria2))
     assert "boot.img" in {item.name for item in items}
+
+
+def test_list_inbound_source_uses_newest_matching_done_job(
+    tmp_path, sample_archive, fake_aria2
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    _insert_job(
+        cfg,
+        "https://example.org/old.zip",
+        title="Old Source",
+        files=("lone.zip",),
+    )
+    _insert_job(
+        cfg,
+        "https://example.org/new.zip",
+        title="New Source",
+        files=("lone.zip", "Pack Folder/nested.bin"),
+    )
+    by_name = {item.name: item for item in asyncio.run(_list(cfg, fake_aria2))}
+    assert by_name["lone.zip"].source_title == "New Source"
+    assert by_name["lone.zip"].source_url == "https://example.org/new.zip"
+    assert by_name["Pack Folder"].source_title == "New Source"
+    assert by_name["Pack Folder"].source_url == "https://example.org/new.zip"
+
+
+def test_list_inbound_folder_size_cache_reuses_and_invalidates(
+    tmp_path, sample_archive, fake_aria2, monkeypatch
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    inbound._SIZE_CACHE.clear()
+    calls = {"count": 0}
+    original = inbound._path_size
+
+    def counted(path):
+        calls["count"] += 1
+        return original(path)
+
+    monkeypatch.setattr(inbound, "_path_size", counted)
+    first = {item.name: item for item in asyncio.run(_list(cfg, fake_aria2))}
+    assert calls["count"] == 1
+    assert first["Pack Folder"].size_bytes == sum(range(1, 26))
+
+    second = {item.name: item for item in asyncio.run(_list(cfg, fake_aria2))}
+    assert calls["count"] == 1
+    assert second["Pack Folder"].size_bytes == sum(range(1, 26))
+
+    folder = sample_archive / "_inbound" / "Pack Folder"
+    (folder / "extra.bin").write_bytes(b"12345")
+    info = folder.stat()
+    os.utime(folder, ns=(info.st_atime_ns, info.st_mtime_ns + 1_000_000_000))
+    third = {item.name: item for item in asyncio.run(_list(cfg, fake_aria2))}
+    assert calls["count"] == 2
+    assert third["Pack Folder"].size_bytes == sum(range(1, 26)) + 5
+
+
+def test_list_inbound_folder_size_cache_honors_ttl(
+    tmp_path, sample_archive, fake_aria2, monkeypatch
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    inbound._SIZE_CACHE.clear()
+    calls = {"count": 0}
+    original = inbound._path_size
+
+    def counted(path):
+        calls["count"] += 1
+        return original(path)
+
+    monkeypatch.setattr(inbound, "_path_size", counted)
+    asyncio.run(_list(cfg, fake_aria2))
+    assert calls["count"] == 1
+    monkeypatch.setattr(inbound, "INBOUND_SIZE_TTL", 0.0)
+    asyncio.run(_list(cfg, fake_aria2))
+    assert calls["count"] == 2
+
+
+def test_list_inbound_bounds_slow_aria2_status(
+    tmp_path, sample_archive, fake_aria2, monkeypatch
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    _insert_job(
+        cfg,
+        "https://example.org/boot.img",
+        status="running",
+        gid="gid-active",
+    )
+    fake_aria2.statuses["gid-active"] = {
+        "gid": "gid-active",
+        "status": "active",
+        "dir": str(cfg.inbound_dir),
+        "files": [{"path": str(cfg.inbound_dir / "boot.img")}],
+    }
+    client = fake_aria2.client()
+    original = client.tell_status
+
+    async def slow_tell_status(*args, **kwargs):
+        await asyncio.sleep(0.3)
+        return await original(*args, **kwargs)
+
+    client.tell_status = slow_tell_status
+    monkeypatch.setattr(inbound, "ACTIVE_STATUS_TIMEOUT", 0.05)
+
+    async def scenario():
+        started = time.monotonic()
+        try:
+            items = await list_inbound(cfg, client)
+        finally:
+            await client.aclose()
+        return time.monotonic() - started, {item.name for item in items}
+
+    elapsed, names = asyncio.run(scenario())
+    assert elapsed < 0.15
+    assert "boot.img" in names
+    assert "lone.zip" in names
+
+
+def test_active_inbound_paths_queries_gids_concurrently(
+    tmp_path, sample_archive, fake_aria2, monkeypatch
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    for index, name in enumerate(("boot.img", "lone.zip"), start=1):
+        gid = f"gid-{index}"
+        _insert_job(
+            cfg,
+            f"https://example.org/{name}",
+            status="running",
+            gid=gid,
+        )
+        fake_aria2.statuses[gid] = {
+            "gid": gid,
+            "status": "active",
+            "dir": str(cfg.inbound_dir),
+            "files": [{"path": str(cfg.inbound_dir / name)}],
+        }
+    client = fake_aria2.client()
+    original = client.tell_status
+    state = {"active": 0, "max": 0}
+
+    async def measured_tell_status(*args, **kwargs):
+        state["active"] += 1
+        state["max"] = max(state["max"], state["active"])
+        try:
+            await asyncio.sleep(0.02)
+            return await original(*args, **kwargs)
+        finally:
+            state["active"] -= 1
+
+    client.tell_status = measured_tell_status
+    monkeypatch.setattr(inbound, "ACTIVE_STATUS_TIMEOUT", 1.0)
+
+    async def scenario():
+        try:
+            return {item.name for item in await list_inbound(cfg, client)}
+        finally:
+            await client.aclose()
+
+    names = asyncio.run(scenario())
+    assert state["max"] == 2
+    assert "boot.img" not in names
+    assert "lone.zip" not in names
 
 
 def test_human_age():
