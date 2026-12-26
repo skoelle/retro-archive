@@ -24,6 +24,7 @@ from .entries import (
     EntryNotFound,
     EntryValidationError,
     load_entry,
+    merge_target_device_spellings,
     update_entry,
 )
 from .inbound import InboundConflict, InboundError, categorize_item, human_age, list_inbound
@@ -248,11 +249,14 @@ async def _aria2_status(client: Aria2Client) -> dict[str, object]:
 
 
 async def _admin_context(
-    request: Request, device_backfill: dict[str, Any] | None = None
+    request: Request,
+    device_backfill: dict[str, Any] | None = None,
+    device_merge: dict[str, Any] | None = None,
 ) -> dict[str, object]:
     cfg = request.app.state.settings
     checks = _system_checks(cfg)
     indexed_devices = search.list_device_counts()
+    device_variants = search.list_device_variants()
     system = {
         "status": checks["status"],
         "archive_root": str(cfg.archive_root),
@@ -266,6 +270,8 @@ async def _admin_context(
     return {
         "title": "Admin",
         "device_backfill": device_backfill,
+        "device_merge": device_merge,
+        "device_variants": device_variants,
         "devices": search.list_devices(),
         "indexed_devices": indexed_devices,
         "system": system,
@@ -295,7 +301,17 @@ def _edit_context(
     form: dict[str, Any] | None,
     error: str | None = None,
     device_options: list[str] | None = None,
+    return_to: str = "",
+    path: str = "",
 ) -> dict[str, object]:
+    clean_return = _clean_return_to(return_to)
+    target_path = entry["path"] if entry else (form or {}).get("path", "") or path
+    cancel_params: dict[str, str] = {}
+    if target_path:
+        cancel_params["path"] = target_path
+    if target_path and clean_return:
+        cancel_params["return_to"] = clean_return
+    cancel_url = f"/archive/entry?{urlencode(cancel_params)}" if cancel_params else "/archive"
     return {
         "title": "Edit metadata",
         "entry": entry,
@@ -305,6 +321,8 @@ def _edit_context(
         "platforms": search.list_platforms(),
         "devices": device_options or [],
         "packaging_values": PACKAGING_VALUES,
+        "return_to": clean_return,
+        "cancel_url": cancel_url,
     }
 
 
@@ -317,6 +335,7 @@ async def _entry_detail_context(
     guide_error: str | None = None,
     fetch_url: str = "",
     saved: bool = False,
+    updated: bool = False,
     error: str | None = None,
     subdir: str = "",
     contents_offset: int = 0,
@@ -381,6 +400,7 @@ async def _entry_detail_context(
         "guide_error": guide_error,
         "fetch_url": fetch_url or default_url,
         "saved": saved,
+        "updated": updated,
         "error": error_message,
         "return_to": clean_return,
         "back_url": clean_return or "/archive",
@@ -873,6 +893,7 @@ def create_app(
         request: Request,
         path: str = "",
         saved: int = 0,
+        updated: int = 0,
         subdir: str = "",
         file: str = "",
         contents_offset: int = 0,
@@ -884,6 +905,7 @@ def create_app(
             path,
             cache=request.app.state.contents_cache,
             saved=bool(saved),
+            updated=bool(updated),
             subdir=subdir,
             contents_offset=contents_offset,
             file=file,
@@ -1038,8 +1060,11 @@ def create_app(
         return RedirectResponse(location, status_code=303)
 
     @app.get("/archive/edit", response_class=HTMLResponse)
-    async def archive_edit_page(request: Request, path: str = "") -> HTMLResponse:
+    async def archive_edit_page(
+        request: Request, path: str = "", return_to: str = ""
+    ) -> HTMLResponse:
         cfg = request.app.state.settings
+        clean_return = _clean_return_to(return_to)
         try:
             entry = load_entry(cfg.archive_root, path)
         except EntryNotFound as exc:
@@ -1051,6 +1076,8 @@ def create_app(
                     None,
                     str(exc),
                     device_options=search.list_devices(),
+                    return_to=clean_return,
+                    path=path,
                 ),
                 status_code=404,
             )
@@ -1063,6 +1090,8 @@ def create_app(
                     None,
                     str(exc),
                     device_options=search.list_devices(),
+                    return_to=clean_return,
+                    path=path,
                 ),
                 status_code=400,
             )
@@ -1073,6 +1102,7 @@ def create_app(
                 entry,
                 _edit_form_values(entry),
                 device_options=search.list_devices(),
+                return_to=clean_return,
             ),
         )
 
@@ -1090,8 +1120,10 @@ def create_app(
         duplicate_of: str = Form(""),
         usb: str = Form(""),
         needs_extract: str = Form(""),
+        return_to: str = Form(""),
     ):
         cfg = request.app.state.settings
+        clean_return = _clean_return_to(return_to)
         form = {
             "path": path,
             "title": title,
@@ -1134,6 +1166,7 @@ def create_app(
                     form,
                     str(exc),
                     device_options=search.list_devices(),
+                    return_to=clean_return,
                 ),
                 status_code=404,
             )
@@ -1151,10 +1184,14 @@ def create_app(
                     form,
                     str(exc),
                     device_options=search.list_devices(),
+                    return_to=clean_return,
                 ),
                 status_code=400,
             )
-        location = f"/archive?{urlencode({'updated': updated['path']})}"
+        redirect_params = {"path": updated["path"], "updated": "1"}
+        if clean_return:
+            redirect_params["return_to"] = clean_return
+        location = f"/archive/entry?{urlencode(redirect_params)}"
         return RedirectResponse(location, status_code=303)
 
     @app.get("/partials/archive", response_class=HTMLResponse)
@@ -1248,6 +1285,45 @@ def create_app(
             request,
             "partials/admin.html",
             await _admin_context(request, result),
+        )
+
+    @app.post("/admin/devices/merge", response_class=HTMLResponse)
+    async def admin_devices_merge(
+        request: Request, target_device: str = Form("")
+    ) -> HTMLResponse:
+        cfg = request.app.state.settings
+        target = target_device.strip()
+        variants = search.list_device_variants()
+        selected = next(
+            (
+                variant
+                for variant in variants
+                if any(item["device"] == target for item in variant["devices"])
+            ),
+            None,
+        )
+        if selected is None:
+            result: dict[str, Any] = {
+                "target": target,
+                "applied": [],
+                "failed": [],
+                "error": "Choose an existing device spelling variant.",
+            }
+        else:
+            try:
+                result = merge_target_device_spellings(cfg.archive_root, target)
+            except Exception as exc:  # noqa: BLE001
+                log.exception("device spelling merge failed: %s", exc)
+                result = {
+                    "target": target,
+                    "applied": [],
+                    "failed": [],
+                    "error": "Device spelling merge failed; see logs.",
+                }
+        return templates.TemplateResponse(
+            request,
+            "partials/admin.html",
+            await _admin_context(request, device_merge=result),
         )
 
     @app.get("/logos/{kind}/{name}")

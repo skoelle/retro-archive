@@ -106,6 +106,31 @@ def test_canonical_target_device_reuses_existing_spelling(tmp_path, sample_archi
     assert search.canonical_target_device("") == ""
 
 
+def test_list_device_variants_groups_normalized_spellings(tmp_path, sample_archive):
+    _indexed(tmp_path, sample_archive)
+    with db.session_scope() as conn:
+        conn.executemany(
+            "INSERT INTO entries (path, folder_name, title, target_device) "
+            "VALUES (?, ?, ?, ?)",
+            [
+                ("01_Collections/Amiga/One", "One", "One", "MiSTer"),
+                ("01_Collections/Amiga/Two", "Two", "Two", "MiSTer"),
+                ("01_Collections/Amiga/Three", "Three", "Three", "mister"),
+                ("01_Collections/Amiga/Four", "Four", "Four", "Pi400"),
+            ],
+        )
+    assert search.list_device_variants() == [
+        {
+            "key": "mister",
+            "entry_count": 3,
+            "devices": [
+                {"device": "MiSTer", "entry_count": 2},
+                {"device": "mister", "entry_count": 1},
+            ],
+        }
+    ]
+
+
 def test_device_filter_and_fts_index(tmp_path, sample_archive):
     _indexed(tmp_path, sample_archive)
     assert search.list_devices() == []

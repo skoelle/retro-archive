@@ -314,3 +314,96 @@ def update_entry(
         if not scanner.index_entry(archive_root, folder):
             log.warning("updated %s but index update failed", folder)
         return _load_folder(archive_root, relative_path, folder)
+
+
+def merge_target_device_spellings(
+    archive_root: Path, target_device: str
+) -> dict[str, Any]:
+    """Rewrite entries whose target_device normalizes to target_device to its spelling."""
+    clean_target = _validate_optional(target_device, "target device", MAX_DEVICE_LENGTH)
+    target_key = search.device_key(clean_target or "")
+    if clean_target is None or not target_key:
+        raise EntryValidationError("invalid target device")
+    if not archive_root.is_dir():
+        raise EntryValidationError("archive root is not available")
+    result: dict[str, Any] = {
+        "target": clean_target,
+        "applied": [],
+        "failed": [],
+    }
+    candidates: list[tuple[Path, str, str, str]] = []
+    with ENTRY_LOCK:
+        for folder in scanner.iter_entry_dirs(archive_root):
+            try:
+                relative = folder.relative_to(archive_root).as_posix()
+            except ValueError:
+                continue
+            try:
+                meta = read_meta(folder)
+            except SidecarError as exc:
+                result["failed"].append({"path": relative, "error": str(exc)})
+                continue
+            if meta is None:
+                continue
+            current = _text(meta.get("target_device")).strip()
+            if (
+                not current
+                or current == clean_target
+                or search.device_key(current) != target_key
+            ):
+                continue
+            candidates.append(
+                (folder, relative, current, _text(meta.get("kind")))
+            )
+        for folder, relative, previous, kind in candidates:
+            fields = {"target_device": clean_target}
+            try:
+                if kind == "device_installation" and relative.startswith(
+                    "12_Device_Installations/"
+                ):
+                    try:
+                        segment = validate_segment(clean_target, "target device")
+                    except ValueError as exc:
+                        raise EntryValidationError(str(exc)) from exc
+                    parts = Path(relative).parts
+                    if len(parts) < 3:
+                        raise EntryValidationError(
+                            "entry move requires a <group>/<folder>/<entry> path"
+                        )
+                    if parts[1].casefold() != segment.casefold():
+                        moved_rel, _target_dir = _move_entry(
+                            archive_root,
+                            folder,
+                            Path(relative),
+                            segment,
+                            fields,
+                        )
+                        new_path = moved_rel.as_posix()
+                    else:
+                        try:
+                            update_meta(folder, fields)
+                        except SidecarError as exc:
+                            raise EntryValidationError(str(exc)) from exc
+                        if not scanner.index_entry(archive_root, folder):
+                            log.warning("updated %s but index update failed", folder)
+                        new_path = relative
+                else:
+                    try:
+                        update_meta(folder, fields)
+                    except SidecarError as exc:
+                        raise EntryValidationError(str(exc)) from exc
+                    if not scanner.index_entry(archive_root, folder):
+                        log.warning("updated %s but index update failed", folder)
+                    new_path = relative
+            except EntryValidationError as exc:
+                result["failed"].append({"path": relative, "error": str(exc)})
+                continue
+            result["applied"].append(
+                {
+                    "path": new_path,
+                    "previous_path": relative,
+                    "previous_device": previous,
+                    "device": clean_target,
+                }
+            )
+    return result

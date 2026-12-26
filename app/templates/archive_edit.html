@@ -15,6 +15,7 @@
 {% if form %}
 <form class="edit-form" method="post" action="/archive/edit">
   <input type="hidden" name="path" value="{{ form.path }}">
+  <input type="hidden" name="return_to" value="{{ return_to }}">
 
   {% if entry %}
   <dl class="entry-facts">
@@ -113,7 +114,7 @@
 
   <div class="form-actions">
     <button type="submit" class="button">Save changes</button>
-    <a class="button secondary" href="/archive">Cancel</a>
+    <a class="button secondary" href="{{ cancel_url }}">Cancel</a>
   </div>
 </form>
 {% endif %}

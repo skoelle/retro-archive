@@ -315,3 +315,126 @@ def test_entry_paths_reject_symlinks(tmp_path, sample_archive):
         entries.update_entry(
             cfg.archive_root, "01_Collections/Amiga/LinkedEntry", **VALID
         )
+
+
+def test_merge_target_device_spellings_updates_metadata_and_index(tmp_path):
+    root = tmp_path / "archive"
+    root.mkdir()
+    cfg = Settings(archive_root=root, config_dir=tmp_path / "merge-config")
+    db.init_db(cfg.db_path)
+    one = root / "01_Collections" / "Amiga" / "One"
+    one.mkdir(parents=True)
+    (one / "meta.yaml").write_text(
+        "schema: 1\ntitle: One\nkind: collection\nplatform: Amiga\n"
+        "target_device: mister\ncustom_key: keep me\n",
+        encoding="utf-8",
+    )
+    target = root / "02_Games" / "Dreamcast" / "Two"
+    target.mkdir(parents=True)
+    (target / "meta.yaml").write_text(
+        "schema: 1\ntitle: Two\nkind: game\nplatform: Dreamcast\n"
+        "target_device: MiSTer\n",
+        encoding="utf-8",
+    )
+    other = root / "81_Misc_Emulators" / "DOS_WIN" / "Other"
+    other.mkdir(parents=True)
+    (other / "meta.yaml").write_text(
+        "schema: 1\ntitle: Other\nkind: emulator\nplatform: DOS_WIN\n"
+        "target_device: Pi400\n",
+        encoding="utf-8",
+    )
+    broken = root / "02_Games" / "PS2" / "Broken"
+    broken.mkdir(parents=True)
+    (broken / "meta.yaml").write_text("title: [broken\n", encoding="utf-8")
+    other_before = (other / "meta.yaml").read_bytes()
+
+    result = entries.merge_target_device_spellings(root, "MiSTer")
+
+    assert result["target"] == "MiSTer"
+    assert result["applied"] == [
+        {
+            "path": "01_Collections/Amiga/One",
+            "previous_path": "01_Collections/Amiga/One",
+            "previous_device": "mister",
+            "device": "MiSTer",
+        }
+    ]
+    assert [item["path"] for item in result["failed"]] == ["02_Games/PS2/Broken"]
+    meta = sidecar.read_meta(one)
+    assert meta["target_device"] == "MiSTer"
+    assert meta["custom_key"] == "keep me"
+    assert (other / "meta.yaml").read_bytes() == other_before
+    with db.session_scope() as conn:
+        row = conn.execute(
+            "SELECT target_device FROM entries WHERE path = '01_Collections/Amiga/One'"
+        ).fetchone()
+    assert row is not None and row["target_device"] == "MiSTer"
+
+
+def test_merge_target_device_spellings_moves_device_installations(tmp_path):
+    root = tmp_path / "archive"
+    old = root / "12_Device_Installations" / "my-device" / "FS-UAE"
+    old.mkdir(parents=True)
+    (old / "meta.yaml").write_text(
+        "schema: 1\ntitle: FS-UAE\nkind: device_installation\nplatform: Amiga\n"
+        "target_device: my-device\ncustom_key: keep me\n",
+        encoding="utf-8",
+    )
+    cfg = Settings(archive_root=root, config_dir=tmp_path / "merge-config")
+    db.init_db(cfg.db_path)
+    assert scanner.rebuild_index(root) == 1
+
+    result = entries.merge_target_device_spellings(root, "My Device")
+
+    new = root / "12_Device_Installations" / "My Device" / "FS-UAE"
+    assert result["applied"] == [
+        {
+            "path": "12_Device_Installations/My Device/FS-UAE",
+            "previous_path": "12_Device_Installations/my-device/FS-UAE",
+            "previous_device": "my-device",
+            "device": "My Device",
+        }
+    ]
+    assert result["failed"] == []
+    assert not old.exists()
+    assert new.is_dir()
+    meta = sidecar.read_meta(new)
+    assert meta["target_device"] == "My Device"
+    assert meta["custom_key"] == "keep me"
+    with db.session_scope() as conn:
+        rows = conn.execute("SELECT path, target_device FROM entries").fetchall()
+    assert [(row["path"], row["target_device"]) for row in rows] == [
+        ("12_Device_Installations/My Device/FS-UAE", "My Device")
+    ]
+
+
+def test_merge_target_device_spellings_reports_installation_conflict(tmp_path):
+    root = tmp_path / "archive"
+    source = root / "12_Device_Installations" / "my-device" / "FS-UAE"
+    source.mkdir(parents=True)
+    (source / "meta.yaml").write_text(
+        "schema: 1\ntitle: Source\nkind: device_installation\nplatform: Amiga\n"
+        "target_device: my-device\n",
+        encoding="utf-8",
+    )
+    existing = root / "12_Device_Installations" / "My Device" / "FS-UAE"
+    existing.mkdir(parents=True)
+    (existing / "meta.yaml").write_text(
+        "schema: 1\ntitle: Existing\nkind: device_installation\nplatform: Amiga\n"
+        "target_device: My Device\n",
+        encoding="utf-8",
+    )
+    source_before = (source / "meta.yaml").read_bytes()
+    existing_before = (existing / "meta.yaml").read_bytes()
+
+    result = entries.merge_target_device_spellings(root, "My Device")
+
+    assert result["applied"] == []
+    assert result["failed"] == [
+        {
+            "path": "12_Device_Installations/my-device/FS-UAE",
+            "error": "target already exists: 12_Device_Installations/My Device/FS-UAE",
+        }
+    ]
+    assert source.is_dir() and (source / "meta.yaml").read_bytes() == source_before
+    assert (existing / "meta.yaml").read_bytes() == existing_before

@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 import pytest
 from fastapi.testclient import TestClient
 
-from app import archive_view, db, sidecar
+from app import archive_view, db, scanner, sidecar
 from app.config import Settings
 from app.main import create_app
 
@@ -1064,6 +1064,43 @@ def test_admin_devices_empty_state(sample_client):
     client, _cfg, _fake = sample_client
     page = client.get("/admin")
     assert "No target_device values in archive yet." in page.text
+    assert "Possible spelling variants" not in page.text
+
+
+def test_admin_merges_device_spelling_variants(sample_client):
+    client, cfg, _fake = sample_client
+    amiga = cfg.archive_root / "01_Collections" / "Amiga" / "AmigaVision"
+    redream = cfg.archive_root / "02_Games" / "Dreamcast" / "ReDream"
+    sidecar.update_meta(amiga, {"target_device": "mister"})
+    sidecar.update_meta(redream, {"target_device": "MiSTer"})
+    assert scanner.rebuild_index(cfg.archive_root) == 4
+
+    page = client.get("/admin")
+    assert "Possible spelling variants" in page.text
+    assert "Merge spellings" in page.text
+    assert 'action="/admin/devices/merge"' in page.text
+    assert 'hx-post="/admin/devices/merge"' in page.text
+    assert "Merge all listed spellings into the selected spelling?" in page.text
+    assert "<code>MiSTer</code>" in page.text and "<code>mister</code>" in page.text
+    assert '<option value="MiSTer" selected>MiSTer (1)</option>' in page.text
+    assert '<option value="mister" >mister (1)</option>' in page.text or (
+        '<option value="mister">mister (1)</option>' in page.text
+    )
+
+    merged = client.post("/admin/devices/merge", data={"target_device": "MiSTer"})
+    assert merged.status_code == 200
+    assert "Device spelling merge applied: 1 updated, 1 failed." in merged.text
+    assert "01_Collections/Amiga/AmigaVision" in merged.text
+    assert "02_Games/PS2/Broken" in merged.text
+    assert sidecar.read_meta(amiga)["target_device"] == "MiSTer"
+    assert sidecar.read_meta(amiga)["custom_key"] == "keep me"
+    assert sidecar.read_meta(redream)["target_device"] == "MiSTer"
+    refreshed = client.get("/admin")
+    assert "Possible spelling variants" not in refreshed.text
+
+    invalid = client.post("/admin/devices/merge", data={"target_device": "Unknown"})
+    assert invalid.status_code == 200
+    assert "Choose an existing device spelling variant." in invalid.text
 
 
 def test_admin_device_backfill_preview_and_assign(sample_client):
@@ -1168,7 +1205,7 @@ def test_archive_edit_save_updates_archive_and_search(sample_client):
     )
     assert r.status_code == 303
     location = r.headers["location"]
-    assert location.startswith("/archive?updated=")
+    assert location == f"/archive/entry?{urlencode({'path': path, 'updated': '1'})}"
     meta = sidecar.read_meta(cfg.archive_root / path)
     assert meta["title"] == "Edited Title"
     assert meta["kind"] == "tool" and meta["packaging"] == "image"
@@ -1180,7 +1217,7 @@ def test_archive_edit_save_updates_archive_and_search(sample_client):
 
     page = client.get(location)
     assert page.status_code == 200
-    assert "Updated 01_Collections/Amiga/AmigaVision." in page.text
+    assert "Entry updated." in page.text
     assert "Edited Title" in page.text
     assert "Updated notes" in page.text
     assert '<span class="badge usb-flag">USB</span>' not in page.text
@@ -1197,6 +1234,93 @@ def test_archive_edit_save_updates_archive_and_search(sample_client):
     assert 'name="tags" value="alpha, beta"' in edit_page.text
     assert 'name="needs_extract" value="true" checked' in edit_page.text
     assert 'name="usb" value="true" checked' not in edit_page.text
+
+
+def test_archive_edit_preserves_return_context(sample_client):
+    client, cfg, _fake = sample_client
+    path = "01_Collections/Amiga/AmigaVision"
+    entry = client.get(
+        "/archive/entry", params={"path": path, "return_to": "/search?q=Ami"}
+    )
+    assert (
+        'href="/archive/edit?path=01_Collections/Amiga/AmigaVision'
+        '&amp;return_to=/search%3Fq%3DAmi"'
+        in entry.text
+    )
+
+    edit = client.get(
+        "/archive/edit",
+        params={"path": path, "return_to": "/search?q=Ami"},
+    )
+    assert '<input type="hidden" name="return_to" value="/search?q=Ami">' in edit.text
+    assert (
+        'href="/archive/entry?path=01_Collections%2FAmiga%2FAmigaVision'
+        '&amp;return_to=%2Fsearch%3Fq%3DAmi"'
+        in edit.text
+    )
+
+    invalid = client.post(
+        "/archive/edit",
+        data={
+            "path": path,
+            "title": "   ",
+            "kind": "collection",
+            "platform": "Amiga",
+            "packaging": "folder",
+            "return_to": "/search?q=Ami",
+        },
+        follow_redirects=False,
+    )
+    assert invalid.status_code == 400
+    assert '<input type="hidden" name="return_to" value="/search?q=Ami">' in invalid.text
+    assert "&amp;return_to=%2Fsearch%3Fq%3DAmi" in invalid.text
+
+    saved = client.post(
+        "/archive/edit",
+        data={
+            "path": path,
+            "title": "AmigaVision 2024",
+            "kind": "collection",
+            "platform": "Amiga",
+            "packaging": "folder",
+            "target_device": "",
+            "tags": "amiga, aga",
+            "notes": "AGA demo pack",
+            "duplicate_of": "",
+            "usb": "true",
+            "needs_extract": "",
+            "return_to": "/search?q=Ami",
+        },
+        follow_redirects=False,
+    )
+    assert saved.status_code == 303
+    assert saved.headers["location"] == (
+        "/archive/entry?path=01_Collections%2FAmiga%2FAmigaVision"
+        "&updated=1&return_to=%2Fsearch%3Fq%3DAmi"
+    )
+    updated = client.get(saved.headers["location"])
+    assert updated.status_code == 200
+    assert "Entry updated." in updated.text
+    assert '<a href="/search?q=Ami">&larr; Back to results</a>' in updated.text
+
+    unsafe = client.post(
+        "/archive/edit",
+        data={
+            "path": path,
+            "title": "AmigaVision 2024",
+            "kind": "collection",
+            "platform": "Amiga",
+            "packaging": "folder",
+            "return_to": "//evil.example/steal",
+        },
+        follow_redirects=False,
+    )
+    assert unsafe.status_code == 303
+    assert "return_to" not in unsafe.headers["location"]
+    fallback = client.get(unsafe.headers["location"])
+    assert '<a href="/archive">&larr; Back to archive</a>' in fallback.text
+    assert "evil.example" not in fallback.text
+    assert sidecar.read_meta(cfg.archive_root / path)["custom_key"] == "keep me"
 
 
 def test_archive_edit_platform_change_moves_entry(sample_client):
@@ -1221,14 +1345,17 @@ def test_archive_edit_platform_change_moves_entry(sample_client):
     )
     assert r.status_code == 303
     new_path = "01_Collections/Atari ST/AmigaVision"
-    assert r.headers["location"] == f"/archive?{urlencode({'updated': new_path})}"
+    assert r.headers["location"] == (
+        f"/archive/entry?{urlencode({'path': new_path, 'updated': '1'})}"
+    )
     assert not (cfg.archive_root / path).exists()
     assert (cfg.archive_root / new_path).is_dir()
     meta = sidecar.read_meta(cfg.archive_root / new_path)
     assert meta["platform"] == "Atari ST"
     page = client.get(r.headers["location"])
     assert page.status_code == 200
-    assert f"Updated {new_path}." in page.text
+    assert "Entry updated." in page.text
+    assert new_path in page.text
     assert "Atari ST" in page.text
     search = client.get("/search?q=AmigaVision&platform=Atari+ST")
     assert "1 result found." in search.text

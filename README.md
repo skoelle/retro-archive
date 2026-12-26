@@ -376,7 +376,11 @@ Open `/admin` for operational status and maintenance:
   running. A failed scan or missing archive root keeps the existing index.
 - **Devices** lists the distinct `target_device` values from indexed entries with their
   entry counts. These values are maintained on the entries themselves and used as
-  suggestions throughout the UI.
+  suggestions throughout the UI. If different spellings normalize to the same device
+  name (for example `MiSTer` and `mister`), **Possible spelling variants** lets you pick
+  the spelling to keep and merge the others after confirmation; metadata unknown keys
+  are preserved, index rows are refreshed, and device-installation folders are moved
+  conflict-safely when needed. Errors are reported per entry and no files are deleted.
 - **Device backfill** lives here as described under **Device images**.
 
 ## Archive
@@ -430,6 +434,11 @@ backfill live under **Admin** (`/admin`). Group filters stay active through pagi
 and HTMX polling.
 
 ## Edit metadata
+
+Opening **Edit metadata** from an entry keeps its validated search/filtered-archive
+`return_to` context. Cancel returns to the entry page with that context, and a successful
+save opens the updated entry with **Entry updated.** and the same **Back to results**
+link, even when the folder moved.
 
 Each entry has an **Edit metadata** link (also on `/archive/entry`) to
 `/archive/edit?path=...`.

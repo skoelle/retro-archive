@@ -159,6 +159,72 @@
     {% else %}
     <p class="empty">No target_device values in archive yet.</p>
     {% endif %}
+
+    {% if device_variants %}
+    <div class="device-variants">
+      <h3>Possible spelling variants</h3>
+      <p class="backfill-note">These spellings normalize to the same device name. Choose the spelling to keep; other variants are rewritten in affected entry metadata, and device-installation folders are moved when needed.</p>
+      {% for variant in device_variants %}
+      <form
+        class="device-merge-form"
+        method="post"
+        action="/admin/devices/merge"
+        hx-post="/admin/devices/merge"
+        hx-target="#admin-panel"
+        hx-swap="outerHTML"
+        hx-confirm="Merge all listed spellings into the selected spelling? Affected metadata and device-installation folders will be updated."
+      >
+        <ul class="device-variant-members">
+          {% for member in variant.devices %}
+          <li>
+            <code>{{ member.device }}</code>
+            <span class="muted">{{ member.entry_count }} {{ "entry" if member.entry_count == 1 else "entries" }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        <label>
+          Keep spelling
+          <select name="target_device" required>
+            {% for member in variant.devices %}
+            <option value="{{ member.device }}" {% if loop.first %}selected{% endif %}>{{ member.device }} ({{ member.entry_count }})</option>
+            {% endfor %}
+          </select>
+        </label>
+        <button type="submit" class="button secondary small">Merge spellings</button>
+      </form>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if device_merge %}
+    <div class="device-merge-result" role="status">
+      {% if device_merge.error %}
+      <p class="flash error" role="alert">{{ device_merge.error }}</p>
+      {% else %}
+      <p class="flash {{ 'success' if not device_merge.failed else 'error' }}">
+        Device spelling merge applied: {{ device_merge.applied|length }} updated, {{ device_merge.failed|length }} failed.
+      </p>
+      {% if device_merge.applied %}
+      <ul class="backfill-list">
+        {% for item in device_merge.applied %}
+        <li>
+          <code>{{ item.previous_path }}</code>
+          {% if item.path != item.previous_path %} &rarr; <code>{{ item.path }}</code>{% endif %}
+          &middot; {{ item.previous_device }} &rarr; <strong>{{ item.device }}</strong>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% if device_merge.failed %}
+      <ul class="backfill-list backfill-errors">
+        {% for item in device_merge.failed %}
+        <li><code>{{ item.path }}</code>: {{ item.error }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% endif %}
+    </div>
+    {% endif %}
   </section>
 
   <section class="admin-section device-backfill" aria-labelledby="device-backfill-heading">

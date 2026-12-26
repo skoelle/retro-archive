@@ -148,7 +148,8 @@ def list_devices() -> list[str]:
     return _distinct("target_device")
 
 
-def _device_key(value: str) -> str:
+def device_key(value: str) -> str:
+    """Normalize a target device name for spelling comparisons."""
     return "".join(char for char in (value or "").casefold() if char.isalnum())
 
 
@@ -157,10 +158,10 @@ def canonical_target_device(device: str) -> str:
     cleaned = (device or "").strip()
     if not cleaned:
         return cleaned
-    key = _device_key(cleaned)
+    key = device_key(cleaned)
     if key:
         for existing in list_devices():
-            if _device_key(existing) == key:
+            if device_key(existing) == key:
                 return existing
     return cleaned
 
@@ -184,6 +185,28 @@ def list_device_counts() -> list[dict[str, Any]]:
         }
         for row in rows
     ]
+
+
+def list_device_variants() -> list[dict[str, Any]]:
+    """Return groups of distinct target_device spellings with the same normalized name."""
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for item in list_device_counts():
+        key = device_key(item["device"])
+        if key:
+            grouped.setdefault(key, []).append(item)
+    variants: list[dict[str, Any]] = []
+    for key, devices in sorted(grouped.items()):
+        if len(devices) < 2:
+            continue
+        devices.sort(key=lambda item: (-item["entry_count"], item["device"]))
+        variants.append(
+            {
+                "key": key,
+                "entry_count": sum(item["entry_count"] for item in devices),
+                "devices": devices,
+            }
+        )
+    return variants
 
 
 _GROUP_EXPR = (

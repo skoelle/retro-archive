@@ -20,11 +20,15 @@
 <p class="flash success" role="status">Getting started guide saved.</p>
 {% endif %}
 
+{% if updated %}
+<p class="flash success" role="status">Entry updated.</p>
+{% endif %}
+
 {% if entry %}
 <section class="entry-detail card" aria-labelledby="entry-details-heading">
   <div class="section-head">
     <h2 id="entry-details-heading">Entry details</h2>
-    <a class="button secondary small" href="/archive/edit?path={{ entry.path | urlencode }}">Edit metadata</a>
+    <a class="button secondary small" href="/archive/edit?path={{ entry.path | urlencode }}{{ return_query }}">Edit metadata</a>
   </div>
   <div class="entry-head">
     <span class="badge entry-kind">{{ entry.kind or "entry" }}</span>
