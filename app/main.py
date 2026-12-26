@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode, urlsplit
@@ -33,7 +34,38 @@ from .models import ENTRY_KINDS, PACKAGING_VALUES, TAXONOMY_GROUPS
 log = logging.getLogger("retro-archive")
 STATIC_DIR = Path(__file__).parent / "static"
 TEMPLATES_DIR = Path(__file__).parent / "templates"
-templates = Jinja2Templates(directory=TEMPLATES_DIR)
+
+
+def _format_build_time(value: str) -> str:
+    text = value.strip() if isinstance(value, str) else ""
+    if not text:
+        return ""
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return text
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def _template_globals(request: Request) -> dict[str, str]:
+    cfg = getattr(request.app.state, "settings", None)
+    commit = (cfg.app_commit if cfg is not None else "dev").strip() or "dev"
+    build_time = (cfg.app_build_time if cfg is not None else "").strip()
+    short = commit[:7] if commit != "dev" else "dev"
+    return {
+        "app_commit": commit,
+        "app_commit_short": short,
+        "app_build_time": build_time,
+        "app_build_time_display": _format_build_time(build_time),
+        "app_asset_version": short,
+    }
+
+
+templates = Jinja2Templates(
+    directory=TEMPLATES_DIR, context_processors=[_template_globals]
+)
 
 _SIZE_UNITS = ("B", "KB", "MB", "GB", "TB")
 
@@ -548,6 +580,13 @@ def create_app(
 
     app = FastAPI(title="retro-archive", lifespan=lifespan)
     app.include_router(api.router)
+
+    @app.middleware("http")
+    async def html_cache_control(request: Request, call_next):
+        response = await call_next(request)
+        if response.headers.get("content-type", "").startswith("text/html"):
+            response.headers.setdefault("Cache-Control", "no-cache")
+        return response
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

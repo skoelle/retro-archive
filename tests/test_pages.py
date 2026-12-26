@@ -297,7 +297,7 @@ def test_inbound_page_lists_items_and_htmx_forms(sample_client):
     assert 'optgroup label="0x · Groups 01–09"' in r.text
     assert '>01 Collections</option>' in r.text
     assert '>Device installation</option>' in r.text
-    assert 'src="/static/inbound.js"' in r.text
+    assert 'src="/static/inbound.js?v=dev"' in r.text
     assert 'value="collection"' in r.text and 'value="01_Collections"' in r.text
     assert 'value="metadata"' in r.text and 'value="07_Metadata"' in r.text
     assert 'value="music"' in r.text and 'value="video"' in r.text

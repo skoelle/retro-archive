@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     pgid: int = 1000
     tz: str = "Europe/Berlin"
     log_level: str = "INFO"
+    app_commit: str = "dev"
+    app_build_time: str = ""
 
     @field_validator("tz")
     @classmethod

@@ -21,6 +21,8 @@ ENV_VARS = (
     "PGID",
     "TZ",
     "LOG_LEVEL",
+    "APP_COMMIT",
+    "APP_BUILD_TIME",
 )
 
 

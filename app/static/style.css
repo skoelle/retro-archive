@@ -456,6 +456,10 @@ footer a {
   color: var(--accent);
 }
 
+footer .build-info {
+  font-variant-numeric: tabular-nums;
+}
+
 .top {
   display: flex;
   flex-wrap: wrap;

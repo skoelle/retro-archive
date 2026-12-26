@@ -600,6 +600,12 @@ Build the image:
 docker build -t retro-archive .
 ```
 
+The CI image build injects `APP_COMMIT` (Git SHA) and `APP_BUILD_TIME` (UTC); the
+footer and Admin → System status show the short version and build time so you can
+verify which image is running. Local builds show `Version dev`. Static assets use
+the same short version as a cache-busting query string, and HTML responses are sent
+with `Cache-Control: no-cache`.
+
 Optionally, a successful image push can notify a Watchtower HTTP API endpoint (for
 example `.../watchtower/nas/v1/update?container=retro-archive`) to restart the
 container: add the repository secrets `WEBHOOK_URL` and `WEBHOOK_TOKEN`. The build

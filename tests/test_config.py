@@ -22,6 +22,8 @@ def test_defaults(clean_env):
     assert cfg.pgid == 1000
     assert cfg.tz == "Europe/Berlin"
     assert cfg.log_level == "INFO"
+    assert cfg.app_commit == "dev"
+    assert cfg.app_build_time == ""
 
 
 def test_env_overrides(tmp_path, clean_env):
@@ -30,12 +32,16 @@ def test_env_overrides(tmp_path, clean_env):
     clean_env.setenv("PUID", "1234")
     clean_env.setenv("PGID", "1235")
     clean_env.setenv("TZ", "UTC")
+    clean_env.setenv("APP_COMMIT", "0123456789abcdef")
+    clean_env.setenv("APP_BUILD_TIME", "2026-12-26T21:39:34Z")
     cfg = Settings()
     assert cfg.archive_root == tmp_path / "archive"
     assert cfg.config_dir == tmp_path / "config"
     assert cfg.puid == 1234
     assert cfg.pgid == 1235
     assert cfg.tz == "UTC"
+    assert cfg.app_commit == "0123456789abcdef"
+    assert cfg.app_build_time == "2026-12-26T21:39:34Z"
 
 
 @pytest.mark.parametrize("kwargs", [{"tz": "Not/AZone"}, {"puid": -1}, {"pgid": -1}])

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{{ title }}{% endblock %}</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-  <link rel="stylesheet" href="/static/style.css">
-  <script src="/static/vendor/htmx.min.js" defer></script>
+  <link rel="stylesheet" href="/static/style.css?v={{ app_asset_version }}">
+  <script src="/static/vendor/htmx.min.js?v={{ app_asset_version }}" defer></script>
 </head>
 <body>
   <header class="top">
@@ -30,6 +30,13 @@
     <a href="/healthz">healthz</a>
     <span aria-hidden="true">·</span>
     <a href="/docs">API docs</a>
+    <span aria-hidden="true">·</span>
+    <span class="build-info" title="{{ app_commit }}">
+      Version {{ app_commit_short }}
+      {% if app_build_time_display %}
+      · built <time datetime="{{ app_build_time }}">{{ app_build_time_display }}</time>
+      {% endif %}
+    </span>
   </footer>
 </body>
 </html>

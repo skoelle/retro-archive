@@ -14,10 +14,14 @@ COPY scripts ./scripts
 COPY docker-entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
+ARG APP_COMMIT=dev
+ARG APP_BUILD_TIME=
 ENV PYTHONUNBUFFERED=1 \
     TZ=Europe/Berlin \
     CONFIG_DIR=/config \
-    ARCHIVE_ROOT=/archive
+    ARCHIVE_ROOT=/archive \
+    APP_COMMIT=${APP_COMMIT} \
+    APP_BUILD_TIME=${APP_BUILD_TIME}
 
 VOLUME ["/config", "/archive", "/usb"]
 EXPOSE 8049

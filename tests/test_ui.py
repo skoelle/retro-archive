@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app import db, main
 from app.config import Settings
@@ -48,6 +49,10 @@ def test_index_page(client):
     positions = [cards.index(f">{title}<") for title in ("Inbox", "Archive", "Search", "Status")]
     assert positions == sorted(positions)
     assert "Open inbound" not in cards and "Browse the archive" not in cards
+    assert "Version dev" in r.text
+    assert 'href="/static/style.css?v=dev"' in r.text
+    assert 'src="/static/vendor/htmx.min.js?v=dev"' in r.text
+    assert r.headers["cache-control"] == "no-cache"
     assert "Downloads" in r.text
     assert "Latest downloads" in r.text
     assert 'id="downloads"' in r.text
@@ -220,6 +225,37 @@ def test_static_assets(client, path, content_type):
 
 def test_missing_static_asset_is_404(client):
     assert client.get("/static/missing.css").status_code == 404
+
+
+def test_build_info_footer_admin_and_asset_version(tmp_path, clean_env, fake_aria2):
+    commit = "4fc675a1234567890abcdef1234567890abcdef"
+    cfg = Settings(
+        archive_root=tmp_path / "archive",
+        config_dir=tmp_path / "config",
+        app_commit=commit,
+        app_build_time="2026-12-26T21:39:34Z",
+    )
+    app = main.create_app(cfg, start_background=False, aria2=fake_aria2.client())
+    with TestClient(app) as client:
+        page = client.get("/")
+        assert page.status_code == 200
+        assert page.headers["cache-control"] == "no-cache"
+        assert 'href="/static/style.css?v=4fc675a"' in page.text
+        assert 'src="/static/vendor/htmx.min.js?v=4fc675a"' in page.text
+        assert f'title="{commit}"' in page.text
+        assert "Version 4fc675a" in page.text
+        assert (
+            'built <time datetime="2026-12-26T21:39:34Z">'
+            "2026-12-26 21:39 UTC</time>"
+            in page.text
+        )
+
+        admin = client.get("/admin")
+        assert "Version 4fc675a" in admin.text
+        assert "2026-12-26 21:39 UTC" in admin.text
+
+        inbound = client.get("/inbound")
+        assert 'src="/static/inbound.js?v=4fc675a"' in inbound.text
 
 
 def test_status_badge_ok(client):

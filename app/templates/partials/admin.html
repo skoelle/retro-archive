@@ -86,6 +86,13 @@
       </dd>
       <dt>Index</dt>
       <dd>{% if index_count is not none %}{{ index_count }} entries{% else %}unavailable{% endif %}</dd>
+      <dt>Build</dt>
+      <dd>
+        <span title="{{ app_commit }}">Version {{ app_commit_short }}</span>
+        {% if app_build_time_display %}
+        <span class="muted">&middot; built <time datetime="{{ app_build_time }}">{{ app_build_time_display }}</time></span>
+        {% endif %}
+      </dd>
       <dt>aria2</dt>
       <dd>
         <span class="badge {{ 'ok' if aria2_status.reachable else 'degraded' }}">{{ 'reachable' if aria2_status.reachable else 'unreachable' }}</span>
