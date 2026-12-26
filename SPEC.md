@@ -11,7 +11,7 @@ Self-hosted service (one container, one Python process) that:
 - keeps a searchable catalog of the retro archive (collections, games, ROM directories, device images, emulators),
 - mirrors the archive on demand to an exFAT USB disk.
 
-Retro content, retro-game videos (for example intros and trailers) and retro-game music (soundtracks) in `91_media`, and personal PC savegames in `84_PC_Savegames` are in scope. Films, series, concerts and other non-retro media remain out of scope.
+Retro content, retro books and documentation in `54_Documentation`, retro-game videos (for example intros and trailers) and retro-game music (soundtracks) in `91_media`, and personal PC savegames in `84_PC_Savegames` are in scope. Films, series, concerts, general non-retro books and other non-retro media remain out of scope.
 
 ## 2. Principles
 
@@ -44,6 +44,7 @@ The numeric prefixes are real folder names (on the NAS and on the USB disk). Gap
   51_BBS/              BBS software and terminal tools
   52_Sound/            audio and music software
   53_Graphics/         graphics and pixel-art software
+  54_Documentation/    retro books, manuals and documentation about computers and games
   81_Misc_Emulators/   emulators and emulator-related tools
   82_System_Software/  OS, firmware, AI and general utility software (never games)
   83_Tools_PC_Games/   tools and utilities for modern Windows 10+ PC games
@@ -54,13 +55,14 @@ The numeric prefixes are real folder names (on the NAS and on the USB disk). Gap
 
 Rules:
 
-- Level 2 is the platform or device (e.g. `Atari ST`, `Amiga`, `DOS_WIN`, `Dreamcast`, `MiSTer`); for `84_PC_Savegames` it is `Windows` and for `91_media` the media type (`Music` or `Video`).
+- Level 2 is the platform or device (e.g. `Atari ST`, `Amiga`, `DOS_WIN`, `Dreamcast`, `MiSTer`); for `54_Documentation` it is the subject platform the work is about (or `General`), for `84_PC_Savegames` it is `Windows` and for `91_media` the media type (`Music` or `Video`).
 - Canonical platform names:
   - `DOS_WIN` covers retro DOS and Windows through Windows 98 (including Windows 95/98 and DOS-era PC content); it is never used for modern Windows content.
   - `Windows` is the platform for modern Windows (Windows 10/11-era) games, mods, tools, software and savegames; it is used for all modern Windows content (not `Windows 11`). No platform-folder rename is planned.
   - `Atari ST` is the canonical spelling, including the space.
   - `GameCube_Wii` is the combined platform for emulator content covering both GameCube and Wii; it avoids a separate multiplatform label. Single-console-specific entries may use `GameCube` or `Wii` when appropriate.
-- The `5x` groups hold non-emulator software by topic: `51_BBS` (BBS software and terminal tools), `52_Sound` (audio/music software) and `53_Graphics` (graphics/pixel-art software). Entries use `<group>/<platform>/<entry>` with the actual target platform (for example `Windows`) and `kind: tool` unless a more specific non-game kind applies.
+- The `5x` groups hold non-emulator software and documentation by topic: `51_BBS` (BBS software and terminal tools), `52_Sound` (audio/music software), `53_Graphics` (graphics/pixel-art software) and `54_Documentation` (retro books, manuals and documentation about computers and games). Entries use `<group>/<platform>/<entry>`; for the software groups `platform` is the actual target platform (for example `Windows`) and `kind` is `tool` unless a more specific non-game kind applies.
+- `54_Documentation` holds retro books (`kind: book`), manuals and hardware/software documentation (`kind: documentation`), and retro magazines (existing `kind: magazine`); the level-2 folder is the platform the work is about (for example `Amiga` or `DOS_WIN`), or `General` for cross-platform works. General non-retro books and documentation do not belong in the archive.
 - The `8x` groups hold software and never games; tools and miscellaneous software belong there.
 - `83_Tools_PC_Games` is for tools and utilities for modern Windows 10+ PC games (trainers, mod managers, cheat tables). It does not mean retro `DOS_WIN`, Windows 95/98 or DOS content; those stay under `02_Games/DOS_WIN` or `01_Collections`.
 - `83_Tools_PC_Games` places entries directly under the group (`<group>/<entry>`, similar to `04_RomsDirs` entries without a platform level); platform metadata edits do not move entries lacking the `<group>/<platform>/<entry>` layout.
@@ -77,7 +79,7 @@ Rules:
 ```yaml
 schema: 1
 title: "Example Collection 2024.10"
-kind: collection        # collection | game | roms | device_image | emulator | magazine | metadata | tool | music | video | savegame | other
+kind: collection        # collection | game | roms | device_image | emulator | magazine | metadata | book | documentation | tool | music | video | savegame | other
 platform: Amiga         # computer or console
 target_device: null     # e.g. MiSTer, Batocera
 packaging: archive      # folder | archive | image | file
@@ -165,7 +167,7 @@ notes: ""
 
 1. An item lands directly in `_inbound/` (download or import). The app ensures `_inbound/` exists on startup, before accepting a download job and when listing inbound items; if it is missing at runtime, it is recreated on demand and creation failures are logged without blocking listing or queueing. `/inbound` lists direct children with size, modification age (UTC mtime) and source. `.aria2` control files, `.DS_Store`, `@eaDir`, `#recycle`, symlinks and files reported by active aria2 jobs are hidden and cannot be categorized; while a multi-URL job is running its whole `<title>` staging folder is hidden and protected. Other names starting with `_` or `.` are listed and may be categorized.
 2. For a download, the newest `done` job whose `files` contains the item path or a path below it supplies `source.url`, and its `title` and `note` provide the initial values when non-empty. For multi-URL jobs `source.url` is `null`; the folder `<title>` carries all files as one entry. Its optional `guide_url` is carried into `getting_started` with `file: null`; manual categorization triggers the same best-effort guide fetch as automatic categorization. Imports have `source.url: null`, a title from the entry name and empty notes.
-3. The user picks `platform`, `kind` and the target group. `platform` is a single safe folder segment (no separators, traversal or reserved names); if it matches an existing indexed platform case-insensitively, the existing spelling is reused, otherwise the trimmed input is kept. `kind` is one of collection, game, roms, device_image, emulator, magazine, metadata, tool, music, video, savegame, other; the group is one of the fixed taxonomy groups. An optional `target_device` field on the inbound form accepts a trimmed value up to 100 characters without control characters (configured device aliases are canonicalized).
+3. The user picks `platform`, `kind` and the target group. `platform` is a single safe folder segment (no separators, traversal or reserved names); if it matches an existing indexed platform case-insensitively, the existing spelling is reused, otherwise the trimmed input is kept. `kind` is one of collection, game, roms, device_image, emulator, magazine, metadata, book, documentation, tool, music, video, savegame, other; the group is one of the fixed taxonomy groups. An optional `target_device` field on the inbound form accepts a trimmed value up to 100 characters without control characters (configured device aliases are canonicalized).
 4. Target path is `<group>/<platform>/<entry name>`. A folder is moved with its contents; a single file is wrapped into a folder named after its stem and keeps its original filename. The entry name is derived from the folder name or file stem with leading `_`, `.` and spaces removed so the scanner indexes it; if the result is empty or still not a valid scanner-visible segment, categorization fails without moving anything. Moves never overwrite an existing target: a conflict is reported and nothing is moved.
 5. The app writes `meta.yaml` (schema 1) atomically in the entry folder. Defaults: `title` from the matched job or the entry name; `platform`, `kind`; `target_device` is the explicit inbound override when supplied, otherwise derived from the section 5 device rules for `kind: device_image`, otherwise `null`; `packaging` is `folder` for folders, `archive` for `.zip`, `.7z` or `.rar`, `image` for `.iso` or `.img`, otherwise `file`; `needs_extract: false`; `size_bytes` from the item; `source.url` and `source.added` (current UTC date); `getting_started` when the source job has `guide_url` (URL plus `file: null`); `tags: []`; `usb: false`; `duplicate_of: null`; `notes`. Unknown keys in an existing valid `meta.yaml` are preserved; an invalid `meta.yaml` aborts before any move.
 6. After the move the index is updated for that entry. If writing `meta.yaml` fails, the move is rolled back where possible and the failure is reported. Index update failures are logged; the next startup rebuild recovers the index.
@@ -240,6 +242,7 @@ Device image backfill is an explicit two-step `/archive` action:
 
 ## 15. Changelog
 
+- v0.48: new top-level group `54_Documentation` for retro books, manuals and documentation about computers and games, with entry kinds `book` and `documentation` (existing `magazine` remains for retro magazines); entries use `<group>/<platform>/<entry>` where level 2 is the subject platform or `General`, and general non-retro books/documentation stay out of scope.
 - v0.47: documentation clarification: the aria2 instance must be exclusive to retro-archive because startup removes every active/waiting download not tracked by queued/running jobs; `91_media` is limited to retro-game videos (intros, trailers) and game music (soundtracks), excluding films, series and concerts; contents-browser playback stays read-only and inline for allowlisted audio/video.
 - v0.46: entry contents listing and media resolution hide only `.DS_Store`, `@eaDir`, `#recycle`, `meta.yaml`, symlinks and special files; other `_`/`.`-prefixed names and subfolders such as `_Soundtrack/_bonus.mp3` are browsable and playable, while entry paths keep existing validation.
 - v0.45: aria2 transport errors during status polling and startup reattach retry `tellStatus` every 10 seconds for up to 5 minutes before the job is marked failed; partial data and `.aria2` control files are preserved, non-transport RPC errors fail immediately, and GID cleanup still follows exhausted retries.

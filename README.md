@@ -359,6 +359,12 @@ example `_Soundtrack/_bonus.mp3`) remain browsable and playable when allowlisted
 Browsers without a plugin cannot play every media codec (for example some `.mkv`
 files); use the **Open media** or **Download** links in that case.
 
+`54_Documentation` holds retro books, manuals, hardware/software documentation and
+retro magazines, organized as `54_Documentation/<platform>/<entry>` with the subject
+platform (or `General` for cross-platform works) and kinds `book`, `documentation`
+or the existing `magazine`. General non-retro books and documentation do not belong
+in the archive.
+
 `91_media` holds only retro-game videos (for example intros and trailers) and
 retro-game music (soundtracks). Films, series, concerts and other non-retro media do
 not belong in the archive. Playback in the contents browser is read-only: only

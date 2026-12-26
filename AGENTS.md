@@ -74,6 +74,7 @@ Use `vim` in all examples, never `nano`.
 10. **SQLite stays on a local volume**, never on NFS.
 11. **`8x` groups are software, never games.** `82_System_Software` holds OS/firmware/AI/utility software; `83_Tools_PC_Games` holds mods/tools/utilities for modern Windows 10+ PC games. It never means retro `DOS_WIN`/Windows 95/98/DOS content, which stays in the retro game/collection groups; 83 entries live directly under the group without a platform folder.
 12. **Personal PC savegames live in `84_PC_Savegames`.** Separate entries go under `84_PC_Savegames/Windows/<entry>` with `kind: savegame`; keep one representation per save entry and keep savegames separate from games, tools, software and media.
+13. **Retro books, manuals and documentation live in `54_Documentation`.** Entries go under `54_Documentation/<platform>/<entry>` with the subject platform (or `General`) and `kind: book` or `kind: documentation` (`magazine` for retro magazines); general non-retro books/documentation stay out of scope.
 
 ## Code conventions
 

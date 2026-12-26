@@ -472,6 +472,9 @@ def test_taxonomy_groups_include_software_groups():
     assert "51_BBS" in TAXONOMY_GROUPS
     assert "52_Sound" in TAXONOMY_GROUPS
     assert "53_Graphics" in TAXONOMY_GROUPS
+    assert "54_Documentation" in TAXONOMY_GROUPS
+    assert "book" in ENTRY_KINDS
+    assert "documentation" in ENTRY_KINDS
     assert "82_System_Software" in TAXONOMY_GROUPS
     assert "83_Tools_PC_Games" in TAXONOMY_GROUPS
     assert "84_PC_Savegames" in TAXONOMY_GROUPS
@@ -498,6 +501,26 @@ def test_categorize_5x_software_groups(tmp_path, sample_archive, fake_aria2):
         assert (target / item).read_bytes() == b"data"
         meta = sidecar.read_meta(target)
         assert meta["platform"] == "Windows" and meta["kind"] == "tool"
+
+
+def test_categorize_documentation_group_and_kinds(tmp_path, sample_archive, fake_aria2):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    for item, kind in (
+        ("amiga-handbook.pdf", "documentation"),
+        ("retro-computing-book.pdf", "book"),
+    ):
+        source = sample_archive / "_inbound" / item
+        source.write_bytes(b"pdf")
+        result = asyncio.run(
+            _categorize(cfg, fake_aria2, item, "Amiga", kind, "54_Documentation")
+        )
+        target = sample_archive / "54_Documentation" / "Amiga" / source.stem
+        assert result["path"] == f"54_Documentation/Amiga/{source.stem}"
+        assert result["kind"] == kind and result["packaging"] == "file"
+        assert (target / item).read_bytes() == b"pdf"
+        meta = sidecar.read_meta(target)
+        assert meta["platform"] == "Amiga" and meta["kind"] == kind
 
 
 def test_taxonomy_includes_media_group_and_kinds():
