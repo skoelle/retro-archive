@@ -160,9 +160,10 @@
 
   <section class="admin-section" aria-labelledby="admin-devices-heading">
     <h2 id="admin-devices-heading">Devices</h2>
-    <p class="backfill-note">Configured in <code>{{ device_config.path }}</code>.</p>
+    <h3>Configured devices</h3>
+    <p class="backfill-note">Configuration file: <code>{{ device_config.path }}</code>.</p>
     {% if device_config.status == "missing" %}
-    <p class="flash">devices.yaml not found; no configured devices.</p>
+    <p class="flash">devices.yaml not found (optional). Automatic alias matching is unavailable.</p>
     {% elif device_config.issues %}
     <ul class="backfill-list backfill-errors">
       {% for issue in device_config.issues %}
@@ -180,7 +181,24 @@
       {% endfor %}
     </ul>
     {% elif device_config.status != "missing" %}
-    <p class="empty">No devices configured.</p>
+    <p class="empty">No configured devices.</p>
+    {% endif %}
+    {% if device_config.fallback_active %}
+    <p class="backfill-note">Fallback active: using {{ indexed_devices|length }} target device name{{ '' if indexed_devices|length == 1 else 's' }} from the archive for automatic backfill matching.</p>
+    {% endif %}
+
+    <h3>Target devices in archive</h3>
+    {% if indexed_devices %}
+    <ul class="admin-device-list">
+      {% for item in indexed_devices %}
+      <li>
+        <strong>{{ item.device }}</strong>
+        <span class="muted">{{ item.entry_count }} {{ "entry" if item.entry_count == 1 else "entries" }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty">No target_device values in archive.</p>
     {% endif %}
   </section>
 

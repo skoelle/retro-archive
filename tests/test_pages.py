@@ -744,6 +744,11 @@ def test_admin_system_status_and_device_overview(sample_client):
     )
     fake.statuses["active-gid"] = {"gid": "active-gid", "status": "active"}
     fake.statuses["waiting-gid"] = {"gid": "waiting-gid", "status": "waiting"}
+    with db.session_scope() as conn:
+        conn.execute(
+            "UPDATE entries SET target_device = 'MiSTer' "
+            "WHERE path = '11_Device_Images/MiSTer/ImagePack'"
+        )
 
     page = client.get("/admin")
     assert page.status_code == 200
@@ -758,8 +763,12 @@ def test_admin_system_status_and_device_overview(sample_client):
     assert "02_Games/PS2/Broken" in page.text
     assert "Last scan:" in page.text
     assert 'hx-post="/admin/rescan"' in page.text
+    assert "Configured devices" in page.text
     assert "MiSTer" in page.text and "aliases: fpga" in page.text
     assert "The A1200" in page.text and "aliases: a1200" in page.text
+    assert "Target devices in archive" in page.text
+    assert '>1 entry</span>' in page.text
+    assert "Fallback active" not in page.text
 
     fake.transport_error = RuntimeError("aria2 down")
     unreachable = client.get("/admin")
@@ -770,13 +779,35 @@ def test_admin_system_status_and_device_overview(sample_client):
 def test_admin_reports_missing_and_invalid_device_config(sample_client):
     client, cfg, _fake = sample_client
     page = client.get("/admin")
-    assert "devices.yaml not found" in page.text
+    assert "devices.yaml not found (optional)." in page.text
+    assert "No target_device values in archive." in page.text
 
     cfg.config_dir.mkdir(parents=True, exist_ok=True)
     (cfg.config_dir / "devices.yaml").write_text("devices: [", encoding="utf-8")
     invalid = client.get("/admin")
     assert "cannot load device config" in invalid.text
-    assert "No devices configured." in invalid.text
+    assert "No configured devices." in invalid.text
+
+
+def test_admin_backfill_uses_archive_target_devices_as_fallback(sample_client):
+    client, _cfg, _fake = sample_client
+    with db.session_scope() as conn:
+        conn.execute(
+            "UPDATE entries SET target_device = 'MiSTer' "
+            "WHERE path = '11_Device_Images/MiSTer/ImagePack'"
+        )
+    page = client.get("/admin")
+    assert "Fallback active" in page.text
+    assert "target device name from the archive" in page.text
+    assert "automatic backfill matching" in page.text
+    assert "Target devices in archive" in page.text
+    assert '>1 entry</span>' in page.text
+
+    preview = client.post("/admin/backfill-devices/preview")
+    assert preview.status_code == 200
+    assert "1 suggestion" in preview.text
+    assert "11_Device_Images/MiSTer/ImagePack" in preview.text
+    assert 'value="MiSTer"' in preview.text
 
 
 def test_admin_device_backfill_preview_and_assign(sample_client):

@@ -332,7 +332,10 @@ entry has no `target_device`, categorization derives it in this order:
 The longest matching alias wins; no match leaves `target_device` null. An existing
 non-empty `target_device` is never overwritten. The Inbound form also accepts an
 optional **Target device** value, and `/archive/edit` can always change it later. Missing
-or malformed `devices.yaml` files are logged and treated as an empty device list.
+or malformed `devices.yaml` files are logged and treated as an empty device list; the
+admin backfill then falls back to the distinct `target_device` names already present in
+the archive as canonical names without aliases. Existing `target_device` values in
+`meta.yaml` remain available regardless of `devices.yaml`.
 
 ### Device installations
 
@@ -367,9 +370,12 @@ Open `/admin` for operational status and maintenance:
   issues from invalid or unreadable `meta.yaml` files. **Rescan** rebuilds the index from
   `meta.yaml` files in the background and polls `/partials/admin` via HTMX while
   running. A failed scan or missing archive root keeps the existing index.
-- **Devices** shows the `devices.yaml` path and status, validation issues, and configured
-  device names with aliases. Missing or invalid configuration is visible here without
-  affecting the rest of the page.
+- **Devices** separates **Configured devices** from **Target devices in archive**.
+  Configured shows the `devices.yaml` path, status, validation issues, and names with
+  aliases; a missing file is optional and only disables alias-based matching. Archive
+  targets lists distinct `target_device` values from indexed entries with their entry
+  counts. If no configured devices exist but archive targets do, the archive names are
+  used automatically as a fallback catalog for backfill matching, and the page says so.
 - **Device backfill** lives here as described under **Device images**.
 
 ## Archive

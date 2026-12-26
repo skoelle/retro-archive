@@ -148,6 +148,28 @@ def test_preview_reports_malformed_meta_and_missing_config(tmp_path, sample_arch
     assert (broken / "meta.yaml").read_text(encoding="utf-8") == "title: [broken\n"
 
 
+def test_preview_and_apply_use_fallback_devices_without_config(
+    tmp_path, sample_archive
+):
+    cfg = Settings(archive_root=sample_archive, config_dir=tmp_path / "no-config")
+    db.init_db(cfg.db_path)
+    package = sample_archive / "11_Device_Images" / "MiSTer" / "ImagePack"
+    package_rel = "11_Device_Images/MiSTer/ImagePack"
+
+    without_fallback = backfill.preview_device_backfill(cfg)
+    assert [item["path"] for item in without_fallback["unmatched"]] == [package_rel]
+    with_fallback = backfill.preview_device_backfill(cfg, ["MiSTer"])
+    assert {item["path"]: item["device"] for item in with_fallback["suggestions"]} == {
+        package_rel: "MiSTer"
+    }
+
+    result = backfill.apply_device_backfill(
+        cfg, [{"path": package_rel, "device": "mister"}], ["MiSTer"]
+    )
+    assert result["applied"] == [{"path": package_rel, "device": "MiSTer"}]
+    assert sidecar.read_meta(package)["target_device"] == "MiSTer"
+
+
 def test_apply_continues_after_meta_write_failure(
     tmp_path, sample_archive, monkeypatch
 ):

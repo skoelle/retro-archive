@@ -702,6 +702,11 @@ footer a {
   font-size: 1.05rem;
 }
 
+.admin-section h3 {
+  margin: 0.85rem 0 0.25rem;
+  font-size: 0.92rem;
+}
+
 .admin-section .section-head {
   margin-bottom: 0;
 }

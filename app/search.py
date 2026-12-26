@@ -148,6 +148,27 @@ def list_devices() -> list[str]:
     return _distinct("target_device")
 
 
+def list_device_counts() -> list[dict[str, Any]]:
+    """Return indexed target devices with their entry counts."""
+    try:
+        with session_scope() as conn:
+            rows = conn.execute(
+                "SELECT target_device, COUNT(*) AS entry_count FROM entries "
+                "WHERE target_device != '' "
+                "GROUP BY target_device ORDER BY target_device COLLATE NOCASE"
+            ).fetchall()
+    except sqlite3.Error as exc:
+        log.warning("could not list archive target devices: %s", exc)
+        return []
+    return [
+        {
+            "device": str(row["target_device"]),
+            "entry_count": int(row["entry_count"]),
+        }
+        for row in rows
+    ]
+
+
 _GROUP_EXPR = (
     "CASE WHEN instr(entries.path, '/') > 0 "
     "THEN substr(entries.path, 1, instr(entries.path, '/') - 1) ELSE '' END"

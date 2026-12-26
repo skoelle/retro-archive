@@ -160,6 +160,7 @@ async def _admin_context(
     cfg = request.app.state.settings
     checks = _system_checks(cfg)
     report = devices.load_devices_report(cfg.config_dir)
+    indexed_devices = search.list_device_counts()
     device_config = {
         "path": str(cfg.devices_path),
         "status": report.status,
@@ -168,6 +169,7 @@ async def _admin_context(
             {"name": device.name, "aliases": list(device.aliases)}
             for device in report.catalog.devices
         ],
+        "fallback_active": not report.catalog.devices and bool(indexed_devices),
     }
     system = {
         "status": checks["status"],
@@ -184,6 +186,7 @@ async def _admin_context(
         "device_backfill": device_backfill,
         "devices": _device_options(cfg, report.catalog),
         "device_config": device_config,
+        "indexed_devices": indexed_devices,
         "system": system,
         "aria2_status": await _aria2_status(request.app.state.aria2),
         "rescan": request.app.state.rescan,
@@ -1044,7 +1047,7 @@ def create_app(
         cfg = request.app.state.settings
         result: dict[str, Any]
         try:
-            preview = backfill.preview_device_backfill(cfg)
+            preview = backfill.preview_device_backfill(cfg, search.list_devices())
         except Exception as exc:  # noqa: BLE001
             log.exception("device backfill preview failed: %s", exc)
             result = {
@@ -1076,8 +1079,11 @@ def create_app(
                 {"path": path, "device": device}
                 for path, device in zip(path_values, device_values)
             ]
+            fallback_devices = search.list_devices()
             try:
-                applied = backfill.apply_device_backfill(cfg, assignments)
+                applied = backfill.apply_device_backfill(
+                    cfg, assignments, fallback_devices
+                )
             except Exception as exc:  # noqa: BLE001
                 log.exception("device backfill apply failed: %s", exc)
                 result = {
@@ -1087,7 +1093,9 @@ def create_app(
             else:
                 result = {"mode": "apply", **applied}
                 try:
-                    result["remaining"] = backfill.preview_device_backfill(cfg)
+                    result["remaining"] = backfill.preview_device_backfill(
+                        cfg, fallback_devices
+                    )
                 except Exception as exc:  # noqa: BLE001
                     log.exception("device backfill re-scan failed: %s", exc)
                     result["remaining"] = {

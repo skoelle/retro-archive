@@ -26,7 +26,29 @@ def _source_url(meta: dict[str, Any]) -> str:
     return _text(source.get("url")).strip()
 
 
-def preview_device_backfill(settings: Settings) -> dict[str, Any]:
+def _device_catalog(
+    settings: Settings, fallback_devices: tuple[str, ...] | list[str]
+) -> devices.DeviceCatalog:
+    catalog = devices.load_devices(settings.config_dir)
+    if catalog.devices:
+        return catalog
+    names: list[str] = []
+    seen: set[str] = set()
+    for raw_name in fallback_devices:
+        name = _text(raw_name).strip()
+        key = name.casefold()
+        if not name or key in seen:
+            continue
+        seen.add(key)
+        names.append(name)
+    if not names:
+        return catalog
+    return devices.DeviceCatalog(tuple(devices.Device(name) for name in names))
+
+
+def preview_device_backfill(
+    settings: Settings, fallback_devices: tuple[str, ...] | list[str] = ()
+) -> dict[str, Any]:
     """List device_image entries with missing target_device and a derivable device."""
     result: dict[str, Any] = {
         "available": True,
@@ -37,7 +59,7 @@ def preview_device_backfill(settings: Settings) -> dict[str, Any]:
     if not settings.archive_root.is_dir():
         result["available"] = False
         return result
-    catalog = devices.load_devices(settings.config_dir)
+    catalog = _device_catalog(settings, fallback_devices)
     for entry_dir in scanner.iter_entry_dirs(settings.archive_root):
         try:
             relative = entry_dir.relative_to(settings.archive_root).as_posix()
@@ -105,7 +127,9 @@ def _clean_device(catalog: devices.DeviceCatalog, value: Any) -> str:
 
 
 def apply_device_backfill(
-    settings: Settings, assignments: list[dict[str, Any]]
+    settings: Settings,
+    assignments: list[dict[str, Any]],
+    fallback_devices: tuple[str, ...] | list[str] = (),
 ) -> dict[str, Any]:
     """Write explicitly submitted target_device assignments, preserving meta keys."""
     result: dict[str, Any] = {
@@ -117,7 +141,7 @@ def apply_device_backfill(
     if not settings.archive_root.is_dir():
         result["available"] = False
         return result
-    catalog = devices.load_devices(settings.config_dir)
+    catalog = _device_catalog(settings, fallback_devices)
     with entries.ENTRY_LOCK:
         for assignment in assignments:
             if not isinstance(assignment, dict):
