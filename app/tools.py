@@ -14,6 +14,13 @@ log = logging.getLogger(__name__)
 TOOLS_DIR_NAME = "_tools"
 MANAGED_TOOLS = (
     "usb-mirror.ps1",
+    "usb-mirror-tool.cmd",
+    "usb-mirror-tool-all.cmd",
+    "usb-mirror-tool-local.cmd",
+    "usb-mirror-tool-cloud.cmd",
+    "usb-mirror-tool-usbonly.cmd",
+)
+OBSOLETE_TOOLS = (
     "usb-mirror.cmd",
     "usb-mirror-all.cmd",
     "usb-mirror-local.cmd",
@@ -90,6 +97,27 @@ def sync_tools(archive_root: Path, source_dir: Path | None = None) -> list[str]:
                     os.unlink(temp_path)
                 except OSError:
                     pass
+
+    removed: list[str] = []
+    for name in OBSOLETE_TOOLS:
+        path = tools_dir / name
+        if _is_symlink(path):
+            log.warning("refusing to remove symlink %s", path)
+            continue
+        if not path.exists():
+            continue
+        if not path.is_file():
+            log.warning("refusing to remove non-file %s", path)
+            continue
+        try:
+            path.unlink()
+            removed.append(name)
+        except OSError as exc:
+            log.warning("cannot remove obsolete tool %s: %s", path, exc)
+    if removed:
+        log.info(
+            "removed obsolete archive tools in %s: %s", tools_dir, ", ".join(removed)
+        )
 
     if updated:
         log.info("synchronized archive tools in %s: %s", tools_dir, ", ".join(updated))

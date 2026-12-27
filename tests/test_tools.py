@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from app.main import create_app
-from app.tools import MANAGED_TOOLS, TOOLS_DIR_NAME, sync_tools
+from app.tools import MANAGED_TOOLS, OBSOLETE_TOOLS, TOOLS_DIR_NAME, sync_tools
 
 SOURCE = Path(__file__).resolve().parent.parent / "scripts"
 
@@ -114,3 +114,21 @@ def test_lifespan_survives_tool_sync_failure(cfg, monkeypatch):
     monkeypatch.setattr("app.main.tools.sync_tools", fail)
     with TestClient(create_app(cfg, start_background=False)) as client:
         assert client.get("/healthz").status_code == 200
+
+def test_sync_tools_removes_obsolete_managed_launchers(tmp_path):
+    archive = tmp_path / "archive"
+    tools_dir = archive / TOOLS_DIR_NAME
+    tools_dir.mkdir(parents=True)
+    for name in OBSOLETE_TOOLS:
+        (tools_dir / name).write_text("obsolete", encoding="utf-8")
+    custom = tools_dir / "custom.txt"
+    custom.write_text("keep me", encoding="utf-8")
+
+    updated = sync_tools(archive, SOURCE)
+
+    assert sorted(updated) == sorted(MANAGED_TOOLS)
+    for name in OBSOLETE_TOOLS:
+        assert not (tools_dir / name).exists()
+    assert custom.read_text(encoding="utf-8") == "keep me"
+    for name in MANAGED_TOOLS:
+        assert (tools_dir / name).read_bytes() == (SOURCE / name).read_bytes()

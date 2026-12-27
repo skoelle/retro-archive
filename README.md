@@ -500,133 +500,129 @@ the **USB mirror** filter **All** / **Included** / **Excluded** in `/archive` an
 `/search` to review exclusions before mirroring.
 
 The archive is mirrored manually to an exFAT USB drive on a Windows PC with
-`scripts/usb-mirror.ps1` and `scripts/usb-mirror.cmd` (PowerShell 5.1 and robocopy, no
-WSL, Bash or rsync). By default the mirror merges `Local` and `Cloud` (`-Overlay all`)
-and includes deletions; use `-Overlay local` or `-Overlay cloud` for one root and
-`-NoDelete` for copy/update only. Entries with `no_usb: true` in `meta.yaml` are skipped
-by default; pass `-IncludeNoUsb` to mirror them as well. Without `-Apply` only the
-single analysis pass runs and nothing is written.
+`scripts/usb-mirror.ps1` and the interactive `usb-mirror-tool*.cmd` launchers
+(PowerShell 5.1 and robocopy, no WSL, Bash or rsync). The tool reads `Local`, `Cloud` and
+the USB target in one pass with progress, shows aggregate copy/delete counts and entry
+lists, and applies only after one confirmation. By default it merges `Local` and `Cloud`
+(`-Overlay all`) and includes deletions; use `-Overlay local` or `-Overlay cloud` for one
+root, `-NoDelete` for copy/update only, and `-UsbOnly` for entry folders without loose
+files. Entries with `no_usb: true` in `meta.yaml` are skipped by default; pass
+`-IncludeNoUsb` to mirror them as well.
 
 ### Setup
 
-1. Start or update the container. The image includes `scripts/usb-mirror.ps1`, the
-   generic `scripts/usb-mirror.cmd` starter and the mode launchers
-   `scripts/usb-mirror-all.cmd`, `usb-mirror-local.cmd`, `usb-mirror-cloud.cmd`,
-   `usb-mirror-usbonly.cmd` and `usb-mirror-analyze.cmd`; on startup the app creates
-   `<archive-root>\_tools\` and writes or updates all managed files there. They are
-   managed by the container, so local edits are overwritten on image updates; other
-   files in `_tools` stay untouched. If the archive is not writable or a destination is
-   a symlink or directory, the app logs a warning and still starts. For a setup without
-   the container, copy all USB mirror scripts to `<archive-root>\_tools\` manually.
+1. Start or update the container. The image includes `scripts/usb-mirror.ps1` and the
+   managed tool launchers `scripts/usb-mirror-tool.cmd`, `usb-mirror-tool-all.cmd`,
+   `usb-mirror-tool-local.cmd`, `usb-mirror-tool-cloud.cmd` and
+   `usb-mirror-tool-usbonly.cmd`; on startup the app creates `<archive-root>\_tools\`
+   and writes or updates all managed files there. Obsolete managed launchers from older
+   versions are removed from `_tools\`; other files in `_tools` stay untouched. Managed
+   files are overwritten on image updates. If the archive is not writable or a
+   destination is a symlink or directory, the app logs a warning and still starts. For a
+   setup without the container, copy the script and launchers to
+   `<archive-root>\_tools\` manually.
 2. Create the marker file once in the root of the USB drive: `.retro-archive-usb` by
    default, or another simple file name passed with `-Marker`. If the marker is missing
    on the selected drive, the first interactive run asks
    `Marker file not found: ... Create it? (y/N)` (default `N`) after the source and
    target checks and creates the empty file only on `y`.
-3. Insert the drive and double-click `usb-mirror.cmd`, or run the script with
-   parameters, for example:
+3. Insert the drive and double-click `usb-mirror-tool-all.cmd` (or another launcher
+   below), or run the generic tool with parameters, for example:
 
 ```powershell
-.\usb-mirror.cmd -Drive E -Overlay all -UsbOnly -Apply
+.\usb-mirror-tool.cmd -Drive E -Overlay all -UsbOnly
 ```
 
-`-Overlay all` (default) mirrors the union of `Local` and `Cloud`; an entry path that
-exists in both roots aborts with a conflict list instead of overwriting. `-Overlay local`
-and `-Overlay cloud` mirror one root only. The cloud path defaults to the sibling
-`Dropbox\RetroArchive` next to the local source (for example
-`..\Dropbox\RetroArchive`); pass `-CloudSource <path>` to override it.
-
-Without `-Drive`, the script queries only local fixed and removable drives with a
+Without `-Drive`, the tool queries only local fixed and removable drives with a
 server-side `DriveType` filter and lets you pick one by letter. It probes the marker
 first: when exactly one drive has the marker, only that drive is queried and shown with
 its letter preselected (Enter accepts it); otherwise all eligible drives are listed and
 a unique marker drive is preselected. Network drives, the Windows system drive and the
-source drive are not listed. The default source is the parent folder of the script
-(`<archive-root>`); `-Source <path>` overrides it.
+source drive are not listed. If no eligible drive exists, the script prints
+`No eligible local drives` and exits with code 1. The default source is the parent
+folder of the script (`<archive-root>`); `-Source <path>` overrides it.
+
+`-Overlay all` (default) mirrors the union of `Local` and `Cloud`; an entry path that
+exists in both roots aborts with a conflict list instead of overwriting. `-Overlay local`
+and `-Overlay cloud` mirror one root only. The cloud path defaults to the sibling
+`Dropbox\RetroArchive` next to the local source; pass `-CloudSource <path>` to override
+it.
 
 The default target folder is `<DriveRoot>\RetroArchive`; all mirrored paths, including
-`-UsbOnly` entries, live below it. The marker stays in the drive root. The `.cmd`
-starter pauses at the end so messages and errors remain visible.
+`-UsbOnly` entries, live below it. The marker stays in the drive root. Every launcher
+pauses at the end so messages and errors remain visible.
 
 ### Mode launchers (double-click)
 
-The synchronized `.cmd` files below run fixed modes; double-click one, or pass extra
-options such as `-Drive E`, `-Marker <name>`, `-Source <path>`, `-CloudSource <path>` or
-`-TargetFolder <name>` after the launcher name. Without `-Drive`, they ask for the drive.
-Every launcher pauses at the end so output and errors remain visible.
+The synchronized `.cmd` files start the interactive tool with a preset mode; double-click
+one, or pass extra options such as `-Drive E`, `-NoDelete`, `-IncludeNoUsb`,
+`-Marker <name>`, `-Source <path>`, `-CloudSource <path>` or `-TargetFolder <name>` after
+the launcher name. Without `-Drive`, they ask for the drive.
 
 | Launcher | Mode |
 |---|---|
-| `usb-mirror-all.cmd` | Local + Cloud merged, full mirror including deletions |
-| `usb-mirror-local.cmd` | Local only, full mirror including deletions |
-| `usb-mirror-cloud.cmd` | Cloud only, full mirror including deletions |
-| `usb-mirror-usbonly.cmd` | Local + Cloud merged, entry folders only (respecting `no_usb`), including deletions |
-| `usb-mirror-analyze.cmd` | Local + Cloud analysis only, writes nothing |
+| `usb-mirror-tool.cmd` | Generic entry point; accepts every option (defaults to merged `Local` + `Cloud`) |
+| `usb-mirror-tool-all.cmd` | Local + Cloud merged |
+| `usb-mirror-tool-local.cmd` | Local only |
+| `usb-mirror-tool-cloud.cmd` | Cloud only |
+| `usb-mirror-tool-usbonly.cmd` | Local + Cloud merged, entry folders only (respecting `no_usb`) |
 
-`usb-mirror.cmd` remains the generic pass-through starter for custom combinations.
+All launchers use the same review flow below. The older `usb-mirror.cmd`,
+`usb-mirror-all/local/cloud/usbonly/analyze.cmd` launchers are no longer shipped.
 
-### Parameters and safety
+### Interactive analysis and apply
 
-- Default behavior is analysis without writing: one planning pass scans the selected
-  roots, target entries and loose content, prints the robocopy `/L` preview and the
-  stale-entry/loose plan, and exits. `-Apply` runs the planned tasks once without any
-  further prompts (drive selection still asks if `-Drive` is omitted).
-- The default mode is a full mirror including deletions (`/MIR`). Pass `-NoDelete` for
-  copy/update only (`/E`). `-Delete` is accepted for compatibility and means the same as
-  the default.
-- Deletions are limited to `<DriveRoot>\<TargetFolder>`; files elsewhere on the drive
-  and the marker in the drive root are never touched. Mirror mode refuses when the
-  source looks empty, and at least one explicit decision is built into the analysis:
-  the preview lists stale entries/files/folders before `-Apply` writes anything.
-- With `-Overlay all`, entry folders from both roots are mirrored as separate per-entry
-  jobs (so a second root cannot delete the first root's entries), conflict paths abort
-  before any write, and loose files/folders outside entries are copied/updated and
-  stale loose target items removed in mirror mode. Entries with `no_usb: true` are
-  skipped and treated as stale in mirror mode. `-UsbOnly` mirrors only entry folders
-  (no loose files), also respecting `no_usb`; `-IncludeNoUsb` overrides the exclusion
-  in every mode. In mirror mode target entries not in the current selection are
-  removed after the same analysis pass.
-- `-TargetFolder <name>` sets the folder below the drive root (default `RetroArchive`).
-  It must be a simple folder name without path separators, wildcards, `..` or
-  reserved Windows device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`,
-  `LPT1`-`LPT9`). The folder is created when `-Apply` runs, never during analysis.
-- `-Overlay all|local|cloud` selects the merged archive (default `all`) or one root.
-  `-CloudSource <path>` overrides the cloud root; its default is the sibling
-  `Dropbox\RetroArchive` of the local source.
-- `-UsbOnly` copies only entry folders whose top-level `meta.yaml` does not contain
-  `no_usb: true` (simple text match, no YAML module), filtered across the selected
-  roots; loose files outside entries are not touched. No matches prints a message,
-  exits 0 and changes nothing.
-- `-IncludeNoUsb` disables the `no_usb: true` exclusion and includes those entries in
-  default, `-UsbOnly`, and single-overlay mirror runs.
+- **One analysis pass:** the tool reads the selected roots and the target with progress
+  (`Local entries: 12/324 (4%), 4567 files`, then Cloud and target), combines both roots,
+  aborts on same-path conflicts, skips `no_usb: true` entries unless `-IncludeNoUsb`, and
+  builds file-level copy and delete tasks.
+- **Summary:** entry/file/byte counts for `Copy Local`, `Copy Cloud` and `Delete`, plus
+  USB free space and the projected free space after deletions and copies. If the copies
+  do not fit even after the planned deletions, Apply is disabled with a warning.
+- **Entry lists:** `[L] Copy Local`, `[C] Copy Cloud` and `[D] Delete` show the affected
+  entries (path, file count, size, reason) with 25 entries per page; Enter continues, `Q`
+  returns to the menu. No file-level list is shown.
+- **Apply:** `[A]` asks once (`Apply N copy entries and M delete entries? (y/N)`), then
+  deletes first (stale entries and extra target files/folders, freeing space), copies
+  only changed entries with robocopy `/E`, and updates loose files. No second analysis or
+  preview pass runs. `[Q]` aborts without writing.
+- **Non-interactive CLI:** `-Apply` performs the same analysis and apply without prompts;
+  omitting both `-Apply` and `-Interactive` prints only the analysis and writes nothing.
+  The default mirror mode includes deletions; `-NoDelete` switches to copy/update only.
+  `-Delete` is accepted for compatibility and means the default mode.
+- **Safety:** deletions are limited to `<DriveRoot>\<TargetFolder>`; the marker and files
+  elsewhere on the drive are never touched. Mirror mode refuses an empty source. The
+  target folder is created only during Apply, never during analysis. Before every write
+  the drive and marker must exist and the source must contain `_inbound` or at least one
+  entry with `meta.yaml`; target and source paths must be on different drives and must not
+  overlap. If the marker is missing on the selected drive, the script asks
+  `Marker file not found: ... Create it? (y/N)` (default `N`) after the source and target
+  checks; only `y` creates an empty marker file in the drive root without overwriting an
+  existing path.
+- **NoUsb and overlays:** `no_usb: true` entries (simple text match) are skipped in every
+  mode and treated as stale in mirror mode; `-IncludeNoUsb` includes them. `-Overlay all`
+  combines Local and Cloud entries and loose content, aborting on same-path conflicts.
+  `-Overlay local|cloud` mirrors one root only. `-UsbOnly` selects entry folders only and
+  leaves loose files outside entries untouched; it also removes stale unselected target
+  entries in mirror mode. No selected entries prints a message, exits 0 and changes
+  nothing.
+- **Exclusions:** `@eaDir` is excluded as a bare name at every level (Synology metadata).
+  At the archive root only: direct children whose names start with `_` and `#recycle`;
+  loose scanning skips `_`/`.` directories. Other nested folders inside entries (such as
+  `__MACOSX`, `_extras`, or a nested `#recycle`) are copied. At the USB drive root,
+  `System Volume Information` and `$RECYCLE.BIN` remain excluded by full path (harmless
+  outside the target folder). The marker is protected with `/XF`; symlinks and junctions
+  are not copied.
+- **Robocopy:** changed entries are copied with `/E`, `/FFT`, `/XJ`, `/R:1`, `/W:1`,
+  `/DCOPY:T`, `/COPY:DT`, `/NP`, `/XD` and `/XF <marker>`; `/COPY:DT` copies data and
+  timestamps without source attributes (avoids exFAT error 87 on SMB flags). Exit codes
+  0 to 7 are success, 8 or higher is a failure and exits non-zero. Loose files are
+  verified by size and timestamp and copied with preserved last-write time.
 - `-Drive <letter>`, `-Marker <name>`, `-Source <path>`, `-CloudSource <path>` and
   `-TargetFolder <name>` configure drive, marker, local source, cloud source and target
-  folder.
-- Without `-Drive`, local drives are read from `Win32_LogicalDisk` with a server-side
-  filter for `DriveType` 2 and 3 only and shown with letter, volume name, filesystem,
-  size, free space and marker status. `DriveType` 4 network drives, `$env:SystemDrive`
-  and the source drive are hidden. Marker presence is probed first; with exactly one
-  marker drive only its details are queried. If no eligible drive exists, the script
-  prints `No eligible local drives` and exits with code 1.
-- Before every write the drive must exist, the marker must exist in the drive root, and
-  the source must contain `_inbound` or at least one entry with `meta.yaml`; errors abort
-  without changes. If the marker is missing on the selected drive, the script asks
-  `Marker file not found: ... Create it? (y/N)` (default `N`) after the source and
-  target checks; only `y` creates an empty marker file in the drive root without
-  overwriting an existing path. The script also refuses to run when the target folder is
-  on the same drive as the source or when source and target paths overlap or are nested
-  inside each other. The source scan is computed once per run and reused.
-- Excluded directories: `@eaDir` as a bare name at every level (Synology metadata).
-  At the archive root only: every direct child whose name starts with `_` (read at
-  runtime, for example `_inbound` and `_tools`) and `#recycle`. Other nested folders
-  inside entries (such as `__MACOSX`, `_extras`, or a nested `#recycle`) are copied. At
-  the USB drive root, `System Volume Information` and `$RECYCLE.BIN` remain in the
-  exclude list by full path (harmless outside the target folder). The marker is
-  protected with `/XF`; symlinks and junctions are not copied.
-- robocopy runs with `/FFT /XJ /R:1 /W:1 /DCOPY:T /COPY:DT /NP` for exFAT; `/E` and
-  `/MIR` only apply inside the target folder. Exit codes 0 to 7 are success; 8 or higher
-  is an error and the script exits non-zero. Loose files outside entries are verified
-  by size and timestamp and copied with preserved last-write time.
+  folder. `-TargetFolder` must be a simple folder name without path separators,
+  wildcards, `..` or reserved Windows device names (`CON`, `PRN`, `AUX`, `NUL`,
+  `COM1`-`COM9`, `LPT1`-`LPT9`).
 
 ### Manual Windows test checklist
 
@@ -635,35 +631,34 @@ Use a temporary test folder as `<archive-root>` and an expendable exFAT USB driv
 1. Create a test folder with `_inbound\loose.txt`, `_skip\skip.txt`, `@eaDir\thumb.dat`,
    `#recycle\old.bin`, an entry `01_Collections\TestPlatform\UsbEntry\meta.yaml` with
    `no_usb: false`, and an entry `01_Collections\TestPlatform\LocalEntry\meta.yaml`
-   with `no_usb: true`; put files in both entries, including `UsbEntry\_extras\keep.txt` and
-   `UsbEntry\@eaDir\thumb.dat`. Start the app so `usb-mirror.ps1` and
-   `usb-mirror.cmd` are synchronized to `<archive-root>\_tools\` (or copy them there
-   manually for a standalone test).
+   with `no_usb: true`; put files in both entries, including `UsbEntry\_extras\keep.txt`
+   and `UsbEntry\@eaDir\thumb.dat`. Start the app so `usb-mirror.ps1` and the
+   `usb-mirror-tool*.cmd` launchers are synchronized to `<archive-root>\_tools\` (or
+   copy them there manually for a standalone test).
 2. On the USB drive create the marker `.retro-archive-usb` in the drive root and an
    extra file `stale.txt` in the drive root; do not create `RetroArchive` yet. Note the
    drive letter (for example `E`).
-3. Double-click `usb-mirror.cmd`: the drive list shows the drive with volume name,
-   filesystem, size, free space and marker status, and the marker drive is preselected.
-   Press Enter, check the one `/L` analysis output: the drive stays unchanged and
-   `RetroArchive` is not created (analysis-only without `-Apply`).
-4. Run `usb-mirror.cmd -Drive E -Apply -UsbOnly`: `E:\RetroArchive` is created and only
-   `UsbEntry` is copied below it, including its nested `_extras\keep.txt` but not
-   `UsbEntry\@eaDir`; `LocalEntry` (`no_usb: true`) is absent, `_inbound`, `_skip`,
-   `_tools`, root `@eaDir` and root `#recycle` are not copied, and the marker and
-   `stale.txt` remain in the drive root.
-5. Add an extra file to a copied entry below `E:\RetroArchive`; run
-   `usb-mirror.cmd -Drive E -Apply -UsbOnly`: the analysis lists it as stale and removes
-   it without prompts. Run `-NoDelete` to check the extra file remains. Set
-   `no_usb: true` on one entry and rerun `-Apply -UsbOnly`: that entry is removed as
-   stale; rerun with `-IncludeNoUsb` to check it is copied again.
+3. Double-click `usb-mirror-tool-all.cmd`: the drive list shows the drive and marker
+   status, the marker drive is preselected. Press Enter; the analysis shows progress and
+   summary, then a menu. Check `[L]`, `[C]` and `[D]` detail lists; choose `[Q]` and
+   confirm the drive stays unchanged and `RetroArchive` is not created.
+4. Run `usb-mirror-tool-usbonly.cmd -Drive E`, press `[A]`, confirm `y`:
+   `E:\RetroArchive` is created and only `UsbEntry` is copied below it, including nested
+   `_extras\keep.txt` but not `UsbEntry\@eaDir`; `LocalEntry` (`no_usb: true`) is absent,
+   `_inbound`, `_skip`, `_tools`, root `@eaDir` and root `#recycle` are not copied, and
+   the marker and `stale.txt` remain in the drive root.
+5. Add an extra file to a copied entry below `E:\RetroArchive`; rerun
+   `usb-mirror-tool-usbonly.cmd -Drive E`: `[D]` lists the entry as stale, `[A]` removes
+   it. With `-NoDelete` the file remains. Set `no_usb: true` on one entry and rerun: that
+   entry is listed as stale (reason `no_usb excluded`) and removed; rerun with
+   `-IncludeNoUsb` to copy it again.
 6. Add a stale loose file and empty folder outside entries under `E:\RetroArchive` and
-   run `usb-mirror.cmd -Drive E -Apply` with `-Overlay all`: they are listed and removed;
-   marker and `stale.txt` at the drive root remain. Check invalid `-TargetFolder` values
-   (path separator, wildcard, `..`, `CON`, `COM1`), missing marker, non-mount
-   drive/letter, source on the target drive, overlapping source/target paths, empty
-   source, and `-UsbOnly` when all entries have `no_usb: true` (message, exit 0, no
-   deletion). Also check a run from `usb-mirror.cmd` pauses at the end so errors stay
-   readable.
+   run `usb-mirror-tool-all.cmd -Drive E`: `[D]` lists `(loose files)`, `[A]` removes
+   them; marker and `stale.txt` at the drive root remain. Check the space warning when
+   copies exceed free plus delete space, invalid `-TargetFolder` values, missing marker,
+   non-mount drive/letter, source on the target drive, overlapping source/target paths,
+   empty source, and `-UsbOnly` when all entries have `no_usb: true` (message, exit 0, no
+   deletion). Also check every launcher pauses at the end so errors stay readable.
 
 ## Troubleshooting
 
