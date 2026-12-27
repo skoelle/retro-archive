@@ -500,8 +500,10 @@ in `/archive` and `/search` to review the selection before mirroring.
 
 The archive is mirrored manually to an exFAT USB drive on a Windows PC with
 `scripts/usb-mirror.ps1` and `scripts/usb-mirror.cmd` (PowerShell 5.1 and robocopy, no
-WSL, Bash or rsync). By default the mirror merges `Local` and `Cloud` (`-Overlay all`);
-use `-Overlay local` or `-Overlay cloud` to mirror only one root.
+WSL, Bash or rsync). By default the mirror merges `Local` and `Cloud` (`-Overlay all`)
+and includes deletions; use `-Overlay local` or `-Overlay cloud` for one root and
+`-NoDelete` for copy/update only. Without `-Apply` only the single analysis pass runs and
+nothing is written.
 
 ### Setup
 
@@ -544,25 +546,30 @@ starter pauses at the end so messages and errors remain visible.
 
 ### Parameters and safety
 
-- Default is a dry-run with `robocopy /L`, followed by a summary and the question
-  `Apply? (y/N)`. The real run only starts after `y`.
-- `-Apply` skips only that first question; all checks still run. With `-Delete`, the
-  second confirmation is still asked.
-- `-Delete` replaces `/E` with `/MIR` inside the target folder only, shows a robocopy
-  `/L` deletion preview first, and requires a second confirmation.
-  `-Delete` only affects the target folder (`<DriveRoot>\<TargetFolder>`); files
-  elsewhere on the drive and the marker in the drive root are never touched. It refuses
-  when the source looks empty.
+- Default behavior is analysis without writing: one planning pass scans the selected
+  roots, target entries and loose content, prints the robocopy `/L` preview and the
+  stale-entry/loose plan, and exits. `-Apply` runs the planned tasks once without any
+  further prompts (drive selection still asks if `-Drive` is omitted).
+- The default mode is a full mirror including deletions (`/MIR`). Pass `-NoDelete` for
+  copy/update only (`/E`). `-Delete` is accepted for compatibility and means the same as
+  the default.
+- Deletions are limited to `<DriveRoot>\<TargetFolder>`; files elsewhere on the drive
+  and the marker in the drive root are never touched. Mirror mode refuses when the
+  source looks empty, and at least one explicit decision is built into the analysis:
+  the preview lists stale entries/files/folders before `-Apply` writes anything.
+- With `-Overlay all`, entry folders from both roots are mirrored as separate per-entry
+  jobs (so a second root cannot delete the first root's entries), conflict paths abort
+  before any write, and loose files/folders outside entries are copied/updated and
+  stale loose target items removed in mirror mode. `-UsbOnly` mirrors only marked entry
+  folders; in mirror mode target entries not in the current `usb: true` selection are
+  removed after the same analysis pass.
 - `-TargetFolder <name>` sets the folder below the drive root (default `RetroArchive`).
   It must be a simple folder name without path separators, wildcards, `..` or
   reserved Windows device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`,
-  `LPT1`-`LPT9`). The
-  folder is created on the real run if missing, never during the dry-run.
+  `LPT1`-`LPT9`). The folder is created when `-Apply` runs, never during analysis.
 - `-Overlay all|local|cloud` selects the merged archive (default `all`) or one root.
   `-CloudSource <path>` overrides the cloud root; its default is the sibling
-  `Dropbox\RetroArchive` of the local source. With `all`, `-Delete` mirrors the union of
-  entry folders from both roots and removes stale target entry folders that no longer
-  exist in either root (after preview and confirmation).
+  `Dropbox\RetroArchive` of the local source.
 - `-UsbOnly` copies only entry folders whose top-level `meta.yaml` contains `usb: true`
   (simple text match, no YAML module), filtered across the selected roots. No matches
   prints a message, exits 0 and changes nothing.
@@ -592,7 +599,8 @@ starter pauses at the end so messages and errors remain visible.
   protected with `/XF`; symlinks and junctions are not copied.
 - robocopy runs with `/FFT /XJ /R:1 /W:1 /DCOPY:T /COPY:DT /NP` for exFAT; `/E` and
   `/MIR` only apply inside the target folder. Exit codes 0 to 7 are success; 8 or higher
-  is an error and the script exits non-zero.
+  is an error and the script exits non-zero. Loose files outside entries are verified
+  by size and timestamp and copied with preserved last-write time.
 
 ### Manual Windows test checklist
 
@@ -610,23 +618,24 @@ Use a temporary test folder as `<archive-root>` and an expendable exFAT USB driv
    drive letter (for example `E`).
 3. Double-click `usb-mirror.cmd`: the drive list shows the drive with volume name,
    filesystem, size, free space and marker status, and the marker drive is preselected.
-   Press Enter, check the `/L` dry-run output and answer `N` to `Apply? (y/N)`: the
-   drive stays unchanged and `RetroArchive` is not created.
+   Press Enter, check the one `/L` analysis output: the drive stays unchanged and
+   `RetroArchive` is not created (analysis-only without `-Apply`).
 4. Run `usb-mirror.cmd -Drive E -Apply -UsbOnly`: `E:\RetroArchive` is created and only
    `UsbEntry` is copied below it, including its nested `_extras\keep.txt` but not
    `UsbEntry\@eaDir`; `LocalEntry` is absent, `_inbound`, `_skip`, `_tools`, root
    `@eaDir` and root `#recycle` are not copied, and the marker and `stale.txt` remain in
    the drive root.
-5. Add an extra file to a copied entry below `E:\RetroArchive` and run
-   `usb-mirror.cmd -Drive E -Apply -Delete`: the deletion preview and second
-   confirmation appear; answer `N` first (nothing changes), then repeat and answer `y`
-   (extras inside the target folder are removed, marker and `stale.txt` at the drive
-   root remain).
-6. Check invalid `-TargetFolder` values (path separator, wildcard, `..`, `CON`, `COM1`),
-   missing marker, non-mount drive/letter, source on the target drive, overlapping
-   source/target paths, empty source, and `-UsbOnly` without `usb: true` entries
-   (message, exit 0, no deletion). Also check a run from `usb-mirror.cmd` pauses at the
-   end so errors stay readable.
+5. Add an extra file to a copied entry below `E:\RetroArchive`; run
+   `usb-mirror.cmd -Drive E -Apply -UsbOnly`: the analysis lists it as stale and removes
+   it without prompts. Run `-NoDelete` to check the extra file remains. Remove
+   `usb: true` from one entry and rerun `-Apply -UsbOnly`: that entry is removed as stale.
+6. Add a stale loose file and empty folder outside entries under `E:\RetroArchive` and
+   run `usb-mirror.cmd -Drive E -Apply` with `-Overlay all`: they are listed and removed;
+   marker and `stale.txt` at the drive root remain. Check invalid `-TargetFolder` values
+   (path separator, wildcard, `..`, `CON`, `COM1`), missing marker, non-mount
+   drive/letter, source on the target drive, overlapping source/target paths, empty
+   source, and `-UsbOnly` without `usb: true` entries (message, exit 0, no deletion).
+   Also check a run from `usb-mirror.cmd` pauses at the end so errors stay readable.
 
 ## Troubleshooting
 

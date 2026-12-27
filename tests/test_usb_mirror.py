@@ -26,6 +26,7 @@ def test_powershell_script_header_and_parameters():
         "[string]$TargetFolder = 'RetroArchive'",
         "[switch]$Apply",
         "[switch]$Delete",
+        "[switch]$NoDelete",
         "[switch]$UsbOnly",
     ):
         assert parameter in PS1
@@ -47,19 +48,23 @@ def test_safety_checks_before_writes():
     assert "USB marker file not found" in PS1
     assert "USB drive does not exist" in PS1
     assert "Test-Path -LiteralPath $markerPath -PathType Leaf" in PS1
-    assert "-Delete refused: source looks empty" in PS1
+    assert "Mirror refused: source looks empty" in PS1
     assert "Test-DeleteSourceSafe" in PS1
     assert "Assert-SafeToWrite -SourcePath" in PS1
 
 
-def test_apply_prompt_and_delete_confirmation():
-    assert "$apply" not in PS1.lower() or "if (-not $Apply)" in PS1
+def test_single_analysis_and_unattended_apply():
+    assert "if ($Delete -and $NoDelete)" in PS1
+    assert "$mirrorMode = (-not $NoDelete)" in PS1
     assert "if (-not $Apply)" in PS1
-    assert "(Read-Host 'Apply? (y/N)')" in PS1
-    assert "Aborted; nothing was written." in PS1
-    assert "Write-Host 'Delete preview (robocopy /MIR /L):'" in PS1
-    assert "(Read-Host 'Delete extraneous files on the USB drive? (y/N)')" in PS1
-    assert "Aborted; nothing was deleted or written." in PS1
+    assert "Dry-run complete; nothing was written. Rerun with -Apply to apply." in PS1
+    assert "Read-Host 'Apply? (y/N)'" not in PS1
+    assert "Delete extraneous files on the USB drive" not in PS1
+    assert "Delete preview (robocopy" not in PS1
+    assert "Write-Host 'Dry-run preview (robocopy /MIR /L):'" in PS1
+    assert "Write-Host 'Dry-run preview (robocopy /E /L):'" in PS1
+    assert PS1.count("Invoke-MirrorPreview -Jobs") == 1
+    assert "if ($mirrorMode) {" in PS1
 
 
 def test_robocopy_options_and_exclusions():
@@ -146,7 +151,7 @@ def test_target_on_source_drive_or_overlapping_paths_is_refused():
     assert "StartsWith($sourcePrefix" in PS1
     assert "Assert-TargetDisjoint -SourcePath $Source -TargetPath $TargetRoot" in PS1
     call_at = PS1.index("Assert-TargetDisjoint -SourcePath $Source -TargetPath $TargetRoot")
-    assert call_at < PS1.index("Dry-run preview (robocopy /L)")
+    assert call_at < PS1.index("Dry-run preview (robocopy /MIR /L)")
     assert call_at < PS1.index("$archiveRootExcludes = @(Get-ArchiveRootExcludes")
 
 
@@ -161,17 +166,18 @@ def test_archive_root_excludes_are_root_only_and_dynamic():
     assert "$alwaysExcludes = @('@eaDir')" in PS1
 
 
-def test_mirror_mode_is_wired_to_delete_only():
+def test_mirror_mode_is_wired_to_default_delete_and_nodelete_opt_out():
     preview = (
         "Invoke-MirrorPreview -Jobs $jobs -SourceRoot $Source "
         "-SourcePopulated $sourcePopulated"
     )
     assert f"{preview} " in PS1
-    assert "DriveRootValue $DriveRoot -MarkerName $Marker -MirrorMode $false" in PS1
-    assert "DriveRootValue $DriveRoot -MarkerName $Marker -MirrorMode $true" in PS1
-    assert "-MirrorMode $Delete" in PS1
-    assert "if ($Delete) {" in PS1
+    assert "DriveRootValue $DriveRoot -MarkerName $Marker -MirrorMode $mirrorMode" in PS1
+    assert "-DeleteSourceSafe $deleteSourceSafe" in PS1
+    assert "if ($mirrorMode) {" in PS1
+    assert "if ($mirrorMode -and -not $deleteSourceSafe)" in PS1
     assert "Assert-SafeToWrite -SourcePath $SourceRoot" in PS1
+    assert "if (-not $NoDelete)" not in PS1
 
 
 def test_robocopy_exit_code_handling():
@@ -274,7 +280,7 @@ def test_marker_creation_prompt_is_explicit_and_never_overwrites():
     assert "Confirm-MarkerFile -DriveRootValue $DriveRoot -MarkerName $Marker" in PS1
     source_check = PS1.index("Assert-SafeSourceAndDrive -SourcePath $Source -DriveRootValue $DriveRoot")
     confirm_marker = PS1.index("Confirm-MarkerFile -DriveRootValue $DriveRoot -MarkerName $Marker")
-    preview = PS1.index("Dry-run preview (robocopy /L)")
+    preview = PS1.index("Dry-run preview (robocopy /MIR /L)")
     assert source_check < confirm_marker < preview
     assert "Assert-SafeToWrite -SourcePath $Source -DriveRootValue $DriveRoot" in PS1
 
@@ -335,6 +341,7 @@ def test_readme_documents_usb_mirror_parameters_and_checklist():
         "usb-mirror.cmd",
         "_tools",
         "-Apply",
+        "-NoDelete",
         "-Delete",
         "-UsbOnly",
         "-Drive",
@@ -346,9 +353,10 @@ def test_readme_documents_usb_mirror_parameters_and_checklist():
         "RetroArchive",
         "reserved Windows",
         "No eligible local drives",
-        "`-Delete` only affects the target folder",
-        "robocopy /L",
-        "Apply? (y/N)",
+        "Deletions are limited to",
+        "robocopy `/L`",
+        "without any",
+        "further prompts",
         ".retro-archive-usb",
         "exFAT",
         "Manual Windows test checklist",
@@ -376,6 +384,8 @@ def test_spec_and_plan_document_usb_target_folder_and_drive_list():
         "-Overlay all|local|cloud",
         "-CloudSource",
         "ARCHIVE_CLOUD_ROOT",
+        "-NoDelete",
+        "v0.77",
     ):
         assert token in SPEC
     assert "-TargetFolder" in PLAN
@@ -395,4 +405,37 @@ def test_overlay_modes_merge_roots_and_abort_on_conflicts():
     assert "Assert-TargetDisjoint -SourcePath $CloudSource -TargetPath $TargetRoot" in PS1
     assert "Get-StaleTargetEntries" in PS1
     assert "Remove-StaleTargetEntries" in PS1
-    assert "Overlay mode: $Overlay" in PS1
+    assert "Overlay mode: $Overlay; mode: $modeLabel" in PS1
+    assert "function Get-LooseTree" in PS1
+    assert "function New-LooseMirrorPlan" in PS1
+    assert "function Show-LoosePlan" in PS1
+    assert "function Invoke-LoosePlanApply" in PS1
+    assert "Loose file exists in both Local and Cloud" in PS1
+    assert "Stale loose target files to remove" in PS1
+    assert "Stale target entries that will be removed" in PS1
+
+
+def test_usb_only_mirror_mode_tracks_stale_entries_and_aborts_when_empty():
+    start = PS1.index("if ($UsbOnly) {")
+    end = PS1.index("} elseif ($Overlay -eq 'all') {", start)
+    block = PS1[start:end]
+    assert "$selectedEntries = @($allEntries | Where-Object { $_.Usb -eq $true })" in block
+    assert "if ($selectedEntries.Count -eq 0)" in block
+    assert "No entries with usb: true found; nothing to do." in block
+    assert "exit 0" in block
+    assert "$selectedRelativePaths = @($selectedEntries | ForEach-Object { $_.RelativePath })" in block
+    assert "Get-StaleTargetEntries -TargetRootValue $TargetRoot" in block
+    assert "if ($mirrorMode)" in block
+
+
+def test_all_overlay_uses_entry_jobs_and_loose_plan_without_root_mirror():
+    start = PS1.index("} elseif ($Overlay -eq 'all') {")
+    end = PS1.index("} else {", start)
+    block = PS1[start:end]
+    assert "foreach ($entry in $allEntries)" in block
+    assert "New-LooseMirrorPlan -Roots $looseRoots -TargetRootValue $TargetRoot" in block
+    assert "-IncludeDeletions $mirrorMode" in block
+    assert "Source = $Source" not in block
+    assert "Source = $CloudSource" not in block
+    assert "Get-StaleTargetEntries -TargetRootValue $TargetRoot" in block
+    assert "Invoke-LoosePlanApply -Plan $loosePlan -TargetRootValue $TargetRoot" in PS1

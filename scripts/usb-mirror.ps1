@@ -7,7 +7,9 @@ Manual one-shot mirror of the retro archive to an exFAT USB drive on Windows.
 .DESCRIPTION
 Copy this script and usb-mirror.cmd to <archive-root>\_tools and double-click the .cmd,
 or run this script with parameters. The default source is the parent folder of this
-script. The default mode is a robocopy /L dry-run with an Apply? (y/N) prompt.
+script. The default mode is a full mirror including deletions after one analysis pass;
+use -NoDelete for copy/update only. Without -Apply only the analysis is printed; with
+-Apply the planned tasks run without further prompts.
 #>
 [CmdletBinding()]
 param(
@@ -20,6 +22,7 @@ param(
     [string]$TargetFolder = 'RetroArchive',
     [switch]$Apply,
     [switch]$Delete,
+    [switch]$NoDelete,
     [switch]$UsbOnly
 )
 
@@ -373,13 +376,273 @@ function Get-StaleTargetEntries {
 
 function Show-StaleTargetEntries {
     param([object[]]$StaleEntries)
-    if ($StaleEntries.Count -eq 0) {
+    $entries = @($StaleEntries)
+    if ($entries.Count -eq 0) {
         return
     }
-    Write-Host 'Stale target entries that would be removed with -Delete:'
-    foreach ($entry in $StaleEntries) {
+    Write-Host ("Stale target entries that will be removed (" + $entries.Count + "):")
+    foreach ($entry in $entries) {
         Write-Host ("  " + $entry.RelativePath)
     }
+}
+
+function Get-LooseTree {
+    param([string]$RootPath)
+    $files = New-Object System.Collections.Generic.List[object]
+    $directories = New-Object System.Collections.Generic.List[object]
+    if (-not (Test-Path -LiteralPath $RootPath -PathType Container)) {
+        return [pscustomobject]@{ Files = @(); Directories = @() }
+    }
+    $pending = New-Object System.Collections.Generic.Stack[string]
+    $pending.Push($RootPath)
+    while ($pending.Count -gt 0) {
+        $current = $pending.Pop()
+        $childFiles = @()
+        try {
+            $childFiles = @([System.IO.Directory]::GetFiles($current))
+        } catch {
+            Write-Warning "Cannot scan directory ${current}: $($_.Exception.Message)"
+        }
+        foreach ($filePath in ($childFiles | Sort-Object)) {
+            $fileInfo = New-Object System.IO.FileInfo($filePath)
+            if (Test-IgnoredName $fileInfo.Name) {
+                continue
+            }
+            if (Test-IsReparsePoint $fileInfo) {
+                continue
+            }
+            $relative = Get-RelativePath -RootPath $RootPath -PathValue $filePath
+            $files.Add([pscustomobject]@{
+                FullName = $filePath
+                RelativePath = $relative
+                Depth = ($relative -split '\\').Count
+            })
+        }
+        $childDirs = @()
+        try {
+            $childDirs = @([System.IO.Directory]::GetDirectories($current))
+        } catch {
+            Write-Warning "Cannot scan directory ${current}: $($_.Exception.Message)"
+            continue
+        }
+        foreach ($childPath in ($childDirs | Sort-Object)) {
+            $dirInfo = New-Object System.IO.DirectoryInfo($childPath)
+            if (Test-IgnoredName $dirInfo.Name) {
+                continue
+            }
+            if (Test-IsReparsePoint $dirInfo) {
+                continue
+            }
+            $metaPath = Join-Path $childPath 'meta.yaml'
+            $metaItem = Get-Item -LiteralPath $metaPath -ErrorAction SilentlyContinue
+            if ($null -ne $metaItem -and -not $metaItem.PSIsContainer -and
+                -not (Test-IsReparsePoint $metaItem)) {
+                continue
+            }
+            $relative = Get-RelativePath -RootPath $RootPath -PathValue $childPath
+            $directories.Add([pscustomobject]@{
+                FullName = $childPath
+                RelativePath = $relative
+                Depth = ($relative -split '\\').Count
+            })
+            $pending.Push($childPath)
+        }
+    }
+    return [pscustomobject]@{
+        Files = @($files.ToArray())
+        Directories = @($directories.ToArray())
+    }
+}
+
+function New-LooseMirrorPlan {
+    param(
+        [object[]]$Roots,
+        [string]$TargetRootValue,
+        [bool]$IncludeDeletions
+    )
+    $sourceFiles = @{}
+    $sourceDirs = @{}
+    $directoryList = New-Object System.Collections.Generic.List[object]
+    foreach ($root in $Roots) {
+        $tree = Get-LooseTree -RootPath $root.Path
+        foreach ($dir in @($tree.Directories)) {
+            $key = $dir.RelativePath.ToLowerInvariant()
+            if ($sourceFiles.ContainsKey($key)) {
+                throw ("Path is a folder in one location and a file in another: " + $dir.RelativePath)
+            }
+            if (-not $sourceDirs.ContainsKey($key)) {
+                $sourceDirs[$key] = $dir
+                $directoryList.Add($dir)
+            }
+        }
+        foreach ($file in @($tree.Files)) {
+            $key = $file.RelativePath.ToLowerInvariant()
+            if ($sourceFiles.ContainsKey($key)) {
+                throw ("Loose file exists in both Local and Cloud: " + $file.RelativePath)
+            }
+            if ($sourceDirs.ContainsKey($key)) {
+                throw ("Path is a file in one location and a folder in another: " + $file.RelativePath)
+            }
+            $sourceFiles[$key] = $file
+        }
+    }
+    $targetTree = Get-LooseTree -RootPath $TargetRootValue
+    $targetFiles = @{}
+    foreach ($file in @($targetTree.Files)) {
+        $targetFiles[$file.RelativePath.ToLowerInvariant()] = $file
+    }
+    $targetDirs = @{}
+    foreach ($dir in @($targetTree.Directories)) {
+        $targetDirs[$dir.RelativePath.ToLowerInvariant()] = $dir
+    }
+    $copyFiles = New-Object System.Collections.Generic.List[object]
+    foreach ($key in @($sourceFiles.Keys | Sort-Object)) {
+        $file = $sourceFiles[$key]
+        $needsCopy = $true
+        if ($targetFiles.ContainsKey($key)) {
+            $targetFile = $targetFiles[$key]
+            $sourceInfo = New-Object System.IO.FileInfo($file.FullName)
+            $targetInfo = New-Object System.IO.FileInfo($targetFile.FullName)
+            $delta = $sourceInfo.LastWriteTimeUtc - $targetInfo.LastWriteTimeUtc
+            if ($sourceInfo.Length -eq $targetInfo.Length -and
+                [Math]::Abs($delta.TotalSeconds) -le 2) {
+                $needsCopy = $false
+            }
+        }
+        if ($needsCopy) {
+            $copyFiles.Add([pscustomobject]@{
+                FullName = $file.FullName
+                RelativePath = $file.RelativePath
+                Destination = Join-Path $TargetRootValue $file.RelativePath
+            })
+        }
+    }
+    $staleFiles = New-Object System.Collections.Generic.List[object]
+    $staleDirs = New-Object System.Collections.Generic.List[object]
+    if ($IncludeDeletions) {
+        foreach ($key in @($targetFiles.Keys | Sort-Object)) {
+            if (-not $sourceFiles.ContainsKey($key)) {
+                $staleFiles.Add($targetFiles[$key])
+            }
+        }
+        foreach ($key in @($targetDirs.Keys | Sort-Object)) {
+            if (-not $sourceDirs.ContainsKey($key)) {
+                $staleDirs.Add($targetDirs[$key])
+            }
+        }
+    }
+    return [pscustomobject]@{
+        Directories = $directoryList.ToArray()
+        CopyFiles = $copyFiles.ToArray()
+        StaleFiles = $staleFiles.ToArray()
+        StaleDirs = $staleDirs.ToArray()
+    }
+}
+
+function Show-LoosePlan {
+    param([object]$Plan)
+    if ($null -eq $Plan) {
+        return
+    }
+    $copyFiles = @($Plan.CopyFiles)
+    $staleFiles = @($Plan.StaleFiles)
+    $staleDirs = @($Plan.StaleDirs)
+    if ($copyFiles.Count -gt 0) {
+        Write-Host ("Loose files to copy/update (" + $copyFiles.Count + "):")
+        foreach ($item in $copyFiles) {
+            Write-Host ("  " + $item.RelativePath)
+        }
+    }
+    if ($staleFiles.Count -gt 0) {
+        Write-Host ("Stale loose target files to remove (" + $staleFiles.Count + "):")
+        foreach ($item in $staleFiles) {
+            Write-Host ("  " + $item.RelativePath)
+        }
+    }
+    if ($staleDirs.Count -gt 0) {
+        Write-Host ("Stale loose target folders to remove (" + $staleDirs.Count + "):")
+        foreach ($item in $staleDirs) {
+            Write-Host ("  " + $item.RelativePath)
+        }
+    }
+}
+
+function Invoke-LoosePlanApply {
+    param([object]$Plan, [string]$TargetRootValue)
+    if ($null -eq $Plan) {
+        return $true
+    }
+    $failed = $false
+    try {
+        if (-not (Test-Path -LiteralPath $TargetRootValue -PathType Container)) {
+            [System.IO.Directory]::CreateDirectory($TargetRootValue) | Out-Null
+        }
+    } catch {
+        Write-Host ("ERROR: cannot create target root: " + $_.Exception.Message)
+        return $false
+    }
+    foreach ($dir in @($Plan.Directories | Sort-Object -Property Depth)) {
+        $destination = Join-Path $TargetRootValue $dir.RelativePath
+        try {
+            if (-not (Test-Path -LiteralPath $destination -PathType Container)) {
+                [System.IO.Directory]::CreateDirectory($destination) | Out-Null
+            }
+        } catch {
+            Write-Host ("ERROR: cannot create loose folder " + $dir.RelativePath + ": " + $_.Exception.Message)
+            $failed = $true
+        }
+    }
+    foreach ($file in @($Plan.CopyFiles)) {
+        try {
+            $destination = $file.Destination
+            $parent = Split-Path -Parent $destination
+            if (-not (Test-Path -LiteralPath $parent -PathType Container)) {
+                [System.IO.Directory]::CreateDirectory($parent) | Out-Null
+            }
+            if (Test-Path -LiteralPath $destination -PathType Container) {
+                throw 'destination is a folder'
+            }
+            [System.IO.File]::Copy($file.FullName, $destination, $true)
+            $sourceInfo = New-Object System.IO.FileInfo($file.FullName)
+            [System.IO.File]::SetLastWriteTimeUtc($destination, $sourceInfo.LastWriteTimeUtc)
+            Write-Host ("Loose copied: " + $file.RelativePath)
+        } catch {
+            Write-Host ("ERROR: loose copy failed for " + $file.RelativePath + ": " + $_.Exception.Message)
+            $failed = $true
+        }
+    }
+    if ($failed) {
+        return $false
+    }
+    foreach ($file in @($Plan.StaleFiles)) {
+        try {
+            if (Test-Path -LiteralPath $file.FullName -PathType Container) {
+                throw 'target path is a folder'
+            }
+            Remove-Item -LiteralPath $file.FullName -Force
+            Write-Host ("Removed stale loose file: " + $file.RelativePath)
+        } catch {
+            Write-Warning ("Cannot remove stale loose file " + $file.RelativePath + ": " + $_.Exception.Message)
+            $failed = $true
+        }
+    }
+    foreach ($dir in @($Plan.StaleDirs | Sort-Object -Property Depth -Descending)) {
+        try {
+            if (Test-Path -LiteralPath $dir.FullName -PathType Container) {
+                $remaining = @([System.IO.Directory]::GetFileSystemEntries($dir.FullName))
+                if ($remaining.Count -eq 0) {
+                    [System.IO.Directory]::Delete($dir.FullName, $false)
+                    Write-Host ("Removed stale loose folder: " + $dir.RelativePath)
+                } else {
+                    Write-Warning ("Stale loose folder not empty, keeping: " + $dir.RelativePath)
+                }
+            }
+        } catch {
+            Write-Warning ("Cannot remove stale loose folder " + $dir.RelativePath + ": " + $_.Exception.Message)
+            $failed = $true
+        }
+    }
+    return (-not $failed)
 }
 
 function Remove-StaleTargetEntries {
@@ -587,7 +850,7 @@ function Invoke-MirrorApply {
         [bool]$MirrorMode
     )
     if ($MirrorMode -and -not $DeleteSourceSafe) {
-        throw '-Delete refused: source looks empty (no meta.yaml entries and an empty _inbound folder).'
+        throw 'Mirror refused: source looks empty (no meta.yaml entries and an empty _inbound folder).'
     }
     if (-not (Test-Path -LiteralPath $TargetRoot -PathType Container)) {
         [System.IO.Directory]::CreateDirectory($TargetRoot) | Out-Null
@@ -631,6 +894,10 @@ if ($Source.Length -gt 3) {
 }
 
 $Overlay = $Overlay.Trim().ToLowerInvariant()
+if ($Delete -and $NoDelete) {
+    throw '-Delete and -NoDelete cannot be combined.'
+}
+$mirrorMode = (-not $NoDelete)
 $includeLocal = ($Overlay -eq 'all' -or $Overlay -eq 'local')
 $includeCloud = ($Overlay -eq 'all' -or $Overlay -eq 'cloud')
 if ([string]::IsNullOrWhiteSpace($CloudSource)) {
@@ -707,11 +974,13 @@ if ($includeLocal -and $includeCloud) {
 }
 $hasEntries = $allEntries.Count -gt 0
 $sourcePopulated = Test-SourceLooksPopulated -SourcePath $Source -HasEntries $hasEntries
-if ($includeCloud -and $cloudEntries.Count -gt 0) {
+if ($Overlay -eq 'cloud') {
+    $sourcePopulated = ($cloudEntries.Count -gt 0)
+} elseif ($includeCloud -and $cloudEntries.Count -gt 0) {
     $sourcePopulated = $true
 }
 $deleteSourceSafe = $false
-if ($Delete) {
+if ($mirrorMode) {
     if ($includeLocal) {
         $deleteSourceSafe = Test-DeleteSourceSafe -SourcePath $Source -HasEntries $hasEntries
     } else {
@@ -724,8 +993,8 @@ Assert-SafeSourceAndDrive -SourcePath $Source -DriveRootValue $DriveRoot `
 if ($includeCloud -and -not $cloudAvailable) {
     throw "Cloud source is not available: $CloudSource"
 }
-if ($Delete -and -not $deleteSourceSafe) {
-    throw '-Delete refused: source looks empty (no meta.yaml entries and an empty _inbound folder).'
+if ($mirrorMode -and -not $deleteSourceSafe) {
+    throw 'Mirror refused: source looks empty (no meta.yaml entries and an empty _inbound folder).'
 }
 Confirm-MarkerFile -DriveRootValue $DriveRoot -MarkerName $Marker
 Assert-SafeToWrite -SourcePath $Source -DriveRootValue $DriveRoot `
@@ -742,6 +1011,7 @@ if ($Overlay -eq 'cloud') {
 $driveRootExcludes = @(Get-DriveRootExcludes -DriveRootValue $DriveRoot)
 $alwaysExcludes = @('@eaDir')
 $staleTargetEntries = @()
+$loosePlan = $null
 
 if ($UsbOnly) {
     $selectedEntries = @($allEntries | Where-Object { $_.Usb -eq $true })
@@ -758,23 +1028,12 @@ if ($UsbOnly) {
             DirectoryExcludes = @($alwaysExcludes + $driveRootExcludes)
         }
     }
-} elseif ($Overlay -eq 'all' -and -not $Delete) {
-    $jobs = @()
-    if ($includeLocal) {
-        $jobs += [pscustomobject]@{
-            Source = $Source
-            Destination = $TargetRoot
-            DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes + $alwaysExcludes)
-        }
+    if ($mirrorMode) {
+        $selectedRelativePaths = @($selectedEntries | ForEach-Object { $_.RelativePath })
+        $staleTargetEntries = @(Get-StaleTargetEntries -TargetRootValue $TargetRoot `
+            -SelectedRelativePaths $selectedRelativePaths)
     }
-    if ($includeCloud) {
-        $jobs += [pscustomobject]@{
-            Source = $CloudSource
-            Destination = $TargetRoot
-            DirectoryExcludes = @($cloudRootExcludes + $driveRootExcludes + $alwaysExcludes)
-        }
-    }
-} elseif ($Overlay -eq 'all' -and $Delete -and -not $UsbOnly) {
+} elseif ($Overlay -eq 'all') {
     $jobs = @()
     foreach ($entry in $allEntries) {
         $destination = Join-Path $TargetRoot $entry.RelativePath
@@ -784,9 +1043,20 @@ if ($UsbOnly) {
             DirectoryExcludes = @($alwaysExcludes + $driveRootExcludes)
         }
     }
-    $selectedRelativePaths = @($allEntries | ForEach-Object { $_.RelativePath })
-    $staleTargetEntries = @(Get-StaleTargetEntries -TargetRootValue $TargetRoot `
-        -SelectedRelativePaths $selectedRelativePaths)
+    if ($mirrorMode) {
+        $selectedRelativePaths = @($allEntries | ForEach-Object { $_.RelativePath })
+        $staleTargetEntries = @(Get-StaleTargetEntries -TargetRootValue $TargetRoot `
+            -SelectedRelativePaths $selectedRelativePaths)
+    }
+    $looseRoots = @()
+    if ($includeLocal) {
+        $looseRoots += [pscustomobject]@{ Path = $Source; Location = 'local' }
+    }
+    if ($includeCloud) {
+        $looseRoots += [pscustomobject]@{ Path = $CloudSource; Location = 'cloud' }
+    }
+    $loosePlan = New-LooseMirrorPlan -Roots $looseRoots -TargetRootValue $TargetRoot `
+        -IncludeDeletions $mirrorMode
 } else {
     $primarySource = if ($Overlay -eq 'cloud') { $CloudSource } else { $Source }
     $jobs = @([pscustomobject]@{
@@ -796,40 +1066,36 @@ if ($UsbOnly) {
     })
 }
 
-Write-Host ("Overlay mode: $Overlay")
-Write-Host 'Dry-run preview (robocopy /L):'
+$modeLabel = if ($mirrorMode) { 'mirror (copy/update + delete)' } else { 'copy/update only' }
+Write-Host ("Overlay mode: $Overlay; mode: $modeLabel")
+if ($mirrorMode) {
+    Write-Host 'Dry-run preview (robocopy /MIR /L):'
+} else {
+    Write-Host 'Dry-run preview (robocopy /E /L):'
+}
 Invoke-MirrorPreview -Jobs $jobs -SourceRoot $Source -SourcePopulated $sourcePopulated `
-    -DriveRootValue $DriveRoot -MarkerName $Marker -MirrorMode $false
+    -DriveRootValue $DriveRoot -MarkerName $Marker -MirrorMode $mirrorMode
+Show-StaleTargetEntries -StaleEntries $staleTargetEntries
+Show-LoosePlan -Plan $loosePlan
 
 if (-not $Apply) {
-    $answer = (Read-Host 'Apply? (y/N)').Trim().ToLowerInvariant()
-    if ($answer -ne 'y') {
-        Write-Host 'Aborted; nothing was written.'
-        exit 0
-    }
-}
-
-if ($Delete) {
-    Write-Host 'Delete preview (robocopy /MIR /L):'
-    Invoke-MirrorPreview -Jobs $jobs -SourceRoot $Source -SourcePopulated $sourcePopulated `
-        -DriveRootValue $DriveRoot -MarkerName $Marker -MirrorMode $true
-    Show-StaleTargetEntries -StaleEntries $staleTargetEntries
-    $answer = (Read-Host 'Delete extraneous files on the USB drive? (y/N)').Trim().ToLowerInvariant()
-    if ($answer -ne 'y') {
-        Write-Host 'Aborted; nothing was deleted or written.'
-        exit 0
-    }
+    Write-Host 'Dry-run complete; nothing was written. Rerun with -Apply to apply.'
+    exit 0
 }
 
 $success = Invoke-MirrorApply -Jobs $jobs -SourceRoot $Source -SourcePopulated $sourcePopulated `
     -DeleteSourceSafe $deleteSourceSafe -DriveRootValue $DriveRoot -TargetRoot $TargetRoot `
-    -MarkerName $Marker -MirrorMode $Delete
+    -MarkerName $Marker -MirrorMode $mirrorMode
 if (-not $success) {
     Write-Host 'Mirror finished with robocopy errors.'
     exit 1
 }
-if ($Delete -and $staleTargetEntries.Count -gt 0) {
+if ($mirrorMode -and $staleTargetEntries.Count -gt 0) {
     Remove-StaleTargetEntries -TargetRootValue $TargetRoot -StaleEntries $staleTargetEntries
+}
+if (-not (Invoke-LoosePlanApply -Plan $loosePlan -TargetRootValue $TargetRoot)) {
+    Write-Host 'Mirror finished with loose-file errors.'
+    exit 1
 }
 Write-Host 'Mirror finished successfully.'
 exit 0
