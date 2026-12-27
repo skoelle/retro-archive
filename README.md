@@ -507,7 +507,7 @@ the **USB mirror** filter **All** / **Included** / **Excluded** in `/archive` an
 
 The archive is mirrored manually to an exFAT USB drive on a Windows PC with
 `scripts/usb-mirror.ps1` and the interactive `usb-mirror-tool*.cmd` launchers
-(PowerShell 5.1 and robocopy, no WSL, Bash or rsync). The tool reads `Local`, `Cloud` and
+(PowerShell 5.1, no WSL, Bash, rsync or robocopy dependency). The tool reads `Local`, `Cloud` and
 the USB target in one pass with progress, shows aggregate copy/delete counts and entry
 lists, and applies only after one confirmation. By default it merges `Local` and `Cloud`
 (`-Overlay all`) and includes deletions; use `-Overlay local` or `-Overlay cloud` for one
@@ -592,8 +592,9 @@ All launchers use the same review flow below. The older `usb-mirror.cmd`,
   returns to the menu. No file-level list is shown.
 - **Apply:** `[A]` asks once (`Apply N copy entries and M delete entries? (y/N)`), then
   deletes first (stale entries and extra target files/folders, freeing space), copies
-  only changed entries with robocopy `/E`, and updates loose files. No second analysis or
-  preview pass runs. `[Q]` aborts without writing.
+  only the planned changed files with a data-only stream copy, creates needed folders,
+  and updates loose files in the same unified copy pass. No second analysis or preview
+  pass runs. `[Q]` aborts without writing.
 - **Non-interactive CLI:** `-Apply` performs the same analysis and apply without prompts;
   omitting both `-Apply` and `-Interactive` prints only the analysis and writes nothing.
   The default mirror mode includes deletions; `-NoDelete` switches to copy/update only.
@@ -619,8 +620,8 @@ All launchers use the same review flow below. The older `usb-mirror.cmd`,
   loose scanning skips `_`/`.` directories. Other nested folders inside entries (such as
   `__MACOSX`, `_extras`, or a nested `#recycle`) are copied. At the USB drive root,
   `System Volume Information` and `$RECYCLE.BIN` remain excluded by full path (harmless
-  outside the target folder). The marker is protected with `/XF`; symlinks and junctions
-  are not copied.
+  outside the target folder). Symlinks and reparse points are skipped; the marker is
+  never touched.
 - **Special filenames:** relative paths are built directly from directory-enumeration
   items without passing child names through `Path.GetFullPath`; individual unreadable
   files increment a scan-warning counter instead of aborting the whole directory.
@@ -629,11 +630,12 @@ All launchers use the same review flow below. The older `usb-mirror.cmd`,
   target deletion retries with extended-length `\\?\` paths, and the summary shows
   `Scan warnings: N` when any item could not be inspected. Such metadata files can be
   removed manually from the source archive; game content does not depend on them.
-- **Robocopy:** changed entries are copied with `/E`, `/FFT`, `/XJ`, `/R:1`, `/W:1`,
-  `/DCOPY:T`, `/COPY:DT`, `/NP`, `/XD` and `/XF <marker>`; `/COPY:DT` copies data and
-  timestamps without source attributes (avoids exFAT error 87 on SMB flags). Exit codes
-  0 to 7 are success, 8 or higher is a failure and exits non-zero. Loose files are
-  verified by size and timestamp and copied with preserved last-write time.
+- **Copy engine:** files are copied with a data-only `FileStream` stream copy (no
+  robocopy, no source attributes, no alternate data streams or SMB sparse/offline flags),
+  then the destination `LastWriteTimeUtc` is set best-effort; if a timestamp cannot be
+  applied the file data remains copied and a warning is shown. Only files whose size or
+  timestamp differs are copied, with unified progress (`Copying files: x/y (%), bytes`),
+  per-file warnings and a non-zero exit if any file fails.
 - `-Drive <letter>`, `-Marker <name>`, `-Source <path>`, `-CloudSource <path>` and
   `-TargetFolder <name>` configure drive, marker, local source, cloud source and target
   folder. `-TargetFolder` must be a simple folder name without path separators,
@@ -679,10 +681,10 @@ Use a temporary test folder as `<archive-root>` and an expendable exFAT USB driv
 ## Troubleshooting
 
 Robocopy error 87 (`Falscher Parameter` / invalid parameter) while changing file
-attributes on the USB mirror means the source file carried an attribute exFAT cannot
-store (for example sparse, offline or compressed). The mirror uses `/COPY:DT`, so data
-and timestamps are copied without source attributes; update `_tools\usb-mirror.ps1` via
-the container if you still see this error.
+attributes on the USB mirror is avoided by the current data-only copy engine: file data
+is streamed without copying source attributes and the timestamp is applied best-effort.
+If you still see that message, an older `_tools\usb-mirror.ps1` is running; update the
+container so the managed script is synchronized.
 
 If aria2 is unreachable while a queued job is being started, the worker marks the job
 `failed` with the error text. The same URL can be submitted again afterwards, because

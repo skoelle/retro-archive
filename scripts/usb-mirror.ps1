@@ -43,6 +43,75 @@ function Format-PathForDisplay {
     return $Value.Replace("`r", '\r').Replace("`n", '\n').Replace("`t", '\t')
 }
 
+function Initialize-NativeHelpers {
+    if (-not ('RetroArchiveNative' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+public static class RetroArchiveNative {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern bool DeleteFileW(string lpFileName);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern bool RemoveDirectoryW(string lpPathName);
+
+    public static bool CopyFileDataOnly(string source, string destination, long lastWriteTicks, bool setTimestamp) {
+        using (var src = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1048576, FileOptions.SequentialScan))
+        using (var dst = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, 1048576, FileOptions.SequentialScan)) {
+            src.CopyTo(dst, 1048576);
+        }
+        if (setTimestamp) {
+            try {
+                File.SetLastWriteTimeUtc(destination, new DateTime(lastWriteTicks, DateTimeKind.Utc));
+                return true;
+            } catch {
+                return false;
+            }
+        }
+        return true;
+    }
+}
+'@
+    }
+}
+
+function Copy-FileDataOnly {
+    param(
+        [string]$Source,
+        [string]$Destination,
+        [object]$LastWriteTimeUtc = $null
+    )
+    try {
+        Initialize-NativeHelpers
+        $parent = Split-Path -Parent $Destination
+        if (-not (Test-Path -LiteralPath $parent -PathType Container)) {
+            [System.IO.Directory]::CreateDirectory($parent) | Out-Null
+        }
+        if (Test-Path -LiteralPath $Destination -PathType Container) {
+            throw 'destination is a folder'
+        }
+        $setTimestamp = $false
+        $ticks = [int64]0
+        if ($LastWriteTimeUtc -is [datetime]) {
+            $ticks = ([datetime]$LastWriteTimeUtc).ToUniversalTime().Ticks
+            $setTimestamp = $true
+        } else {
+            $info = Get-Item -LiteralPath $Source -ErrorAction Stop
+            $ticks = ([datetime]$info.LastWriteTimeUtc).ToUniversalTime().Ticks
+            $setTimestamp = $true
+        }
+        $timestampOk = [RetroArchiveNative]::CopyFileDataOnly($Source, $Destination, $ticks, $setTimestamp)
+        if ($setTimestamp -and -not $timestampOk) {
+            Write-Warning ("Copied file but could not set last-write time: " + (Format-PathForDisplay $Destination))
+        }
+        return $true
+    } catch {
+        Write-Warning ("Cannot copy " + (Format-PathForDisplay $Source) + " -> " +
+            (Format-PathForDisplay $Destination) + ": " + $_.Exception.Message)
+        return $false
+    }
+}
+
 function Remove-FileRobust {
     param([string]$Path)
     try {
@@ -61,18 +130,7 @@ function Remove-FileRobust {
         $extended = '\\?\' + $extended
     }
     try {
-        if (-not ('RetroArchiveNative' -as [type])) {
-            Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-public static class RetroArchiveNative {
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    public static extern bool DeleteFileW(string lpFileName);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    public static extern bool RemoveDirectoryW(string lpPathName);
-}
-'@
-        }
+        Initialize-NativeHelpers
         if ([RetroArchiveNative]::DeleteFileW($extended)) {
             return $true
         }
@@ -207,65 +265,6 @@ function Get-ArchiveEntries {
         }
     }
     return $results.ToArray()
-}
-
-function Get-ArchiveRootExcludes {
-    param([string]$SourceRoot)
-    $excludes = New-Object System.Collections.Generic.List[string]
-    $excludes.Add((Join-Path $SourceRoot '#recycle'))
-    try {
-        $children = @([System.IO.Directory]::GetDirectories($SourceRoot))
-    } catch {
-        Write-Warning "Cannot list archive root for exclusions: $($_.Exception.Message)"
-        return $excludes.ToArray()
-    }
-    foreach ($childPath in ($children | Sort-Object)) {
-        $childInfo = New-Object System.IO.DirectoryInfo($childPath)
-        if ($childInfo.Name.StartsWith('_')) {
-            $excludes.Add($childPath)
-        }
-    }
-    return $excludes.ToArray()
-}
-
-function Get-DriveRootExcludes {
-    param([string]$DriveRootValue)
-    return @(
-        (Join-Path $DriveRootValue 'System Volume Information'),
-        (Join-Path $DriveRootValue '$RECYCLE.BIN')
-    )
-}
-
-function Format-RobocopyResult {
-    param([int]$Code, [bool]$DryRun)
-    $mode = if ($DryRun) { 'dry-run' } else { 'apply' }
-    if ($Code -ge 8) {
-        $reasons = @()
-        if ($Code -band 8) {
-            $reasons += 'some files or directories could not be copied'
-        }
-        if ($Code -band 16) {
-            $reasons += 'serious error'
-        }
-        if ($reasons.Count -eq 0) {
-            $reasons += 'robocopy reported a failure'
-        }
-        return "Robocopy failed (exit code $Code, $mode): $($reasons -join '; ')."
-    }
-    if ($Code -eq 0) {
-        return "Robocopy succeeded (exit code 0, $mode): no files copied or extra files found."
-    }
-    $parts = @()
-    if ($Code -band 1) {
-        $parts += 'files copied (or would be copied)'
-    }
-    if ($Code -band 2) {
-        $parts += 'extra files or directories detected'
-    }
-    if ($Code -band 4) {
-        $parts += 'mismatched files or directories detected'
-    }
-    return "Robocopy succeeded (exit code $Code, $mode): $($parts -join ', ')."
 }
 
 function Test-SourceLooksPopulated {
@@ -837,58 +836,6 @@ function New-LooseMirrorPlan {
     }
 }
 
-function Invoke-LooseCopyPlan {
-    param([object]$Plan, [string]$TargetRootValue)
-    if ($null -eq $Plan) {
-        return $true
-    }
-    $failed = $false
-    try {
-        if (-not (Test-Path -LiteralPath $TargetRootValue -PathType Container)) {
-            [System.IO.Directory]::CreateDirectory($TargetRootValue) | Out-Null
-        }
-    } catch {
-        Write-Host ("ERROR: cannot create target root: " + $_.Exception.Message)
-        return $false
-    }
-    foreach ($dir in @($Plan.Directories | Sort-Object -Property Depth)) {
-        $destination = Join-Path $TargetRootValue $dir.RelativePath
-        try {
-            if (-not (Test-Path -LiteralPath $destination -PathType Container)) {
-                [System.IO.Directory]::CreateDirectory($destination) | Out-Null
-            }
-        } catch {
-            Write-Host ("ERROR: cannot create loose folder " + $dir.RelativePath + ": " + $_.Exception.Message)
-            $failed = $true
-        }
-    }
-    foreach ($file in @($Plan.CopyFiles)) {
-        try {
-            $destination = $file.Destination
-            $parent = Split-Path -Parent $destination
-            if (-not (Test-Path -LiteralPath $parent -PathType Container)) {
-                [System.IO.Directory]::CreateDirectory($parent) | Out-Null
-            }
-            if (Test-Path -LiteralPath $destination -PathType Container) {
-                throw 'destination is a folder'
-            }
-            if ($file.LastWriteTimeUtc -is [datetime]) {
-                $lastWrite = [datetime]$file.LastWriteTimeUtc
-            } else {
-                $sourceInfo = Get-Item -LiteralPath $file.FullName -ErrorAction Stop
-                $lastWrite = [datetime]$sourceInfo.LastWriteTimeUtc
-            }
-            [System.IO.File]::Copy($file.FullName, $destination, $true)
-            [System.IO.File]::SetLastWriteTimeUtc($destination, $lastWrite)
-            Write-Host ("Loose copied: " + $file.RelativePath)
-        } catch {
-            Write-Host ("ERROR: loose copy failed for " + $file.RelativePath + ": " + $_.Exception.Message)
-            $failed = $true
-        }
-    }
-    return (-not $failed)
-}
-
 function Invoke-LooseDeletePlan {
     param([object]$Plan, [string]$TargetRootValue)
     if ($null -eq $Plan) {
@@ -1114,107 +1061,6 @@ function Show-DriveCandidates {
     }
 }
 
-function Invoke-RobocopyRun {
-    param(
-        [string]$SourcePath,
-        [string]$DestinationPath,
-        [string]$MarkerName,
-        [string[]]$DirectoryExcludes,
-        [bool]$MirrorMode,
-        [bool]$ListOnly
-    )
-    $options = New-Object System.Collections.Generic.List[string]
-    if ($MirrorMode) {
-        $options.Add('/MIR')
-    } else {
-        $options.Add('/E')
-    }
-    foreach ($option in @('/FFT', '/XJ', '/R:1', '/W:1', '/DCOPY:T', '/COPY:DT', '/NP')) {
-        $options.Add($option)
-    }
-    if ($DirectoryExcludes.Count -gt 0) {
-        $options.Add('/XD')
-        foreach ($excluded in $DirectoryExcludes) {
-            $options.Add($excluded)
-        }
-    }
-    $options.Add('/XF')
-    $options.Add($MarkerName)
-    if ($ListOnly) {
-        $options.Add('/L')
-    }
-    $argumentArray = $options.ToArray()
-    & robocopy.exe $SourcePath $DestinationPath @argumentArray | ForEach-Object { Write-Host $_ }
-    $exitCode = $LASTEXITCODE
-    Write-Host (Format-RobocopyResult -Code $exitCode -DryRun $ListOnly)
-    return [int]$exitCode
-}
-
-function Invoke-MirrorPreview {
-    param(
-        [object[]]$Jobs,
-        [string]$SourceRoot,
-        [bool]$SourcePopulated,
-        [string]$DriveRootValue,
-        [string]$MarkerName,
-        [bool]$MirrorMode
-    )
-    $failed = $false
-    foreach ($job in $Jobs) {
-        Assert-SafeToWrite -SourcePath $SourceRoot -DriveRootValue $DriveRootValue `
-            -MarkerName $MarkerName -SourcePopulated $SourcePopulated
-        if (-not (Test-Path -LiteralPath $job.Source -PathType Container)) {
-            throw "Source is not available: $($job.Source)"
-        }
-        $code = Invoke-RobocopyRun -SourcePath $job.Source -DestinationPath $job.Destination `
-            -MarkerName $MarkerName -DirectoryExcludes $job.DirectoryExcludes `
-            -MirrorMode $MirrorMode -ListOnly $true
-        if ($code -ge 8) {
-            $failed = $true
-        }
-    }
-    if ($failed) {
-        throw 'Robocopy preview failed with exit code 8 or higher.'
-    }
-}
-
-function Invoke-MirrorApply {
-    param(
-        [object[]]$Jobs,
-        [string]$SourceRoot,
-        [bool]$SourcePopulated,
-        [bool]$DeleteSourceSafe,
-        [string]$DriveRootValue,
-        [string]$TargetRoot,
-        [string]$MarkerName,
-        [bool]$MirrorMode
-    )
-    if ($MirrorMode -and -not $DeleteSourceSafe) {
-        throw 'Mirror refused: source looks empty (no meta.yaml entries and an empty _inbound folder).'
-    }
-    if (-not (Test-Path -LiteralPath $TargetRoot -PathType Container)) {
-        [System.IO.Directory]::CreateDirectory($TargetRoot) | Out-Null
-    }
-    $failed = $false
-    foreach ($job in $Jobs) {
-        Assert-SafeToWrite -SourcePath $SourceRoot -DriveRootValue $DriveRootValue `
-            -MarkerName $MarkerName -SourcePopulated $SourcePopulated
-        if (-not (Test-Path -LiteralPath $job.Source -PathType Container)) {
-            throw "Source is not available: $($job.Source)"
-        }
-        if (-not (Test-Path -LiteralPath $job.Destination -PathType Container)) {
-            [System.IO.Directory]::CreateDirectory($job.Destination) | Out-Null
-        }
-        $code = Invoke-RobocopyRun -SourcePath $job.Source -DestinationPath $job.Destination `
-            -MarkerName $MarkerName -DirectoryExcludes $job.DirectoryExcludes `
-            -MirrorMode $MirrorMode -ListOnly $false
-        if ($code -ge 8) {
-            $failed = $true
-        }
-    }
-    return (-not $failed)
-}
-
 if ([string]::IsNullOrWhiteSpace($Source)) {
     if ([string]::IsNullOrWhiteSpace($PSScriptRoot)) {
         throw 'Cannot determine the script folder; pass -Source explicitly.'
@@ -1347,8 +1193,6 @@ if ($UsbOnly -and $includedEntries.Count -eq 0) {
     exit 0
 }
 
-$driveRootExcludes = @(Get-DriveRootExcludes -DriveRootValue $DriveRoot)
-$alwaysExcludes = @('@eaDir')
 $loosePlan = $null
 $activity = 'Analyzing USB mirror'
 
@@ -1379,7 +1223,8 @@ foreach ($entry in @($excludedEntries)) {
 }
 
 $copyRows = New-Object System.Collections.Generic.List[object]
-$copyJobs = New-Object System.Collections.Generic.List[object]
+$copyFileOps = New-Object System.Collections.Generic.List[object]
+$copyDirOps = New-Object System.Collections.Generic.List[object]
 $deleteRows = New-Object System.Collections.Generic.List[object]
 $entryDeleteFiles = New-Object System.Collections.Generic.List[string]
 $entryDeleteDirs = New-Object System.Collections.Generic.List[object]
@@ -1403,6 +1248,8 @@ foreach ($key in @($sourceScans.Keys | Sort-Object)) {
     $copyBytes = [int64]0
     $newCount = 0
     $updateCount = 0
+    $entryCopyDest = Join-Path $TargetRoot $entry.RelativePath
+    $entryCopyFileOps = New-Object System.Collections.Generic.List[object]
     foreach ($fileKey in @($sourceFiles.Keys | Sort-Object)) {
         $sourceFile = $sourceFiles[$fileKey]
         $needsCopy = $true
@@ -1421,6 +1268,13 @@ foreach ($key in @($sourceScans.Keys | Sort-Object)) {
         if ($needsCopy) {
             $copyFileCount++
             $copyBytes += $sourceFile.Length
+            $entryCopyFileOps.Add([pscustomobject]@{
+                Source = $sourceFile.FullName
+                Destination = Join-Path $entryCopyDest $sourceFile.RelativePath
+                RelativePath = $entry.RelativePath + '\' + $sourceFile.RelativePath
+                Length = $sourceFile.Length
+                LastWriteTimeUtc = $sourceFile.LastWriteTimeUtc
+            })
         }
     }
     $newDirectory = $false
@@ -1439,11 +1293,18 @@ foreach ($key in @($sourceScans.Keys | Sort-Object)) {
             NewCount = $newCount
             UpdateCount = $updateCount
         })
-        $copyJobs.Add([pscustomobject]@{
-            Source = $entry.FullName
-            Destination = Join-Path $TargetRoot $entry.RelativePath
-            DirectoryExcludes = @($alwaysExcludes + $driveRootExcludes)
-        })
+        foreach ($op in $entryCopyFileOps) {
+            $copyFileOps.Add($op)
+        }
+        foreach ($dirKey in @($sourceDirs.Keys | Sort-Object)) {
+            if (-not $targetDirs.ContainsKey($dirKey)) {
+                $dirInfo = $sourceDirs[$dirKey]
+                $copyDirOps.Add([pscustomobject]@{
+                    Destination = Join-Path $entryCopyDest $dirInfo.RelativePath
+                    Depth = $dirInfo.Depth
+                })
+            }
+        }
     }
     if ($mirrorMode -and $targetExists) {
         $deleteFileCount = 0
@@ -1523,6 +1384,21 @@ if (-not $UsbOnly) {
                 UpdateCount = 0
             })
         }
+    }
+    foreach ($file in @($loosePlan.CopyFiles)) {
+        $copyFileOps.Add([pscustomobject]@{
+            Source = $file.FullName
+            Destination = $file.Destination
+            RelativePath = '(loose files)\' + $file.RelativePath
+            Length = $file.Length
+            LastWriteTimeUtc = $file.LastWriteTimeUtc
+        })
+    }
+    foreach ($dir in @($loosePlan.Directories)) {
+        $copyDirOps.Add([pscustomobject]@{
+            Destination = Join-Path $TargetRoot $dir.RelativePath
+            Depth = $dir.Depth
+        })
     }
     if ($mirrorMode) {
         $staleLooseFiles = @($loosePlan.StaleFiles)
@@ -1692,26 +1568,45 @@ try {
         }
     }
 
-    $currentStep = 'copy changed entries'
-    if ($copyJobs.Count -gt 0) {
-        Write-Host ("Copying changed entries ({0})..." -f $copyJobs.Count)
-        $success = Invoke-MirrorApply -Jobs $copyJobs.ToArray() -SourceRoot $Source -SourcePopulated $sourcePopulated `
-            -DeleteSourceSafe $deleteSourceSafe -DriveRootValue $DriveRoot -TargetRoot $TargetRoot `
-            -MarkerName $Marker -MirrorMode $false
-        if (-not $success) {
-            Write-Host 'Mirror finished with robocopy errors.'
-            exit 1
+    $currentStep = 'copy files'
+    if ($copyDirOps.Count -gt 0) {
+        foreach ($dir in @($copyDirOps | Sort-Object -Property Depth)) {
+            try {
+                if (-not (Test-Path -LiteralPath $dir.Destination -PathType Container)) {
+                    [System.IO.Directory]::CreateDirectory($dir.Destination) | Out-Null
+                }
+            } catch {
+                Write-Warning ("Cannot create folder " + (Format-PathForDisplay $dir.Destination) +
+                    ": " + $_.Exception.Message)
+                throw
+            }
         }
     }
-    $currentStep = 'copy loose files'
-    if ($null -ne $loosePlan) {
-        $looseCopyCount = @($loosePlan.CopyFiles).Count + @($loosePlan.Directories).Count
-        if ($looseCopyCount -gt 0) {
-            Write-Host ("Copying loose files/folders ({0})..." -f $looseCopyCount)
-            if (-not (Invoke-LooseCopyPlan -Plan $loosePlan -TargetRootValue $TargetRoot)) {
-                Write-Host 'Mirror finished with loose-file errors.'
-                exit 1
+    if ($copyFileOps.Count -gt 0) {
+        Write-Host ("Copying files ({0} files, {1})..." -f $copyFileOps.Count, (Format-Bytes $totalCopyBytes))
+        $copyIndex = 0
+        $copyFailed = 0
+        $copiedBytes = [int64]0
+        foreach ($file in $copyFileOps) {
+            $copyIndex++
+            if (Copy-FileDataOnly -Source $file.Source -Destination $file.Destination -LastWriteTimeUtc $file.LastWriteTimeUtc) {
+                $copiedBytes += [int64]$file.Length
+            } else {
+                $copyFailed++
             }
+            if (($copyIndex % 25) -eq 0 -or $copyIndex -eq $copyFileOps.Count) {
+                $percent = [int][Math]::Floor(($copyIndex * 100.0) / $copyFileOps.Count)
+                if ($percent -gt 100) {
+                    $percent = 100
+                }
+                $status = "Copying files: {0}/{1} ({2}%), {3}" -f $copyIndex, $copyFileOps.Count, $percent, (Format-Bytes ([int64]$copiedBytes))
+                Write-Progress -Activity 'USB mirror apply' -Status $status -PercentComplete $percent
+            }
+        }
+        Write-Progress -Activity 'USB mirror apply' -Completed
+        if ($copyFailed -gt 0) {
+            Write-Host ("Mirror finished with copy errors: {0} of {1} files failed." -f $copyFailed, $copyFileOps.Count)
+            exit 1
         }
     }
 } catch {

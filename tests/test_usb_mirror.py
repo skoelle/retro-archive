@@ -131,7 +131,7 @@ def test_entry_lists_and_single_apply_confirmation():
     assert "Apply cancelled." in PS1
 
 
-def test_apply_deletes_first_then_copies_changed_entries_and_loose_files():
+def test_apply_deletes_first_then_copies_planned_files():
     delete_stale = PS1.index(
         "Remove-StaleTargetEntries -TargetRootValue $TargetRoot "
         "-StaleEntries $staleTargetEntries.ToArray()"
@@ -141,82 +141,25 @@ def test_apply_deletes_first_then_copies_changed_entries_and_loose_files():
         "-Directories $entryDeleteDirs.ToArray()"
     )
     delete_loose = PS1.index("Invoke-LooseDeletePlan -Plan $loosePlan -TargetRootValue $TargetRoot")
-    copy_entries = PS1.index("Invoke-MirrorApply -Jobs $copyJobs.ToArray()")
-    copy_loose = PS1.index("Invoke-LooseCopyPlan -Plan $loosePlan -TargetRootValue $TargetRoot")
-    assert delete_stale < delete_entry < delete_loose < copy_entries < copy_loose
-    assert "-MirrorMode $false" in PS1
+    copy_files = PS1.index("$currentStep = 'copy files'")
+    copy_call = PS1.index("Copy-FileDataOnly -Source $file.Source")
+    assert delete_stale < delete_entry < delete_loose < copy_files < copy_call
+    assert "Copying files ({0} files, {1})..." in PS1
     assert "Deleting stale target entries" in PS1
-    assert "Copying changed entries" in PS1
-    assert "Copying loose files/folders" in PS1
+    assert "Deleting extra entry files/folders" in PS1
     assert "ERROR during mirror apply [" in PS1
     assert "Mirror finished successfully." in PS1
 
-
-def test_robocopy_options_and_exclusions():
-    for option in (
-        "/E",
-        "/FFT",
-        "/XJ",
-        "/R:1",
-        "/W:1",
-        "/DCOPY:T",
-        "/COPY:DT",
-        "/NP",
-        "/XD",
-        "/XF",
-        "/L",
-    ):
-        assert f"'{option}'" in PS1
-    assert "/COPY:DAT" not in PS1
-    assert "$options.Add('_*')" not in PS1
-    assert "'_*'" not in PS1
-    assert "function Get-ArchiveRootExcludes" in PS1
-    assert "Join-Path $SourceRoot '@eaDir'" not in PS1
-    assert "Join-Path $SourceRoot '#recycle'" in PS1
-    assert "$childInfo.Name.StartsWith('_')" in PS1
-    assert "$excludes.Add($childPath)" in PS1
-    assert "if ($DirectoryExcludes.Count -gt 0)" in PS1
-    assert "foreach ($excluded in $DirectoryExcludes)" in PS1
-    assert "$options.Add($excluded)" in PS1
-    assert "$driveRootExcludes = @(Get-DriveRootExcludes -DriveRootValue $DriveRoot)" in PS1
-    assert "$alwaysExcludes = @('@eaDir')" in PS1
-    assert "DirectoryExcludes = @($alwaysExcludes + $driveRootExcludes)" in PS1
-    assert "$options.Add($MarkerName)" in PS1
-    assert "if ($MirrorMode) {" in PS1
-
-
-def test_drive_root_system_directories_are_excluded():
-    assert "function Get-DriveRootExcludes" in PS1
-    assert "Join-Path $DriveRootValue 'System Volume Information'" in PS1
-    assert "Join-Path $DriveRootValue '$RECYCLE.BIN'" in PS1
-    assert "$driveRootExcludes = @(Get-DriveRootExcludes -DriveRootValue $DriveRoot)" in PS1
-    assert "DirectoryExcludes = @($alwaysExcludes + $driveRootExcludes)" in PS1
-
-
-def test_ea_dir_excluded_everywhere_and_recycle_only_at_root():
-    assert "Join-Path $SourceRoot '@eaDir'" not in PS1
-    assert "$excludes.Add((Join-Path $SourceRoot '@eaDir'))" not in PS1
-    assert "$alwaysExcludes = @('@eaDir')" in PS1
-    assert "DirectoryExcludes = @($alwaysExcludes + $driveRootExcludes)" in PS1
-    assert "$excludes.Add((Join-Path $SourceRoot '#recycle'))" in PS1
-    assert "'_*'" not in PS1
-    assert "if ($ExcludeEaDir -and $dirInfo.Name -eq '@eaDir')" in PS1
-
-
-def test_xd_receives_bare_ea_dir_and_root_only_underscore_paths():
-    assert "$alwaysExcludes = @('@eaDir')" in PS1
-    assert "$options.Add('/XD')" in PS1
-    assert "foreach ($excluded in $DirectoryExcludes)" in PS1
-    assert "$options.Add($excluded)" in PS1
-    root_start = PS1.index("function Get-ArchiveRootExcludes {")
-    root_end = PS1.index("\n}\n", root_start) + 3
-    root_block = PS1[root_start:root_end]
-    assert "$childInfo.Name.StartsWith('_')" in root_block
-    assert "$excludes.Add($childPath)" in root_block
-    assert "Join-Path $SourceRoot '@eaDir'" not in root_block
-    assert "Join-Path $SourceRoot '#recycle'" in root_block
-    assert "'_*'" not in PS1
-
+def test_data_only_copy_uses_streams_without_robocopy():
+    assert "function Copy-FileDataOnly" in PS1
+    assert "function Initialize-NativeHelpers" in PS1
+    assert "public static bool CopyFileDataOnly" in PS1
+    assert "new FileStream(source" in PS1
+    assert "new FileStream(destination" in PS1
+    assert "src.CopyTo(dst, 1048576)" in PS1
+    assert "File.SetLastWriteTimeUtc(destination" in PS1
+    assert "robocopy" not in PS1.lower()
+    assert "File.SetAttributes" not in PS1
 
 def test_target_on_source_drive_or_overlapping_paths_is_refused():
     assert "function Assert-TargetDisjoint" in PS1
@@ -235,24 +178,18 @@ def test_target_on_source_drive_or_overlapping_paths_is_refused():
 
 def test_mirror_mode_is_wired_to_default_delete_and_nodelete_opt_out():
     assert "$mirrorMode = (-not $NoDelete)" in PS1
-    assert "-MirrorMode $false" in PS1
-    assert "if ($mirrorMode) {" in PS1
     assert "if ($mirrorMode -and -not $deleteSourceSafe)" in PS1
     assert "if ($mirrorMode -and $targetExists)" in PS1
-    assert "Assert-SafeToWrite -SourcePath $SourceRoot" in PS1
+    assert "Assert-SafeToWrite -SourcePath $Source -DriveRootValue $DriveRoot" in PS1
     assert "if (-not $NoDelete)" not in PS1
 
-
-def test_robocopy_exit_code_handling():
-    assert "function Format-RobocopyResult" in PS1
-    assert "$Code -ge 8" in PS1
-    assert "Robocopy failed (exit code $Code" in PS1
-    assert "$Code -band 1" in PS1
-    assert "$Code -band 2" in PS1
-    assert "$Code -band 4" in PS1
-    assert "$LASTEXITCODE" in PS1
-    assert "exit 1" in PS1
-
+def test_copy_progress_and_error_handling():
+    assert "Copying files: {0}/{1} ({2}%), {3}" in PS1
+    assert "Write-Progress -Activity 'USB mirror apply'" in PS1
+    assert "copyFailed++" in PS1
+    assert "Mirror finished with copy errors: {0} of {1} files failed." in PS1
+    assert "ERROR during mirror apply [" in PS1
+    assert "Mirror finished successfully." in PS1
 
 def test_no_usb_marker_uses_simple_top_level_text_match():
     assert "function Test-MetaNoUsbTrue" in PS1
@@ -286,19 +223,21 @@ def test_target_folder_validates_simple_and_reserved_names():
     assert "reserved Windows device name" in PS1
 
 
-def test_target_paths_stay_below_target_folder_and_create_only_on_apply():
+def test_target_paths_stay_below_target_folder_and_copy_on_apply():
     assert "$TargetRoot = Join-Path $DriveRoot $TargetFolder" in PS1
     assert "Assert-TargetDisjoint -SourcePath $Source -TargetPath $TargetRoot" in PS1
     assert "Join-Path $TargetRoot $entry.RelativePath" in PS1
     assert "Destination = $DriveRoot" not in PS1
     assert "Join-Path $DriveRoot $entry.RelativePath" not in PS1
     assert "Join-Path $DriveRootValue $MarkerName" in PS1
-    apply_start = PS1.index("function Invoke-MirrorApply {")
-    apply_end = PS1.index("\n}\n", apply_start) + 3
-    apply_block = PS1[apply_start:apply_end]
-    assert "Test-Path -LiteralPath $TargetRoot -PathType Container" in apply_block
-    assert "[System.IO.Directory]::CreateDirectory($TargetRoot)" in apply_block
-
+    start = PS1.index("$currentStep = 'copy files'")
+    end = PS1.index("} catch {\n    $line", start)
+    block = PS1[start:end]
+    assert "Copying files" in block
+    assert "Copy-FileDataOnly -Source $file.Source" in block
+    assert "CreateDirectory($dir.Destination)" in block
+    copy_helper = PS1[PS1.index("function Copy-FileDataOnly {") : PS1.index("function Remove-FileRobust {")]
+    assert "Directory]::CreateDirectory($parent)" in copy_helper
 
 def test_drive_listing_filters_network_system_and_source_drives():
     assert "function Get-EligibleDriveIds" in PS1
@@ -369,8 +308,7 @@ def test_archive_scan_is_computed_once_and_reused():
         "Test-SourceLooksPopulated",
         "Test-DeleteSourceSafe",
         "Assert-SafeToWrite",
-        "Invoke-MirrorPreview",
-        "Invoke-MirrorApply",
+        "Copy-FileDataOnly",
     ):
         start = PS1.index(f"function {name} {{")
         block = PS1[start:]
@@ -380,14 +318,9 @@ def test_archive_scan_is_computed_once_and_reused():
         assert "Get-ArchiveEntries" not in block, name
     assert "param([string]$SourcePath, [bool]$HasEntries)" in PS1
     assert "[bool]$SourcePopulated" in PS1
-    assert "[bool]$DeleteSourceSafe" in PS1
     assert "$sourcePopulated = Test-SourceLooksPopulated -SourcePath $Source -HasEntries $hasEntries" in PS1
     assert "$deleteSourceSafe = Test-DeleteSourceSafe -SourcePath $Source -HasEntries $hasEntries" in PS1
-    assert "-SourcePopulated $sourcePopulated" in PS1
-    assert "-DeleteSourceSafe $deleteSourceSafe" in PS1
-    assert "if ($MirrorMode -and -not $DeleteSourceSafe)" in PS1
-    assert "Assert-SafeToWrite -SourcePath $SourceRoot -DriveRootValue $DriveRootValue" in PS1
-
+    assert "Assert-SafeToWrite -SourcePath $Source -DriveRootValue $DriveRoot" in PS1
 
 def test_mode_launcher_cmd_files_start_interactive_tool_and_pause():
     expected = {
@@ -509,7 +442,7 @@ def test_overlay_modes_merge_roots_and_abort_on_conflicts():
     assert "Analyzing overlay: $Overlay; mode: $modeLabel" in PS1
     assert "function Get-LooseTree" in PS1
     assert "function New-LooseMirrorPlan" in PS1
-    assert "function Invoke-LooseCopyPlan" in PS1
+    assert "function Copy-FileDataOnly" in PS1
     assert "function Invoke-LooseDeletePlan" in PS1
     assert "Loose file exists in both Local and Cloud" in PS1
     assert "Stale loose" not in PS1 or "stale loose" in PS1
@@ -528,8 +461,8 @@ def test_loose_files_are_planned_copied_and_removed_before_copies():
     assert "RelativePath = '(loose files)'" in PS1
     assert "Reason = 'stale loose files'" in PS1
     assert "Invoke-LooseDeletePlan -Plan $loosePlan -TargetRootValue $TargetRoot" in PS1
-    assert "Invoke-LooseCopyPlan -Plan $loosePlan -TargetRootValue $TargetRoot" in PS1
-    assert "function Invoke-LooseCopyPlan" in PS1
+    assert r"RelativePath = '(loose files)\' + $file.RelativePath" in PS1
+    assert "function Copy-FileDataOnly" in PS1
     assert "function Invoke-LooseDeletePlan" in PS1
     assert "Removed stale loose file" in PS1
 
@@ -568,14 +501,14 @@ def test_special_filenames_do_not_abort_directory_scan_and_delete_robustly():
     assert "Remove-FileRobust -Path $filePath" in PS1
     assert "Remove-DirectoryRobust -Path $entry.FullName" in PS1
 
-def test_loose_copy_plan_keeps_file_metadata_and_validates_datetime():
+def test_loose_copy_plan_keeps_file_metadata_and_copy_uses_it():
     start = PS1.index("function New-LooseMirrorPlan {")
-    end = PS1.index("function Invoke-LooseCopyPlan {", start)
+    end = PS1.index("function Invoke-LooseDeletePlan {", start)
     block = PS1[start:end]
     assert "Length = $file.Length" in block
     assert "LastWriteTimeUtc = $file.LastWriteTimeUtc" in block
     assert "Location = $file.Location" in block
-    assert "if ($file.LastWriteTimeUtc -is [datetime])" in PS1
-    assert "$lastWrite = [datetime]$file.LastWriteTimeUtc" in PS1
-    assert "$lastWrite = [datetime]$sourceInfo.LastWriteTimeUtc" in PS1
-    assert "[System.IO.File]::SetLastWriteTimeUtc($destination, $lastWrite)" in PS1
+    assert (
+        "Copy-FileDataOnly -Source $file.Source -Destination $file.Destination "
+        "-LastWriteTimeUtc $file.LastWriteTimeUtc"
+    ) in PS1
