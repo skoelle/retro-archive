@@ -378,7 +378,19 @@ main {
   min-width: 0;
 }
 
-.jobs-panel #job-list {
+.jobs-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.55rem;
+  margin-bottom: 0.75rem;
+}
+
+.jobs-heading h2 {
+  margin: 0;
+}
+
+.jobs-panel .jobs-scroll {
   max-height: 34rem;
   overflow-y: auto;
   padding-right: 0.25rem;
@@ -421,7 +433,7 @@ main {
 }
 
 .jobs-panel .jobs-toolbar {
-  margin-bottom: 0.45rem;
+  margin: 0;
 }
 
 .jobs-panel .jobs-toolbar .button {

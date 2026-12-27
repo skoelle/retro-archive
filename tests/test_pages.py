@@ -1864,6 +1864,9 @@ def test_hide_finished_and_restore_jobs_ui(sample_client):
     page = client.get("/")
     assert "Hide finished" in page.text
     assert "Show hidden" in page.text
+    heading = page.text.split('<div class="jobs-heading">', 1)[1].split('<div id="job-list"', 1)[0]
+    assert heading.index('id="latest-downloads-heading"') < heading.index("Hide finished")
+    assert heading.index("Hide finished") < heading.index("Show hidden")
     assert f'action="/jobs/{done["id"]}/hide"' in page.text
     assert "Pending Job" in page.text and "Failed Job" in page.text
 
@@ -1885,6 +1888,8 @@ def test_hide_finished_and_restore_jobs_ui(sample_client):
     assert "hidden" in shown.text
     assert "Restore" in shown.text
     assert "Back to visible jobs" in shown.text
+    heading = shown.text.split('<div class="jobs-heading">', 1)[1].split('<div id="job-list"', 1)[0]
+    assert heading.index('id="latest-downloads-heading"') < heading.index("Back to visible jobs")
 
     restored = client.post(
         f"/jobs/{done['id']}/unhide",

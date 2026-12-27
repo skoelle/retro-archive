@@ -67,6 +67,8 @@ def test_index_page(client):
         '<h2 id="latest-downloads-heading">Latest downloads</h2>'
     )
     assert layout.index('id="latest-downloads-heading"') < layout.index('id="job-list"')
+    heading = layout.split('<div class="jobs-heading">', 1)[1].split('<div id="job-list"', 1)[0]
+    assert heading.index('id="latest-downloads-heading"') < heading.index("Show hidden")
     assert "No downloads yet" in r.text
     assert "/static/vendor/htmx.min.js" in r.text
     assert 'hx-get="/partials/jobs"' in r.text

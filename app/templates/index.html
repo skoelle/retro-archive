@@ -155,16 +155,14 @@
       </form>
     </div>
 
-    <div class="jobs-panel">
-      <h2 id="latest-downloads-heading">Latest downloads</h2>
-      <div
-        id="job-list"
-        hx-get="/partials/jobs{% if show_hidden %}?show_hidden=1{% endif %}"
-        hx-trigger="every 5s"
-        hx-swap="innerHTML"
-      >
-        {% include "partials/jobs.html" %}
-      </div>
+    <div
+      class="jobs-panel"
+      id="jobs-panel"
+      hx-get="/partials/jobs{% if show_hidden %}?show_hidden=1{% endif %}"
+      hx-trigger="every 5s"
+      hx-swap="innerHTML"
+    >
+      {% include "partials/jobs.html" %}
     </div>
   </div>
 </section>
