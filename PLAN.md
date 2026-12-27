@@ -139,7 +139,9 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   and USB mirror `-Overlay all|local|cloud` (default merged) with `-CloudSource`.
   USB mirror workflow: one analysis pass, `-Apply` executes without prompts, mirror
   including deletions is default (`-NoDelete` opt-out), `-UsbOnly` cleans stale
-  unselected entries, and `-Overlay all` handles loose files/folders plus stale removal.
+  unselected entries, `-Overlay all` handles loose files/folders plus stale removal,
+  and fixed-mode `.cmd` launchers (`all`, `local`, `cloud`, `usbonly`, `analyze`) are
+  synchronized to `_tools/`.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -265,6 +267,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Complete device installations get their own group `12_Device_Installations` and kind `device_installation`.** Reason: emulator/tool installations with their game or data files (for example a macOS FS-UAE or MAME setup) are more than a device image but not a standalone game collection, so they belong under `<group>/<target_device>/<entry>` with an explicit required `target_device` and the emulated `platform` in metadata. Keeping the target device as level-2 folder makes installations easy to find without mixing them into `11_Device_Images`; category validation requires kind/group pairing and a safe target-device folder, platform edits stay in place while target-device changes relocate the entry.
 
 - **USB mirror uses one analysis pass and applies mirror-with-delete by default without interactive prompts.** Reason: the former workflow ran two separate robocopy `/L` previews and asked two `y/N` questions per sync, repeating long scans. One analysis pass (`/MIR /L` in default mirror mode or `/E /L` with `-NoDelete`) builds copy/update, stale-entry and loose-file tasks; without `-Apply` it only prints the plan, with `-Apply` it executes once without further prompts. `-UsbOnly` mirror mode removes stale target entries outside the current `usb: true` selection and aborts on empty selection; `-Overlay all` also mirrors loose files/folders outside entries and removes stale loose target items. This supersedes the earlier dry-run-with-Apply-prompt decision.
+- **USB mirror mode `.cmd` launchers are container-managed and synchronized with the script.** Reason: double-click workflows should not require remembering flags; each launcher fixes overlay/delete/analysis behavior while still passing extra arguments such as `-Drive`, and `usb-mirror.cmd` remains the generic custom-mode starter. They are bundled and updated together with `usb-mirror.ps1`.
 ## Open points
 
 1. Deferred special backlog (later): audit existing `02_Games/DOS_WIN` entries for modern Windows content (for example `Transformers Devastation`, `Fan Games`); canonical naming is documented in SPEC section 4 (`DOS_WIN` retro through Windows 98, `Windows` modern, `Atari ST`, `GameCube_Wii`) and no platform-folder rename is planned.

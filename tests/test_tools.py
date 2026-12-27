@@ -50,7 +50,7 @@ def test_sync_tools_overwrites_changed_managed_file(tmp_path):
 
     updated = sync_tools(archive, SOURCE)
 
-    assert updated == ["usb-mirror.ps1", "usb-mirror.cmd"]
+    assert updated == list(MANAGED_TOOLS)
     assert target.read_bytes() == (SOURCE / "usb-mirror.ps1").read_bytes()
     assert custom.read_text(encoding="utf-8") == "keep me"
     assert not list(tools_dir.glob("*.tmp"))
@@ -73,15 +73,21 @@ def test_sync_tools_skips_symlinked_and_non_file_destinations(tmp_path):
     tools_dir.mkdir(parents=True)
     outside = tmp_path / "outside.ps1"
     outside.write_text("outside", encoding="utf-8")
-    (tools_dir / "usb-mirror.ps1").symlink_to(outside)
-    (tools_dir / "usb-mirror.cmd").mkdir()
+    for name in MANAGED_TOOLS:
+        destination = tools_dir / name
+        if name.endswith(".ps1"):
+            destination.symlink_to(outside)
+        else:
+            destination.mkdir()
 
     updated = sync_tools(archive, SOURCE)
 
     assert updated == []
     assert outside.read_text(encoding="utf-8") == "outside"
     assert (tools_dir / "usb-mirror.ps1").is_symlink()
-    assert (tools_dir / "usb-mirror.cmd").is_dir()
+    for name in MANAGED_TOOLS:
+        if name.endswith(".cmd"):
+            assert (tools_dir / name).is_dir()
 
 
 def test_sync_tools_handles_missing_source_without_raising(tmp_path):

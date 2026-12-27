@@ -8,6 +8,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PS1 = (ROOT / "scripts" / "usb-mirror.ps1").read_text(encoding="utf-8")
 CMD = (ROOT / "scripts" / "usb-mirror.cmd").read_text(encoding="utf-8")
+LAUNCHER_FILES = {
+    name: (ROOT / "scripts" / name).read_text(encoding="utf-8")
+    for name in (
+        "usb-mirror-all.cmd",
+        "usb-mirror-local.cmd",
+        "usb-mirror-cloud.cmd",
+        "usb-mirror-usbonly.cmd",
+        "usb-mirror-analyze.cmd",
+    )
+}
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 SPEC = (ROOT / "SPEC.md").read_text(encoding="utf-8")
 PLAN = (ROOT / "PLAN.md").read_text(encoding="utf-8")
@@ -339,6 +349,11 @@ def test_readme_documents_usb_mirror_parameters_and_checklist():
     for token in (
         "usb-mirror.ps1",
         "usb-mirror.cmd",
+        "usb-mirror-all.cmd",
+        "usb-mirror-local.cmd",
+        "usb-mirror-cloud.cmd",
+        "usb-mirror-usbonly.cmd",
+        "usb-mirror-analyze.cmd",
         "_tools",
         "-Apply",
         "-NoDelete",
@@ -439,3 +454,32 @@ def test_all_overlay_uses_entry_jobs_and_loose_plan_without_root_mirror():
     assert "Source = $CloudSource" not in block
     assert "Get-StaleTargetEntries -TargetRootValue $TargetRoot" in block
     assert "Invoke-LoosePlanApply -Plan $loosePlan -TargetRootValue $TargetRoot" in PS1
+
+def test_mode_launcher_cmd_files_call_fixed_modes_and_pause():
+    expected = {
+        "usb-mirror-all.cmd": "-Overlay all -Apply",
+        "usb-mirror-local.cmd": "-Overlay local -Apply",
+        "usb-mirror-cloud.cmd": "-Overlay cloud -Apply",
+        "usb-mirror-usbonly.cmd": "-Overlay all -Apply -UsbOnly",
+        "usb-mirror-analyze.cmd": "-Overlay all",
+    }
+    assert set(LAUNCHER_FILES) == set(expected)
+    for name, flags in expected.items():
+        content = LAUNCHER_FILES[name]
+        assert "@echo off" in content
+        assert "# Copyright" not in content
+        assert "rem Copyright (c) 2026 Stefan Koelle" in content
+        assert "rem Licensed under the MIT License" in content
+        invocation = (
+            'powershell -NoProfile -ExecutionPolicy Bypass -File '
+            f'"%~dp0usb-mirror.ps1" {flags} %*'
+        )
+        assert invocation in content
+        assert 'set "EXIT_CODE=%ERRORLEVEL%"' in content
+        assert "\npause\n" in content
+        assert "exit /b %EXIT_CODE%" in content
+        assert content.index("pause") < content.index("exit /b %EXIT_CODE%")
+        if name == "usb-mirror-analyze.cmd":
+            assert "-Apply" not in content
+        else:
+            assert "-Apply" in content

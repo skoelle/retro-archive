@@ -12,7 +12,15 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 TOOLS_DIR_NAME = "_tools"
-MANAGED_TOOLS = ("usb-mirror.ps1", "usb-mirror.cmd")
+MANAGED_TOOLS = (
+    "usb-mirror.ps1",
+    "usb-mirror.cmd",
+    "usb-mirror-all.cmd",
+    "usb-mirror-local.cmd",
+    "usb-mirror-cloud.cmd",
+    "usb-mirror-usbonly.cmd",
+    "usb-mirror-analyze.cmd",
+)
 DEFAULT_SOURCE_DIR = Path(__file__).resolve().parent.parent / "scripts"
 
 

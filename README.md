@@ -507,13 +507,15 @@ nothing is written.
 
 ### Setup
 
-1. Start or update the container. The image includes `scripts/usb-mirror.ps1` and
-   `scripts/usb-mirror.cmd`; on startup the app creates `<archive-root>\_tools\` and
-   writes or updates both files there. These two files are managed by the container, so
-   local edits are overwritten on image updates; other files in `_tools` stay untouched.
-   If the archive is not writable or a destination is a symlink or directory, the app
-   logs a warning and still starts. For a setup without the container, copy both scripts
-   to `<archive-root>\_tools\` manually.
+1. Start or update the container. The image includes `scripts/usb-mirror.ps1`, the
+   generic `scripts/usb-mirror.cmd` starter and the mode launchers
+   `scripts/usb-mirror-all.cmd`, `usb-mirror-local.cmd`, `usb-mirror-cloud.cmd`,
+   `usb-mirror-usbonly.cmd` and `usb-mirror-analyze.cmd`; on startup the app creates
+   `<archive-root>\_tools\` and writes or updates all managed files there. They are
+   managed by the container, so local edits are overwritten on image updates; other
+   files in `_tools` stay untouched. If the archive is not writable or a destination is
+   a symlink or directory, the app logs a warning and still starts. For a setup without
+   the container, copy all USB mirror scripts to `<archive-root>\_tools\` manually.
 2. Create the marker file once in the root of the USB drive: `.retro-archive-usb` by
    default, or another simple file name passed with `-Marker`. If the marker is missing
    on the selected drive, the first interactive run asks
@@ -543,6 +545,23 @@ source drive are not listed. The default source is the parent folder of the scri
 The default target folder is `<DriveRoot>\RetroArchive`; all mirrored paths, including
 `-UsbOnly` entries, live below it. The marker stays in the drive root. The `.cmd`
 starter pauses at the end so messages and errors remain visible.
+
+### Mode launchers (double-click)
+
+The synchronized `.cmd` files below run fixed modes; double-click one, or pass extra
+options such as `-Drive E`, `-Marker <name>`, `-Source <path>`, `-CloudSource <path>` or
+`-TargetFolder <name>` after the launcher name. Without `-Drive`, they ask for the drive.
+Every launcher pauses at the end so output and errors remain visible.
+
+| Launcher | Mode |
+|---|---|
+| `usb-mirror-all.cmd` | Local + Cloud merged, full mirror including deletions |
+| `usb-mirror-local.cmd` | Local only, full mirror including deletions |
+| `usb-mirror-cloud.cmd` | Cloud only, full mirror including deletions |
+| `usb-mirror-usbonly.cmd` | Local + Cloud merged, only `usb: true` entries, including deletions |
+| `usb-mirror-analyze.cmd` | Local + Cloud analysis only, writes nothing |
+
+`usb-mirror.cmd` remains the generic pass-through starter for custom combinations.
 
 ### Parameters and safety
 
