@@ -375,7 +375,8 @@ function Write-ScanProgress {
         [string]$Phase,
         [int]$Current,
         [int]$Total,
-        [int64]$Files
+        [int64]$Files,
+        [string]$EntryName = ''
     )
     $percent = 0
     if ($Total -gt 0) {
@@ -385,10 +386,14 @@ function Write-ScanProgress {
         }
     }
     $status = "{0}: {1}/{2} entries ({3}%), {4} files" -f $Phase, $Current, $Total, $percent, $Files
-    Write-Progress -Activity $Activity -Status $status -PercentComplete $percent
-    if ($Current -eq 0 -or $Current -eq $Total -or ($Current % 10) -eq 0) {
-        Write-Host $status
+    if (-not [string]::IsNullOrWhiteSpace($EntryName)) {
+        $display = $EntryName
+        if ($display.Length -gt 70) {
+            $display = "..." + $display.Substring($display.Length - 67)
+        }
+        $status += " - " + $display
     }
+    Write-Progress -Activity $Activity -Status $status -PercentComplete $percent
 }
 
 function Format-Bytes {
@@ -412,61 +417,72 @@ function Format-Bytes {
 function Get-DirectoryMap {
     param(
         [string]$RootPath,
-        [bool]$ExcludeEaDir = $true
+        [bool]$ExcludeEaDir = $true,
+        [string]$Activity = '',
+        [string]$Phase = '',
+        [int]$EntryIndex = 0,
+        [int]$EntryTotal = 0,
+        [int64]$BaseFiles = 0,
+        [string]$EntryName = ''
     )
     $files = @{}
     $directories = @{}
+    $fileCount = 0
     if (-not (Test-Path -LiteralPath $RootPath -PathType Container)) {
-        return [pscustomobject]@{ Files = $files; Directories = $directories }
+        return [pscustomobject]@{ Files = $files; Directories = $directories; FileCount = 0 }
     }
     $pending = New-Object System.Collections.Generic.Stack[string]
     $pending.Push($RootPath)
     while ($pending.Count -gt 0) {
         $current = $pending.Pop()
-        $childFiles = @()
+        $currentInfo = New-Object System.IO.DirectoryInfo($current)
         try {
-            $childFiles = @([System.IO.Directory]::GetFiles($current))
+            foreach ($fileInfo in $currentInfo.EnumerateFiles()) {
+                if (Test-IsReparsePoint $fileInfo) {
+                    continue
+                }
+                $relative = Get-RelativePath -RootPath $RootPath -PathValue $fileInfo.FullName
+                $files[$relative.ToLowerInvariant()] = [pscustomobject]@{
+                    FullName = $fileInfo.FullName
+                    RelativePath = $relative
+                    Length = $fileInfo.Length
+                    LastWriteTimeUtc = $fileInfo.LastWriteTimeUtc
+                }
+                $fileCount++
+                if ($Activity -ne '' -and ($fileCount % 250) -eq 0) {
+                    Write-ScanProgress -Activity $Activity -Phase $Phase -Current $EntryIndex `
+                        -Total $EntryTotal -Files ($BaseFiles + $fileCount) -EntryName $EntryName
+                }
+            }
         } catch {
             Write-Warning "Cannot scan directory ${current}: $($_.Exception.Message)"
         }
-        foreach ($filePath in $childFiles) {
-            $fileInfo = New-Object System.IO.FileInfo($filePath)
-            if (Test-IsReparsePoint $fileInfo) {
-                continue
-            }
-            $relative = Get-RelativePath -RootPath $RootPath -PathValue $filePath
-            $files[$relative.ToLowerInvariant()] = [pscustomobject]@{
-                FullName = $filePath
-                RelativePath = $relative
-                Length = $fileInfo.Length
-                LastWriteTimeUtc = $fileInfo.LastWriteTimeUtc
-            }
-        }
-        $childDirs = @()
         try {
-            $childDirs = @([System.IO.Directory]::GetDirectories($current))
+            foreach ($dirInfo in $currentInfo.EnumerateDirectories()) {
+                if (Test-IsReparsePoint $dirInfo) {
+                    continue
+                }
+                if ($ExcludeEaDir -and $dirInfo.Name -eq '@eaDir') {
+                    continue
+                }
+                $relative = Get-RelativePath -RootPath $RootPath -PathValue $dirInfo.FullName
+                $directories[$relative.ToLowerInvariant()] = [pscustomobject]@{
+                    FullName = $dirInfo.FullName
+                    RelativePath = $relative
+                    Depth = ($relative -split '\\').Count
+                }
+                $pending.Push($dirInfo.FullName)
+            }
         } catch {
             Write-Warning "Cannot scan directory ${current}: $($_.Exception.Message)"
             continue
         }
-        foreach ($childPath in $childDirs) {
-            $dirInfo = New-Object System.IO.DirectoryInfo($childPath)
-            if (Test-IsReparsePoint $dirInfo) {
-                continue
-            }
-            if ($ExcludeEaDir -and $dirInfo.Name -eq '@eaDir') {
-                continue
-            }
-            $relative = Get-RelativePath -RootPath $RootPath -PathValue $childPath
-            $directories[$relative.ToLowerInvariant()] = [pscustomobject]@{
-                FullName = $childPath
-                RelativePath = $relative
-                Depth = ($relative -split '\\').Count
-            }
-            $pending.Push($childPath)
-        }
     }
-    return [pscustomobject]@{ Files = $files; Directories = $directories }
+    return [pscustomobject]@{
+        Files = $files
+        Directories = $directories
+        FileCount = $fileCount
+    }
 }
 
 function Get-EntryScans {
@@ -480,17 +496,20 @@ function Get-EntryScans {
     $total = $list.Count
     $fileCount = [int64]0
     $index = 0
+    Write-Host ("Scanning {0} ({1} entries)..." -f $Phase, $total)
     Write-ScanProgress -Activity $Activity -Phase $Phase -Current 0 -Total $total -Files 0
     foreach ($entry in $list) {
         $index++
-        $map = Get-DirectoryMap -RootPath $entry.FullName
+        $map = Get-DirectoryMap -RootPath $entry.FullName -Activity $Activity -Phase $Phase `
+            -EntryIndex $index -EntryTotal $total -BaseFiles $fileCount -EntryName $entry.RelativePath
         $result[$entry.RelativePath.ToLowerInvariant()] = [pscustomobject]@{
             Entry = $entry
             Files = $map.Files
             Directories = $map.Directories
         }
-        $fileCount += $map.Files.Count
-        Write-ScanProgress -Activity $Activity -Phase $Phase -Current $index -Total $total -Files $fileCount
+        $fileCount += $map.FileCount
+        Write-ScanProgress -Activity $Activity -Phase $Phase -Current $index -Total $total `
+            -Files $fileCount -EntryName $entry.RelativePath
     }
     Write-Progress -Activity $Activity -Completed
     Write-Host ("Scanned {0}: {1} entries, {2} files" -f $Phase, $total, $fileCount)
@@ -498,7 +517,12 @@ function Get-EntryScans {
 }
 
 function Get-LooseTree {
-    param([string]$RootPath, [string]$Location = 'local')
+    param(
+        [string]$RootPath,
+        [string]$Location = 'local',
+        [string]$Activity = '',
+        [string]$Phase = ''
+    )
     $files = New-Object System.Collections.Generic.List[object]
     $directories = New-Object System.Collections.Generic.List[object]
     if (-not (Test-Path -LiteralPath $RootPath -PathType Container)) {
@@ -506,60 +530,73 @@ function Get-LooseTree {
     }
     $pending = New-Object System.Collections.Generic.Stack[string]
     $pending.Push($RootPath)
+    $fileCount = 0
+    $dirCount = 0
     while ($pending.Count -gt 0) {
         $current = $pending.Pop()
-        $childFiles = @()
+        $currentInfo = New-Object System.IO.DirectoryInfo($current)
         try {
-            $childFiles = @([System.IO.Directory]::GetFiles($current))
+            foreach ($fileInfo in $currentInfo.EnumerateFiles()) {
+                if (Test-IgnoredName $fileInfo.Name) {
+                    continue
+                }
+                if (Test-IsReparsePoint $fileInfo) {
+                    continue
+                }
+                $relative = Get-RelativePath -RootPath $RootPath -PathValue $fileInfo.FullName
+                $files.Add([pscustomobject]@{
+                    FullName = $fileInfo.FullName
+                    RelativePath = $relative
+                    Depth = ($relative -split '\\').Count
+                    Location = $Location
+                    Length = $fileInfo.Length
+                    LastWriteTimeUtc = $fileInfo.LastWriteTimeUtc
+                })
+                $fileCount++
+                if ($Activity -ne '' -and ($fileCount % 100) -eq 0) {
+                    $status = "{0}: {1} files, {2} folders" -f $Phase, $fileCount, $dirCount
+                    Write-Progress -Activity $Activity -Status $status
+                }
+            }
         } catch {
             Write-Warning "Cannot scan directory ${current}: $($_.Exception.Message)"
         }
-        foreach ($filePath in ($childFiles | Sort-Object)) {
-            $fileInfo = New-Object System.IO.FileInfo($filePath)
-            if (Test-IgnoredName $fileInfo.Name) {
-                continue
-            }
-            if (Test-IsReparsePoint $fileInfo) {
-                continue
-            }
-            $relative = Get-RelativePath -RootPath $RootPath -PathValue $filePath
-            $files.Add([pscustomobject]@{
-                FullName = $filePath
-                RelativePath = $relative
-                Depth = ($relative -split '\\').Count
-                Location = $Location
-            })
-        }
-        $childDirs = @()
         try {
-            $childDirs = @([System.IO.Directory]::GetDirectories($current))
+            foreach ($dirInfo in $currentInfo.EnumerateDirectories()) {
+                if (Test-IgnoredName $dirInfo.Name) {
+                    continue
+                }
+                if (Test-IsReparsePoint $dirInfo) {
+                    continue
+                }
+                $metaPath = Join-Path $dirInfo.FullName 'meta.yaml'
+                $metaItem = Get-Item -LiteralPath $metaPath -ErrorAction SilentlyContinue
+                if ($null -ne $metaItem -and -not $metaItem.PSIsContainer -and
+                    -not (Test-IsReparsePoint $metaItem)) {
+                    continue
+                }
+                $relative = Get-RelativePath -RootPath $RootPath -PathValue $dirInfo.FullName
+                $directories.Add([pscustomobject]@{
+                    FullName = $dirInfo.FullName
+                    RelativePath = $relative
+                    Depth = ($relative -split '\\').Count
+                    Location = $Location
+                })
+                $dirCount++
+                if ($Activity -ne '' -and ($dirCount % 100) -eq 0) {
+                    $status = "{0}: {1} files, {2} folders" -f $Phase, $fileCount, $dirCount
+                    Write-Progress -Activity $Activity -Status $status
+                }
+                $pending.Push($dirInfo.FullName)
+            }
         } catch {
             Write-Warning "Cannot scan directory ${current}: $($_.Exception.Message)"
             continue
         }
-        foreach ($childPath in ($childDirs | Sort-Object)) {
-            $dirInfo = New-Object System.IO.DirectoryInfo($childPath)
-            if (Test-IgnoredName $dirInfo.Name) {
-                continue
-            }
-            if (Test-IsReparsePoint $dirInfo) {
-                continue
-            }
-            $metaPath = Join-Path $childPath 'meta.yaml'
-            $metaItem = Get-Item -LiteralPath $metaPath -ErrorAction SilentlyContinue
-            if ($null -ne $metaItem -and -not $metaItem.PSIsContainer -and
-                -not (Test-IsReparsePoint $metaItem)) {
-                continue
-            }
-            $relative = Get-RelativePath -RootPath $RootPath -PathValue $childPath
-            $directories.Add([pscustomobject]@{
-                FullName = $childPath
-                RelativePath = $relative
-                Depth = ($relative -split '\\').Count
-                Location = $Location
-            })
-            $pending.Push($childPath)
-        }
+    }
+    if ($Activity -ne '') {
+        $status = "{0}: {1} files, {2} folders" -f $Phase, $fileCount, $dirCount
+        Write-Progress -Activity $Activity -Status $status
     }
     return [pscustomobject]@{
         Files = @($files.ToArray())
@@ -571,14 +608,17 @@ function New-LooseMirrorPlan {
     param(
         [object[]]$Roots,
         [string]$TargetRootValue,
-        [bool]$IncludeDeletions
+        [bool]$IncludeDeletions,
+        [string]$Activity = 'Analyzing USB mirror'
     )
     $sourceFiles = @{}
     $sourceDirs = @{}
     $directoryList = New-Object System.Collections.Generic.List[object]
     foreach ($root in $Roots) {
+        $loosePhase = "Loose files (" + $root.Location + ")"
         Write-Host ("Scanning loose files (" + $root.Location + ")...")
-        $tree = Get-LooseTree -RootPath $root.Path -Location $root.Location
+        $tree = Get-LooseTree -RootPath $root.Path -Location $root.Location `
+            -Activity $Activity -Phase $loosePhase
         Write-Host ("  " + @($tree.Files).Count + " files, " + @($tree.Directories).Count + " folders")
         foreach ($dir in @($tree.Directories)) {
             $key = $dir.RelativePath.ToLowerInvariant()
@@ -606,7 +646,8 @@ function New-LooseMirrorPlan {
         }
     }
     Write-Host 'Scanning loose files (target)...'
-    $targetTree = Get-LooseTree -RootPath $TargetRootValue -Location 'target'
+    $targetTree = Get-LooseTree -RootPath $TargetRootValue -Location 'target' `
+        -Activity $Activity -Phase 'Loose files (target)'
     Write-Host ("  " + @($targetTree.Files).Count + " files, " + @($targetTree.Directories).Count + " folders")
     $targetFiles = @{}
     foreach ($file in @($targetTree.Files)) {
@@ -622,10 +663,8 @@ function New-LooseMirrorPlan {
         $needsCopy = $true
         if ($targetFiles.ContainsKey($key)) {
             $targetFile = $targetFiles[$key]
-            $sourceInfo = New-Object System.IO.FileInfo($file.FullName)
-            $targetInfo = New-Object System.IO.FileInfo($targetFile.FullName)
-            $delta = $sourceInfo.LastWriteTimeUtc - $targetInfo.LastWriteTimeUtc
-            if ($sourceInfo.Length -eq $targetInfo.Length -and
+            $delta = $file.LastWriteTimeUtc - $targetFile.LastWriteTimeUtc
+            if ($file.Length -eq $targetFile.Length -and
                 [Math]::Abs($delta.TotalSeconds) -le 2) {
                 $needsCopy = $false
             }
@@ -635,6 +674,8 @@ function New-LooseMirrorPlan {
                 FullName = $file.FullName
                 RelativePath = $file.RelativePath
                 Location = $file.Location
+                Length = $file.Length
+                LastWriteTimeUtc = $file.LastWriteTimeUtc
                 Destination = Join-Path $TargetRootValue $file.RelativePath
             })
         }
@@ -653,6 +694,7 @@ function New-LooseMirrorPlan {
             }
         }
     }
+    Write-Progress -Activity $Activity -Completed
     return [pscustomobject]@{
         Directories = @($directoryList.ToArray())
         CopyFiles = @($copyFiles.ToArray())
@@ -697,8 +739,7 @@ function Invoke-LooseCopyPlan {
                 throw 'destination is a folder'
             }
             [System.IO.File]::Copy($file.FullName, $destination, $true)
-            $sourceInfo = New-Object System.IO.FileInfo($file.FullName)
-            [System.IO.File]::SetLastWriteTimeUtc($destination, $sourceInfo.LastWriteTimeUtc)
+            [System.IO.File]::SetLastWriteTimeUtc($destination, $file.LastWriteTimeUtc)
             Write-Host ("Loose copied: " + $file.RelativePath)
         } catch {
             Write-Host ("ERROR: loose copy failed for " + $file.RelativePath + ": " + $_.Exception.Message)
@@ -1338,14 +1379,13 @@ if (-not $UsbOnly) {
         $looseRoots += [pscustomobject]@{ Path = $CloudSource; Location = 'cloud' }
     }
     $loosePlan = New-LooseMirrorPlan -Roots $looseRoots -TargetRootValue $TargetRoot `
-        -IncludeDeletions $mirrorMode
+        -IncludeDeletions $mirrorMode -Activity $activity
     foreach ($locationName in @('local', 'cloud')) {
         $files = @($loosePlan.CopyFiles | Where-Object { $_.Location -eq $locationName })
         if ($files.Count -gt 0) {
             $bytes = [int64]0
             foreach ($file in $files) {
-                $info = New-Object System.IO.FileInfo($file.FullName)
-                $bytes += $info.Length
+                $bytes += [int64]$file.Length
             }
             $copyRows.Add([pscustomobject]@{
                 RelativePath = '(loose files)'
@@ -1363,8 +1403,7 @@ if (-not $UsbOnly) {
         if ($staleLooseFiles.Count -gt 0 -or $staleLooseDirs.Count -gt 0) {
             $bytes = [int64]0
             foreach ($file in $staleLooseFiles) {
-                $info = New-Object System.IO.FileInfo($file.FullName)
-                $bytes += $info.Length
+                $bytes += [int64]$file.Length
             }
             $deleteRows.Add([pscustomobject]@{
                 RelativePath = '(loose files)'

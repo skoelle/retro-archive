@@ -85,9 +85,17 @@ def test_single_analysis_with_progress_and_default_delete():
     assert "$mirrorMode = (-not $NoDelete)" in PS1
     assert "function Write-ScanProgress" in PS1
     assert '"{0}: {1}/{2} entries ({3}%), {4} files" -f $Phase, $Current, $Total, $percent, $Files' in PS1
+    assert '$status += " - " + $display' in PS1
     assert "Get-EntryScans -Entries $localSourceEntries -Phase 'Local entries'" in PS1
     assert "Get-EntryScans -Entries $cloudSourceEntries -Phase 'Cloud entries'" in PS1
     assert "Get-EntryScans -Entries $targetEntries -Phase 'Target entries'" in PS1
+    assert 'Write-Host ("Scanning {0} ({1} entries)..." -f $Phase, $total)' in PS1
+    assert "-EntryIndex $index -EntryTotal $total -BaseFiles $fileCount -EntryName $entry.RelativePath" in PS1
+    assert "($fileCount % 250) -eq 0" in PS1
+    assert "foreach ($fileInfo in $currentInfo.EnumerateFiles())" in PS1
+    assert "foreach ($dirInfo in $currentInfo.EnumerateDirectories())" in PS1
+    assert "[System.IO.Directory]::GetFiles($current)" not in PS1
+    assert "New-Object System.IO.FileInfo($filePath)" not in PS1
     assert "if ($Interactive)" in PS1
     assert "Analysis only; nothing was written. Use -Apply or -Interactive to write." in PS1
     assert "Read-Host 'Apply? (y/N)'" not in PS1
@@ -505,6 +513,10 @@ def test_loose_files_are_planned_copied_and_removed_before_copies():
     assert "function New-LooseMirrorPlan" in PS1
     assert "Write-Host (\"Scanning loose files (\" + $root.Location + \")...\")" in PS1
     assert "Write-Host 'Scanning loose files (target)...'" in PS1
+    assert "Loose files (target)" in PS1
+    assert "foreach ($fileInfo in $currentInfo.EnumerateFiles())" in PS1
+    assert "($fileCount % 100) -eq 0" in PS1
+    assert "Length = $fileInfo.Length" in PS1
     assert "Location = $root.Location" in PS1
     assert "RelativePath = '(loose files)'" in PS1
     assert "Reason = 'stale loose files'" in PS1

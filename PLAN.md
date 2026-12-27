@@ -144,8 +144,9 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   (`-NoDelete` opt-out), `no_usb` opt-out entries and `-IncludeNoUsb`, `-UsbOnly` cleans
   stale unselected entries, and `-Overlay all` handles loose files/folders. Interactive
   `usb-mirror-tool*.cmd` launchers sync to `_tools/`, scan Local/Cloud/target with
-  progress, show copy/delete totals and paged entry lists, apply deletes before copies
-  after one confirmation, and remove obsolete old launchers.
+  entry/file progress and current-entry path, show copy/delete totals and paged entry
+  lists, apply deletes before copies after one confirmation, and remove obsolete old
+  launchers.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -274,6 +275,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **USB mirror uses one analysis pass and applies mirror-with-delete by default without interactive prompts.** Reason: the former workflow ran two separate robocopy `/L` previews and asked two `y/N` questions per sync, repeating long scans. One analysis pass (`/MIR /L` in default mirror mode or `/E /L` with `-NoDelete`) builds copy/update, stale-entry and loose-file tasks; without `-Apply` it only prints the plan, with `-Apply` it executes once without further prompts. `-UsbOnly` mirror mode removes stale target entries outside the current `usb: true` selection and aborts on empty selection; `-Overlay all` also mirrors loose files/folders outside entries and removes stale loose target items. This supersedes the earlier dry-run-with-Apply-prompt decision.
 - **USB mirror mode `.cmd` launchers are container-managed and synchronized with the script.** Reason: double-click workflows should not require remembering flags; each launcher fixes overlay/delete/analysis behavior while still passing extra arguments such as `-Drive`, and `usb-mirror.cmd` remains the generic custom-mode starter. They are bundled and updated together with `usb-mirror.ps1`.
 - **USB mirror uses an interactive review tool with file-level analysis and entry-list drill-down.** Reason: with limited USB free space and hundreds of entries, a plain robocopy preview made it hard to see copy/delete volume and which entries were affected. The tool scans Local, Cloud and target once with entry/file progress, combines roots, respects `no_usb`/`-IncludeNoUsb`, reports Copy Local, Copy Cloud, Delete and free-space projections, offers paged entry lists, and applies only after one confirmation by deleting first (freeing space) then copying changed entries and loose files without reanalysis. `usb-mirror-tool*.cmd` launchers replace the older `.cmd` files and set overlay/usb-only presets; obsolete launchers are removed on `_tools/` sync.
+- **USB mirror analysis uses directory-enumeration metadata and file-level progress.** Reason: PowerShell `GetFiles` plus per-file `FileInfo` caused extra SMB metadata calls for huge entries, and progress only per entry looked like a hang while scanning a large collection. `DirectoryInfo.EnumerateFiles`/`EnumerateDirectories` reuse enumeration metadata, progress updates at least every 250 files inside an entry with the current entry path, and periodic `Write-Host` milestones are replaced by live `Write-Progress` plus phase start/end lines so console output stays ordered.
 ## Open points
 
 1. Deferred special backlog (later): audit existing `02_Games/DOS_WIN` entries for modern Windows content (for example `Transformers Devastation`, `Fan Games`); canonical naming is documented in SPEC section 4 (`DOS_WIN` retro through Windows 98, `Windows` modern, `Atari ST`, `GameCube_Wii`) and no platform-folder rename is planned.

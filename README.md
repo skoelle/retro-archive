@@ -572,10 +572,12 @@ All launchers use the same review flow below. The older `usb-mirror.cmd`,
 
 ### Interactive analysis and apply
 
-- **One analysis pass:** the tool reads the selected roots and the target with progress
-  (`Local entries: 12/324 (4%), 4567 files`, then Cloud and target), combines both roots,
+- **One analysis pass:** the tool reads the selected roots and the target with live
+  progress (`Local entries: 12/324 (4%), 4567 files - entry: path`, updating every 250
+  files inside large entries, then Cloud, target and loose files), combines both roots,
   aborts on same-path conflicts, skips `no_usb: true` entries unless `-IncludeNoUsb`, and
-  builds file-level copy and delete tasks.
+  builds file-level copy and delete tasks. Directory enumeration uses `DirectoryInfo`
+  metadata directly so large entries do not trigger extra per-file SMB stats.
 - **Summary:** entry/file/byte counts for `Copy Local`, `Copy Cloud` and `Delete`, plus
   USB free space and the projected free space after deletions and copies. If the copies
   do not fit even after the planned deletions, Apply is disabled with a warning.
