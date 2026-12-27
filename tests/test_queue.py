@@ -12,7 +12,7 @@ import pytest
 from app import db, guides, sidecar
 from app.config import Settings
 from app.inbound import InboundConflict, InboundValidationError
-from app.jobqueue import JobQueue
+from app.jobqueue import JobNotFound, JobNotRetryable, JobQueue
 from tests.fixtures.fake_aria2 import FakeAria2
 
 URL = "https://example.org/file.zip"
@@ -780,6 +780,142 @@ def test_cancel_rejects_finished_and_missing_jobs(
             await client.aclose()
 
     assert asyncio.run(scenario()) == ("conflict", "conflict", "not_found")
+
+
+def test_retry_failed_and_cancelled_jobs_preserves_settings(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client)
+        try:
+            job, _ = queue.enqueue(
+                URL,
+                title="Retry Me",
+                note="original note",
+                platform="Amiga",
+                kind="device_image",
+                group="11_Device_Images",
+                guide_url="https://guides.example/retry/",
+                target_device="Pi400",
+            )
+            with db.session_scope() as conn:
+                conn.execute(
+                    "UPDATE jobs SET status = 'failed', error = 'boom' WHERE id = ?",
+                    (job["id"],),
+                )
+            retried = queue.retry(job["id"])
+            cancelled, _ = queue.enqueue("https://example.org/cancelled.zip")
+            with db.session_scope() as conn:
+                conn.execute(
+                    "UPDATE jobs SET status = 'cancelled' WHERE id = ?",
+                    (cancelled["id"],),
+                )
+            retried_cancelled = queue.retry(cancelled["id"])
+            return queue.list_jobs(), retried, retried_cancelled
+        finally:
+            await client.aclose()
+
+    jobs, retried, retried_cancelled = asyncio.run(scenario())
+    original = next(job for job in jobs if job["title"] == "Retry Me" and job["status"] == "failed")
+    assert retried["id"] != original["id"]
+    assert retried["status"] == "queued"
+    assert retried["url"] == URL and retried["urls"] == [URL]
+    assert retried["title"] == "Retry Me"
+    assert retried["note"] == "original note"
+    assert retried["guide_url"] == "https://guides.example/retry/"
+    assert retried["platform"] == "Amiga" and retried["kind"] == "device_image"
+    assert retried["group"] == "11_Device_Images"
+    assert retried["target_device"] == "Pi400"
+    assert retried["category_status"] == "pending"
+    assert original["error"] == "boom"
+    assert retried_cancelled["status"] == "queued"
+    assert retried_cancelled["title"] == ""
+    assert retried_cancelled["url"] == "https://example.org/cancelled.zip"
+
+
+def test_retry_rejects_non_retryable_active_and_missing_jobs(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client)
+        try:
+            outcomes = []
+            for status in ("queued", "running", "done"):
+                job, _ = queue.enqueue(f"https://example.org/{status}.zip")
+                with db.session_scope() as conn:
+                    conn.execute(
+                        "UPDATE jobs SET status = ? WHERE id = ?", (status, job["id"])
+                    )
+                try:
+                    queue.retry(job["id"])
+                except JobNotRetryable as exc:
+                    outcomes.append(str(exc))
+            try:
+                queue.retry(999999)
+            except JobNotFound as exc:
+                outcomes.append(str(exc))
+            return outcomes
+        finally:
+            await client.aclose()
+
+    assert asyncio.run(scenario()) == [
+        "Only failed or cancelled jobs can be retried.",
+        "Only failed or cancelled jobs can be retried.",
+        "Only failed or cancelled jobs can be retried.",
+        "Job not found.",
+    ]
+
+
+def test_retry_rejects_active_duplicate_and_existing_multi_staging_folder(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    second = "https://example.org/second.zip"
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client)
+        try:
+            failed, _ = queue.enqueue(URL)
+            with db.session_scope() as conn:
+                conn.execute(
+                    "UPDATE jobs SET status = 'failed' WHERE id = ?", (failed["id"],)
+                )
+            active, _ = queue.enqueue(URL, force=True)
+            active_duplicate = None
+            try:
+                queue.retry(failed["id"])
+            except InboundConflict as exc:
+                active_duplicate = str(exc)
+            with db.session_scope() as conn:
+                conn.execute("UPDATE jobs SET status = 'cancelled' WHERE id = ?", (active["id"],))
+            multi, _ = queue.enqueue(URL, title="Pack", urls=[URL, second], force=True)
+            with db.session_scope() as conn:
+                conn.execute(
+                    "UPDATE jobs SET status = 'failed' WHERE id = ?", (multi["id"],)
+                )
+            (cfg.inbound_dir / "Pack").mkdir()
+            staging_conflict = None
+            try:
+                queue.retry(multi["id"])
+            except InboundConflict as exc:
+                staging_conflict = str(exc)
+            return active_duplicate, staging_conflict
+        finally:
+            await client.aclose()
+
+    active_duplicate, staging_conflict = asyncio.run(scenario())
+    assert active_duplicate == "URL is already active as job #2."
+    assert staging_conflict == "inbound folder already exists: Pack"
 
 
 def test_enqueue_force_rules(tmp_path, clean_env, fake_aria2: FakeAria2):

@@ -90,9 +90,10 @@ failed without deleting partial files or `.aria2` control files; the aria2 GID i
 removed and a second job is prevented from starting while cleanup is pending. At worker
 startup, active/waiting aria2 downloads that belong to no queued or running job are
 removed so restored aria2 sessions cannot continue untracked or parallel downloads.
-Failed and cancelled jobs can be removed from the list with **Dismiss**; this only
-deletes the job entry, never files, and leaves queued, running or completed jobs
-untouched. Queued and running jobs offer **Cancel** (running asks for confirmation);
+Failed and cancelled jobs can be retried with **Retry** (same URLs, title, note, guide
+URL and classification target; the old row stays) or removed with **Dismiss**; Dismiss
+only deletes the job entry and never files. A completed download whose categorization
+failed offers **Open inbound** for manual handling. Queued and running jobs offer **Cancel** (running asks for confirmation);
 cancelling stops aria2 cooperatively but never deletes partial files, `.aria2` files
 or `_inbound/` folders. Categorized jobs show **Open entry**, and job times are shown
 as relative ages. The header stays sticky at the top while scrolling and uses a warm,
@@ -442,8 +443,10 @@ link, even when the folder moved.
 
 Each entry has an **Edit metadata** link (also on `/archive/entry`) to
 `/archive/edit?path=...`.
-The form edits `title`, `kind`, `packaging`, `target_device`, `tags` (comma separated),
-`notes`, `duplicate_of`, `usb` and `needs_extract`. The `platform`, folder path, size,
+The form is grouped into Core metadata, Organization and Options sections; kind and
+packaging show readable labels, and target device is marked required for
+device-installation entries. It edits `title`, `kind`, `packaging`, `target_device`,
+`tags` (comma separated), `notes`, `duplicate_of`, `usb` and `needs_extract`. The `platform`, folder path, size,
 source and `schema` are read-only, and unknown keys in `meta.yaml` are preserved.
 `target_device` offers known indexed devices as suggestions and accepts any value.
 

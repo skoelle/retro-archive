@@ -43,6 +43,14 @@ WAKEUP_TIMEOUT = 2.0
 _JOB_SELECT = f"SELECT {', '.join(JOB_COLUMNS)} FROM jobs"
 
 
+class JobNotFound(RuntimeError):
+    """The requested job does not exist."""
+
+
+class JobNotRetryable(RuntimeError):
+    """The job is not in a retryable failed or cancelled state."""
+
+
 class JobQueue:
     def __init__(
         self,
@@ -239,6 +247,37 @@ class JobQueue:
         if removed:
             log.info("dismissed job %s", job_id)
         return removed
+
+    def retry(self, job_id: int) -> dict[str, Any]:
+        """Re-queue a failed or cancelled job with its original settings."""
+        with session_scope() as conn:
+            row = conn.execute(f"{_JOB_SELECT} WHERE id = ?", (job_id,)).fetchone()
+        if row is None:
+            raise JobNotFound("Job not found.")
+        job = job_to_dict(row)
+        if job["status"] not in ("failed", "cancelled"):
+            raise JobNotRetryable("Only failed or cancelled jobs can be retried.")
+        urls = list(job.get("urls") or [])
+        if not urls and job.get("url"):
+            urls = [job["url"]]
+        if not urls:
+            raise InboundValidationError("url is required")
+        retried, created = self.enqueue(
+            urls[0],
+            title=job.get("title") or "",
+            note=job.get("note") or "",
+            force=True,
+            urls=urls if len(urls) > 1 else None,
+            platform=job.get("platform"),
+            kind=job.get("kind"),
+            group=job.get("group"),
+            guide_url=job.get("guide_url") or "",
+            target_device=job.get("target_device") or "",
+        )
+        if not created:
+            raise InboundConflict(f"URL is already active as job #{retried['id']}.")
+        log.info("retried job %s as job %s", job_id, retried["id"])
+        return retried
 
     @staticmethod
     def _mark_cancelled_items(items: list[dict[str, Any]]) -> None:

@@ -197,6 +197,7 @@ def test_jobs_partial_renders_category_states(client):
     assert "added just now" in r.text
     assert "categorization failed" in r.text
     assert "target already exists" in r.text
+    assert 'href="/inbound">Open inbound</a>' in r.text
     assert pending["id"] != categorizing["id"]
 
 
@@ -219,10 +220,14 @@ def test_job_actions_match_status(client):
     for status in ("done", "failed", "cancelled"):
         assert f"/jobs/{ids[status]}/cancel" not in r.text
     for status in ("failed", "cancelled"):
+        assert f'action="/jobs/{ids[status]}/retry"' in r.text
+        assert f'hx-post="/jobs/{ids[status]}/retry"' in r.text
         assert f'action="/jobs/{ids[status]}/dismiss"' in r.text
         assert f'hx-post="/jobs/{ids[status]}/dismiss"' in r.text
     for status in ("queued", "running", "done"):
+        assert f"/jobs/{ids[status]}/retry" not in r.text
         assert f"/jobs/{ids[status]}/dismiss" not in r.text
+    assert '<div class="job-actions">' in r.text
 
 
 def test_job_title_is_escaped(client):

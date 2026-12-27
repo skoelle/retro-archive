@@ -29,7 +29,7 @@ from .entries import (
 )
 from .inbound import InboundConflict, InboundError, categorize_item, human_age, list_inbound
 from .inbox import InboxRequest
-from .jobqueue import JobQueue
+from .jobqueue import JobNotFound, JobNotRetryable, JobQueue
 from .models import ENTRY_KINDS, PACKAGING_VALUES, TAXONOMY_GROUPS
 
 log = logging.getLogger("retro-archive")
@@ -114,6 +114,9 @@ _KIND_LABELS = {
 _KIND_OPTIONS = [
     {"value": value, "label": _KIND_LABELS.get(value, value.replace("_", " ").capitalize())}
     for value in ENTRY_KINDS
+]
+_PACKAGING_OPTIONS = [
+    {"value": value, "label": value.capitalize()} for value in PACKAGING_VALUES
 ]
 
 
@@ -318,9 +321,12 @@ def _edit_context(
         "form": form,
         "error": error,
         "kinds": ENTRY_KINDS,
+        "kind_options": _KIND_OPTIONS,
         "platforms": search.list_platforms(),
         "devices": device_options or [],
         "packaging_values": PACKAGING_VALUES,
+        "packaging_options": _PACKAGING_OPTIONS,
+        "target_device_required": target_path.startswith("12_Device_Installations/"),
         "return_to": clean_return,
         "cancel_url": cancel_url,
     }
@@ -728,6 +734,29 @@ def create_app(
                 status_code=502,
                 detail="Could not stop aria2 download; job is still running.",
             )
+        if request.headers.get("HX-Request") == "true":
+            jobs = queue.list_jobs()
+            return templates.TemplateResponse(
+                request, "partials/jobs.html", {"title": "Retro Archive", "jobs": jobs}
+            )
+        return RedirectResponse("/#downloads", status_code=303)
+
+    @app.post("/jobs/{job_id}/retry")
+    async def retry_job(request: Request, job_id: int):
+        queue = request.app.state.queue
+        try:
+            queue.retry(job_id)
+        except JobNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except JobNotRetryable as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except InboundConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except InboundError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001
+            log.exception("job retry failed: %s", exc)
+            raise HTTPException(status_code=500, detail="Job retry failed.") from exc
         if request.headers.get("HX-Request") == "true":
             jobs = queue.list_jobs()
             return templates.TemplateResponse(

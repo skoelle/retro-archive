@@ -5,30 +5,44 @@
     <div class="job-head">
       <span class="badge job-status {{ job.status }}">{{ job.status }}</span>
       <span class="job-title">{{ job.title or job.url }}</span>
-      {% if job.status in ("queued", "running") %}
-      <form
-        class="job-cancel"
-        method="post"
-        action="/jobs/{{ job.id }}/cancel"
-        hx-post="/jobs/{{ job.id }}/cancel"
-        hx-target="#job-list"
-        hx-swap="innerHTML"
-        {% if job.status == "running" %}hx-confirm="Cancel running download? Partial files remain in _inbound/."{% endif %}
-      >
-        <button type="submit" class="button secondary small">Cancel</button>
-      </form>
-      {% elif job.status in ("failed", "cancelled") %}
-      <form
-        class="job-dismiss"
-        method="post"
-        action="/jobs/{{ job.id }}/dismiss"
-        hx-post="/jobs/{{ job.id }}/dismiss"
-        hx-target="#job-list"
-        hx-swap="innerHTML"
-      >
-        <button type="submit" class="button secondary small">Dismiss</button>
-      </form>
-      {% endif %}
+      <div class="job-actions">
+        {% if job.status in ("queued", "running") %}
+        <form
+          class="job-cancel"
+          method="post"
+          action="/jobs/{{ job.id }}/cancel"
+          hx-post="/jobs/{{ job.id }}/cancel"
+          hx-target="#job-list"
+          hx-swap="innerHTML"
+          {% if job.status == "running" %}hx-confirm="Cancel running download? Partial files remain in _inbound/."{% endif %}
+        >
+          <button type="submit" class="button secondary small">Cancel</button>
+        </form>
+        {% elif job.status in ("failed", "cancelled") %}
+        <form
+          class="job-retry"
+          method="post"
+          action="/jobs/{{ job.id }}/retry"
+          hx-post="/jobs/{{ job.id }}/retry"
+          hx-target="#job-list"
+          hx-swap="innerHTML"
+        >
+          <button type="submit" class="button secondary small">Retry</button>
+        </form>
+        <form
+          class="job-dismiss"
+          method="post"
+          action="/jobs/{{ job.id }}/dismiss"
+          hx-post="/jobs/{{ job.id }}/dismiss"
+          hx-target="#job-list"
+          hx-swap="innerHTML"
+        >
+          <button type="submit" class="button secondary small">Dismiss</button>
+        </form>
+        {% elif job.status == "done" and job.category_status == "failed" %}
+        <a class="button secondary small" href="/inbound">Open inbound</a>
+        {% endif %}
+      </div>
     </div>
     {% if job.urls|length > 1 %}
     <p class="job-url">{{ job.urls|length }} URLs: {{ job.url }} (+{{ job.urls|length - 1 }} more)</p>

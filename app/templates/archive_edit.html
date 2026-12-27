@@ -13,12 +13,14 @@
 {% endif %}
 
 {% if form %}
+{% set kind_values = kind_options|map(attribute="value")|list %}
+{% set packaging_values_list = packaging_options|map(attribute="value")|list %}
 <form class="edit-form" method="post" action="/archive/edit">
   <input type="hidden" name="path" value="{{ form.path }}">
   <input type="hidden" name="return_to" value="{{ return_to }}">
 
   {% if entry %}
-  <dl class="entry-facts">
+  <dl class="entry-facts edit-facts">
     <dt>Path</dt>
     <dd>{{ entry.path }}</dd>
     <dt>Size</dt>
@@ -34,85 +36,103 @@
   </dl>
   {% endif %}
 
-  <label>
-    Title
-    <input type="text" name="title" value="{{ form.title }}" maxlength="200" required>
-  </label>
-
-  <label>
-    Platform
-    <input type="text" name="platform" value="{{ form.platform }}" list="platform-options" maxlength="150" required>
-    <small>Changing the platform moves the entry folder to the new platform folder.</small>
-  </label>
-
-  <datalist id="platform-options">
-    {% for name in platforms %}
-    <option value="{{ name }}"></option>
-    {% endfor %}
-  </datalist>
-
-  <label>
-    Kind
-    <select name="kind" required>
-      {% for value in kinds %}
-      <option value="{{ value }}" {% if value == form.kind %}selected{% endif %}>{{ value }}</option>
+  <fieldset class="edit-section">
+    <legend>Core metadata</legend>
+    <div class="edit-grid">
+      <label class="edit-field-wide">
+        Title
+        <input type="text" name="title" value="{{ form.title }}" maxlength="200" required>
+      </label>
+      <label>
+        Platform
+        <input type="text" name="platform" value="{{ form.platform }}" list="platform-options" maxlength="150" required>
+        <small>Changing the platform moves the entry folder to the new platform folder.</small>
+      </label>
+      <label>
+        Kind
+        <select name="kind" required>
+          {% for option in kind_options %}
+          <option value="{{ option.value }}" {% if option.value == form.kind %}selected{% endif %}>{{ option.label }}</option>
+          {% endfor %}
+          {% if form.kind and form.kind not in kind_values %}
+          <option value="{{ form.kind }}" selected>{{ form.kind }}</option>
+          {% endif %}
+        </select>
+      </label>
+      <label>
+        Packaging
+        <select name="packaging" required>
+          {% for option in packaging_options %}
+          <option value="{{ option.value }}" {% if option.value == form.packaging %}selected{% endif %}>{{ option.label }}</option>
+          {% endfor %}
+          {% if form.packaging and form.packaging not in packaging_values_list %}
+          <option value="{{ form.packaging }}" selected>{{ form.packaging }}</option>
+          {% endif %}
+        </select>
+      </label>
+      <label class="classification-device-field{% if target_device_required %} is-required{% endif %}">
+        <span>Target device <small class="field-hint">{{ "required" if target_device_required else "optional" }}</small></span>
+        <input
+          type="text"
+          name="target_device"
+          value="{{ form.target_device }}"
+          list="device-options"
+          maxlength="100"
+          {% if target_device_required %}required{% endif %}
+        >
+      </label>
+    </div>
+    <datalist id="platform-options">
+      {% for name in platforms %}
+      <option value="{{ name }}"></option>
       {% endfor %}
-      {% if form.kind and form.kind not in kinds %}
-      <option value="{{ form.kind }}" selected>{{ form.kind }}</option>
-      {% endif %}
-    </select>
-  </label>
-
-  <label>
-    Packaging
-    <select name="packaging" required>
-      {% for value in packaging_values %}
-      <option value="{{ value }}" {% if value == form.packaging %}selected{% endif %}>{{ value }}</option>
+    </datalist>
+    <datalist id="device-options">
+      {% for name in devices %}
+      <option value="{{ name }}"></option>
       {% endfor %}
-      {% if form.packaging and form.packaging not in packaging_values %}
-      <option value="{{ form.packaging }}" selected>{{ form.packaging }}</option>
-      {% endif %}
-    </select>
-  </label>
+    </datalist>
+  </fieldset>
 
-  <label>
-    Target device
-    <input type="text" name="target_device" value="{{ form.target_device }}" list="device-options" maxlength="100">
-  </label>
+  <fieldset class="edit-section">
+    <legend>Organization</legend>
+    <div class="edit-grid">
+      <label>
+        Tags (comma separated)
+        <input type="text" name="tags" value="{{ form.tags }}" maxlength="2000">
+      </label>
+      <label>
+        Duplicate of
+        <input type="text" name="duplicate_of" value="{{ form.duplicate_of }}" maxlength="500">
+      </label>
+      <label class="edit-field-wide">
+        Notes
+        <textarea name="notes" rows="4" maxlength="5000">{{ form.notes }}</textarea>
+      </label>
+    </div>
+  </fieldset>
 
-  <datalist id="device-options">
-    {% for name in devices %}
-    <option value="{{ name }}"></option>
-    {% endfor %}
-  </datalist>
+  <fieldset class="edit-section">
+    <legend>Options</legend>
+    <div class="edit-options">
+      <label class="edit-option">
+        <input type="checkbox" name="usb" value="true" {% if form.usb %}checked{% endif %}>
+        <span>
+          <strong>Include in USB mirror</strong>
+          <small>Mark this entry for a USB mirror run.</small>
+        </span>
+      </label>
+      <label class="edit-option">
+        <input type="checkbox" name="needs_extract" value="true" {% if form.needs_extract %}checked{% endif %}>
+        <span>
+          <strong>Needs extraction (flag only)</strong>
+          <small>The archive is never extracted automatically.</small>
+        </span>
+      </label>
+    </div>
+  </fieldset>
 
-  <label>
-    Tags (comma separated)
-    <input type="text" name="tags" value="{{ form.tags }}" maxlength="2000">
-  </label>
-
-  <label>
-    Duplicate of
-    <input type="text" name="duplicate_of" value="{{ form.duplicate_of }}" maxlength="500">
-  </label>
-
-  <label>
-    Notes
-    <textarea name="notes" rows="4" maxlength="5000">{{ form.notes }}</textarea>
-  </label>
-
-  <div class="checkboxes">
-    <label class="checkbox">
-      <input type="checkbox" name="usb" value="true" {% if form.usb %}checked{% endif %}>
-      Include in USB mirror
-    </label>
-    <label class="checkbox">
-      <input type="checkbox" name="needs_extract" value="true" {% if form.needs_extract %}checked{% endif %}>
-      Needs extraction (flag only)
-    </label>
-  </div>
-
-  <div class="form-actions">
+  <div class="edit-form-actions">
     <button type="submit" class="button">Save changes</button>
     <a class="button secondary" href="{{ cancel_url }}">Cancel</a>
   </div>

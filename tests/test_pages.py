@@ -279,6 +279,56 @@ def test_dismiss_failed_job_via_htmx_and_redirect(client, cfg):
     assert [job["id"] for job in queue.list_jobs()] == [done["id"]]
 
 
+def test_retry_job_via_htmx_redirect_and_conflicts(sample_client):
+    client, _cfg, _fake = sample_client
+    queue = client.app.state.queue
+    failed, _ = queue.enqueue(
+        "https://example.org/retry.zip",
+        title="Retry Title",
+        note="retry note",
+        platform="Amiga",
+        kind="device_image",
+        group="11_Device_Images",
+        target_device="Pi400",
+    )
+    with db.session_scope() as conn:
+        conn.execute(
+            "UPDATE jobs SET status = 'failed', error = 'boom' WHERE id = ?",
+            (failed["id"],),
+        )
+    retried = client.post(
+        f"/jobs/{failed['id']}/retry", headers={"HX-Request": "true"}
+    )
+    assert retried.status_code == 200
+    assert "<html" not in retried.text
+    assert "Retry Title" in retried.text
+    jobs = queue.list_jobs()
+    new_job = next(job for job in jobs if job["id"] != failed["id"])
+    assert new_job["status"] == "queued"
+    assert new_job["title"] == "Retry Title"
+    assert new_job["note"] == "retry note"
+    assert new_job["platform"] == "Amiga" and new_job["kind"] == "device_image"
+    assert new_job["group"] == "11_Device_Images"
+    assert new_job["target_device"] == "Pi400"
+    assert next(job for job in jobs if job["id"] == failed["id"])["status"] == "failed"
+
+    cancelled, _ = queue.enqueue("https://example.org/cancelled-retry.zip")
+    with db.session_scope() as conn:
+        conn.execute(
+            "UPDATE jobs SET status = 'cancelled' WHERE id = ?", (cancelled["id"],)
+        )
+    redirect = client.post(
+        f"/jobs/{cancelled['id']}/retry", follow_redirects=False
+    )
+    assert redirect.status_code == 303
+    assert redirect.headers["location"] == "/#downloads"
+
+    refused = client.post(f"/jobs/{new_job['id']}/retry")
+    assert refused.status_code == 409
+    assert "Only failed or cancelled jobs can be retried." in refused.text
+    assert client.post("/jobs/999999/retry").status_code == 404
+
+
 def test_cancel_job_via_htmx_redirect_and_conflicts(sample_client):
     client, cfg, fake = sample_client
     queue = client.app.state.queue
@@ -992,13 +1042,38 @@ def test_archive_edit_page_prefills_and_links(sample_client):
     assert 'name="title" value="AmigaVision 2024"' in r.text
     assert 'name="platform" value="Amiga"' in r.text
     assert 'list="platform-options"' in r.text
-    assert '<option value="collection" selected>' in r.text
-    assert '<option value="folder" selected>' in r.text
+    assert '<option value="collection" selected>Collection</option>' in r.text
+    assert '<option value="folder" selected>Folder</option>' in r.text
+    assert 'class="edit-section"' in r.text
+    assert 'class="edit-grid"' in r.text
+    assert 'class="edit-option"' in r.text
     assert 'name="tags" value="amiga, aga"' in r.text
     assert 'name="notes"' in r.text and "AGA demo pack" in r.text
     assert 'name="usb" value="true" checked' in r.text
     assert "Amiga" in r.text and "117.7 MB" in r.text
     assert "location.reload" not in r.text
+
+
+def test_archive_edit_requires_target_device_for_installation(sample_client):
+    client, cfg, _fake = sample_client
+    folder = cfg.archive_root / "12_Device_Installations" / "macOS" / "FS-UAE"
+    folder.mkdir(parents=True)
+    (folder / "meta.yaml").write_text(
+        "schema: 1\ntitle: FS-UAE\nkind: device_installation\nplatform: Amiga\n"
+        "target_device: macOS\npackaging: folder\n",
+        encoding="utf-8",
+    )
+    page = client.get(
+        "/archive/edit", params={"path": "12_Device_Installations/macOS/FS-UAE"}
+    )
+    assert page.status_code == 200
+    assert '<option value="device_installation" selected>Device installation</option>' in page.text
+    assert '<option value="folder" selected>Folder</option>' in page.text
+    assert "is-required" in page.text
+    assert ">required</small>" in page.text
+    assert 'name="target_device"' in page.text
+    target_input = page.text.split('name="target_device"', 1)[1].split(">", 1)[0]
+    assert "required" in target_input
 
 
 def test_search_device_filter_and_badge(sample_client):

@@ -217,8 +217,11 @@ main {
   overflow-wrap: anywhere;
 }
 
-.job-cancel,
-.job-dismiss {
+.job-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
   margin-left: auto;
 }
 
@@ -358,8 +361,7 @@ main {
   gap: 0.2rem 0.55rem;
 }
 
-.jobs-panel .job-cancel .button,
-.jobs-panel .job-dismiss .button {
+.jobs-panel .job-actions .button {
   padding: 0.15rem 0.4rem;
   font-size: 0.72rem;
 }
@@ -1454,13 +1456,59 @@ footer .build-info {
 
 .edit-form {
   display: grid;
-  gap: 0.75rem;
-  max-width: 40rem;
+  gap: 1rem;
+  max-width: 64rem;
+  padding: 1rem 1.1rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 0.55rem;
 }
 
-.edit-form > label {
+.edit-facts {
+  margin: 0;
+  padding: 0.7rem 0.8rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+}
+
+.edit-section {
   display: grid;
-  gap: 0.25rem;
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0.75rem 0.85rem 0.85rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+
+.edit-section legend {
+  padding: 0 0.3rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.edit-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+}
+
+@media (min-width: 640px) {
+  .edit-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.edit-field-wide {
+  grid-column: 1 / -1;
+}
+
+.edit-form label {
+  display: grid;
+  gap: 0.3rem;
   color: var(--muted);
   font-size: 0.8rem;
   font-weight: 600;
@@ -1482,7 +1530,80 @@ footer .build-info {
 
 .edit-form textarea {
   min-height: 6rem;
+  line-height: 1.45;
   resize: vertical;
+}
+
+.edit-form input:focus-visible,
+.edit-form select:focus-visible,
+.edit-form textarea:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.edit-form small {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.edit-options {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.65rem;
+}
+
+@media (min-width: 640px) {
+  .edit-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.edit-form .edit-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.65rem 0.75rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  color: var(--fg);
+  font-size: 0.86rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.edit-form .edit-option input[type="checkbox"] {
+  width: auto;
+  margin: 0.15rem 0 0;
+  flex: none;
+  accent-color: var(--accent);
+}
+
+.edit-option span {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.edit-option strong {
+  color: var(--fg);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.edit-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.6rem;
+}
+
+@media (max-width: 639px) {
+  .edit-form-actions .button {
+    width: 100%;
+    text-align: center;
+  }
 }
 
 .checkboxes {
