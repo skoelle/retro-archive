@@ -537,7 +537,7 @@ starter pauses at the end so messages and errors remain visible.
   the USB drive root, `System Volume Information` and `$RECYCLE.BIN` remain in the
   exclude list by full path (harmless outside the target folder). The marker is
   protected with `/XF`; symlinks and junctions are not copied.
-- robocopy runs with `/FFT /XJ /R:1 /W:1 /DCOPY:T /COPY:DAT /NP` for exFAT; `/E` and
+- robocopy runs with `/FFT /XJ /R:1 /W:1 /DCOPY:T /COPY:DT /NP` for exFAT; `/E` and
   `/MIR` only apply inside the target folder. Exit codes 0 to 7 are success; 8 or higher
   is an error and the script exits non-zero.
 
@@ -576,6 +576,12 @@ Use a temporary test folder as `<archive-root>` and an expendable exFAT USB driv
    end so errors stay readable.
 
 ## Troubleshooting
+
+Robocopy error 87 (`Falscher Parameter` / invalid parameter) while changing file
+attributes on the USB mirror means the source file carried an attribute exFAT cannot
+store (for example sparse, offline or compressed). The mirror uses `/COPY:DT`, so data
+and timestamps are copied without source attributes; update `_tools\usb-mirror.ps1` via
+the container if you still see this error.
 
 If aria2 is unreachable while a queued job is being started, the worker marks the job
 `failed` with the error text. The same URL can be submitted again afterwards, because

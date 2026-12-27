@@ -449,7 +449,7 @@ function Invoke-RobocopyRun {
     } else {
         $options.Add('/E')
     }
-    foreach ($option in @('/FFT', '/XJ', '/R:1', '/W:1', '/DCOPY:T', '/COPY:DAT', '/NP')) {
+    foreach ($option in @('/FFT', '/XJ', '/R:1', '/W:1', '/DCOPY:T', '/COPY:DT', '/NP')) {
         $options.Add($option)
     }
     if ($DirectoryExcludes.Count -gt 0) {

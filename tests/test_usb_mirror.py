@@ -68,13 +68,14 @@ def test_robocopy_options_and_exclusions():
         "/R:1",
         "/W:1",
         "/DCOPY:T",
-        "/COPY:DAT",
+        "/COPY:DT",
         "/NP",
         "/XD",
         "/XF",
         "/L",
     ):
         assert f"'{option}'" in PS1
+    assert "/COPY:DAT" not in PS1
     assert "$options.Add('_*')" not in PS1
     assert "'_*'" not in PS1
     assert "function Get-ArchiveRootExcludes" in PS1
