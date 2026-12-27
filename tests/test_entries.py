@@ -438,3 +438,43 @@ def test_merge_target_device_spellings_reports_installation_conflict(tmp_path):
     ]
     assert source.is_dir() and (source / "meta.yaml").read_bytes() == source_before
     assert (existing / "meta.yaml").read_bytes() == existing_before
+
+
+def test_set_entry_usb_updates_only_flag_and_index(tmp_path, sample_archive):
+    cfg = _indexed(tmp_path, sample_archive)
+    folder = sample_archive / PATH
+    before = sidecar.read_meta(folder)
+
+    result = entries.set_entry_usb(cfg.archive_root, PATH, False)
+    assert result["usb"] is False
+    assert result["title"] == before["title"]
+    meta = sidecar.read_meta(folder)
+    assert meta["usb"] is False
+    assert meta["custom_key"] == "keep me"
+    assert meta["title"] == before["title"]
+    assert meta["source"] == before["source"]
+    with db.session_scope() as conn:
+        row = conn.execute("SELECT usb FROM entries WHERE path = ?", (PATH,)).fetchone()
+    assert row["usb"] == 0
+    assert search.search_entries(usb=True)["total"] == 0
+    assert search.search_entries(usb=False)["total"] == 4
+
+    result = entries.set_entry_usb(cfg.archive_root, PATH, True)
+    assert result["usb"] is True
+    assert sidecar.read_meta(folder)["usb"] is True
+    with db.session_scope() as conn:
+        row = conn.execute("SELECT usb FROM entries WHERE path = ?", (PATH,)).fetchone()
+    assert row["usb"] == 1
+    assert search.search_entries(usb=True)["total"] == 1
+
+
+def test_set_entry_usb_rejects_invalid_and_missing_entries(tmp_path, sample_archive):
+    cfg = _indexed(tmp_path, sample_archive)
+    with pytest.raises(entries.EntryNotFound):
+        entries.set_entry_usb(cfg.archive_root, "01_Collections/Amiga/Missing", True)
+    with pytest.raises(entries.EntryValidationError):
+        entries.set_entry_usb(cfg.archive_root, "../escape", True)
+    broken = sample_archive / "02_Games" / "PS2" / "Broken"
+    with pytest.raises(entries.EntryValidationError):
+        entries.set_entry_usb(cfg.archive_root, "02_Games/PS2/Broken", True)
+    assert (broken / "meta.yaml").read_text(encoding="utf-8") == "title: [broken\n"

@@ -316,6 +316,22 @@ def update_entry(
         return _load_folder(archive_root, relative_path, folder)
 
 
+def set_entry_usb(
+    archive_root: Path, relative_path: str, enabled: bool
+) -> dict[str, Any]:
+    """Set only the usb flag in meta.yaml, preserving unknown keys and refreshing the index."""
+    with ENTRY_LOCK:
+        folder = _entry_folder(archive_root, relative_path)
+        _read_existing(folder)
+        try:
+            update_meta(folder, {"usb": bool(enabled)})
+        except SidecarError as exc:
+            raise EntryValidationError(f"could not write meta.yaml: {exc}") from exc
+        if not scanner.index_entry(archive_root, folder):
+            log.warning("updated %s usb flag but index update failed", folder)
+        return _load_folder(archive_root, relative_path, folder)
+
+
 def merge_target_device_spellings(
     archive_root: Path, target_device: str
 ) -> dict[str, Any]:

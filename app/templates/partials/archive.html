@@ -4,7 +4,9 @@
   {% set current_platform = platform %}
   {% set group_query = ('&group=' ~ (current_group | urlencode)) if current_group else '' %}
   {% set platform_query = ('&platform=' ~ (current_platform | urlencode)) if current_platform is not none else '' %}
-  {% set filter_query = group_query ~ platform_query %}
+  {% set usb_query = ('&usb=' ~ (usb | urlencode)) if usb else '' %}
+  {% set usb_page_query = ('?usb=' ~ (usb | urlencode)) if usb else '' %}
+  {% set filter_query = group_query ~ platform_query ~ usb_query %}
   {% set return_param = ('&return_to=' ~ (return_to | urlencode)) if return_to else '' %}
   <div class="section-head">
     <p class="muted">
@@ -12,8 +14,9 @@
       &middot; Archive total: {{ archive_total_bytes | human_bytes }}.
       {% if current_group %} &middot; group {{ current_group }}{% endif %}
       {% if current_platform is not none %} &middot; highlighted platform {{ current_platform or "Unassigned" }}{% endif %}
-      {% if current_group and current_platform is not none %} &middot; <a href="/archive?group={{ current_group | urlencode }}#archive-entries">Clear highlight</a>{% endif %}
-      {% if current_group %} &middot; <a href="/archive#archive-entries">All entries</a>{% endif %}
+      {% if usb %} &middot; USB {{ "marked" if usb == "on" else "not marked" }}{% endif %}
+      {% if current_group and current_platform is not none %} &middot; <a href="/archive?group={{ current_group | urlencode }}{{ usb_query }}#archive-entries">Clear highlight</a>{% endif %}
+      {% if current_group %} &middot; <a href="/archive{{ usb_page_query }}#archive-entries">All entries</a>{% endif %}
     </p>
   </div>
 
@@ -50,7 +53,7 @@
                 <h4 class="group-name" id="group-card-{{ family_index }}-{{ loop.index }}">
                   <a
                     class="group-title-link"
-                    href="/archive?group={{ item.group | urlencode }}#archive-entries"
+                    href="/archive?group={{ item.group | urlencode }}{{ usb_query }}#archive-entries"
                     {% if item.group == current_group and current_platform is none %}aria-current="true"{% endif %}
                   >{{ item.name }}</a>
                 </h4>
@@ -67,7 +70,7 @@
               <li>
                 <a
                   class="platform-link"
-                  href="/archive?{% if platform_offset %}offset={{ platform_offset }}&amp;{% endif %}group={{ item.group | urlencode }}&amp;platform={{ platform.platform | urlencode }}#{{ platform.anchor }}"
+                  href="/archive?{% if platform_offset %}offset={{ platform_offset }}&amp;{% endif %}group={{ item.group | urlencode }}&amp;platform={{ platform.platform | urlencode }}{{ usb_query }}#{{ platform.anchor }}"
                   {% if item.group == current_group and current_platform is not none and platform.platform == current_platform %}aria-current="true"{% endif %}
                 >
                   <span class="platform-label">
@@ -94,7 +97,34 @@
   </section>
 
   <section class="archive-entries" id="archive-entries" aria-labelledby="archive-entries-heading">
-    <h2 id="archive-entries-heading">Entries</h2>
+    <div class="section-head archive-entries-head">
+      <h2 id="archive-entries-heading">Entries</h2>
+      <form
+        class="archive-usb-filter"
+        id="archive-usb-filter"
+        method="get"
+        action="/archive"
+      >
+        {% if current_group %}<input type="hidden" name="group" value="{{ current_group }}">{% endif %}
+        {% if current_platform is not none %}<input type="hidden" name="platform" value="{{ current_platform }}">{% endif %}
+        <label>
+          USB mirror
+          <select
+            name="usb"
+            hx-get="/archive"
+            hx-trigger="change"
+            hx-target="#archive-panel"
+            hx-swap="outerHTML"
+            hx-push-url="true"
+            hx-include="#archive-usb-filter"
+          >
+            <option value="" {% if not usb %}selected{% endif %}>All</option>
+            <option value="on" {% if usb == "on" %}selected{% endif %}>Marked</option>
+            <option value="off" {% if usb == "off" %}selected{% endif %}>Not marked</option>
+          </select>
+        </label>
+      </form>
+    </div>
     {% if result["sections"] %}
     <div class="entry-families">
       {% for family in entry_families %}
@@ -147,6 +177,20 @@
               {% endif %}
               <div class="entry-foot">
                 <div class="entry-actions">
+                  <form
+                    class="usb-toggle-form"
+                    method="post"
+                    action="/archive/usb"
+                    hx-post="/archive/usb"
+                    hx-target="#archive-panel"
+                    hx-swap="outerHTML"
+                  >
+                    <input type="hidden" name="path" value="{{ entry.path }}">
+                    <input type="hidden" name="usb" value="{{ 'false' if entry.usb else 'true' }}">
+                    <input type="hidden" name="origin" value="archive">
+                    <input type="hidden" name="return_to" value="{{ return_to }}">
+                    <button type="submit" class="button secondary small">{{ "Remove from USB" if entry.usb else "Add to USB" }}</button>
+                  </form>
                   <a class="button secondary small" href="/archive/edit?path={{ entry.path | urlencode }}">Edit metadata</a>
                 </div>
                 {% if platform_logo %}<img class="entity-logo entry-platform-logo" src="{{ platform_logo }}" alt="" aria-hidden="true">{% endif %}
@@ -187,7 +231,8 @@
     {% endif %}
     {% else %}
     <p class="empty">
-      {% if current_group %}No entries in this group.
+      {% if current_group %}No entries in this group{{ " with this USB filter" if usb else "" }}.
+      {% elif usb %}No entries match this USB filter.
       {% elif result.total and offset > 0 %}No entries on this page.
       {% else %}No entries indexed yet.{% endif %}
     </p>

@@ -291,13 +291,14 @@ its getting started or installation guide and add one later.
 ## Search
 
 Open `/search` to search titles, platforms, kinds, target devices, tags, notes and
-folder names. Each word is a prefix term and all words must match. Platform, kind and
-device filters can be combined; an empty query lists all indexed entries. Results show
-a device badge when `target_device` is set, a `Guide`/`No guide` badge, and are
-paginated (50 per page) with Previous/Next controls. Typing and filter changes update
-the results via HTMX and keep the browser URL in sync; **Clear filters** resets the
-search. Clicking an entry opens its detail page and remembers the search as **Back to
-results**.
+folder names. Each word is a prefix term and all words must match. Platform, kind,
+device and USB mirror filters (**All** / **Marked** / **Not marked**) can be combined;
+an empty query lists all indexed entries. Results show a device badge when
+`target_device` is set, a USB badge when the entry is marked for the USB mirror, a
+`Guide`/`No guide` badge, and are paginated (50 per page) with Previous/Next controls.
+Typing and filter changes update the results via HTMX and keep the browser URL in sync;
+**Clear filters** resets the search. Clicking an entry opens its detail page and
+remembers the search as **Back to results**.
 
 ## Platform and device logos
 
@@ -462,6 +463,12 @@ platform's spelling case-insensitively; renaming existing platform folders remai
 migration task.
 
 ## USB mirror (Windows)
+
+Mark entries for the mirror directly from `/archive`, `/search` or `/archive/entry`
+with **Add to USB** / **Remove from USB** (this writes only the `usb` flag in
+`meta.yaml` and updates the index immediately); the same flag remains editable under
+**Edit metadata**. Use the **USB mirror** filter **All** / **Marked** / **Not marked**
+in `/archive` and `/search` to review the selection before mirroring.
 
 The archive is mirrored manually to an exFAT USB drive on a Windows PC with
 `scripts/usb-mirror.ps1` and `scripts/usb-mirror.cmd` (PowerShell 5.1 and robocopy, no

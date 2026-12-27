@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
@@ -25,6 +25,7 @@ from .entries import (
     EntryValidationError,
     load_entry,
     merge_target_device_spellings,
+    set_entry_usb,
     update_entry,
 )
 from .inbound import InboundConflict, InboundError, categorize_item, human_age, list_inbound
@@ -137,6 +138,43 @@ def _clean_return_to(value: str) -> str:
     return candidate
 
 
+def _usb_filter(value: object) -> str:
+    """Normalize the USB filter to all (empty), on or off."""
+    text = value.strip().lower() if isinstance(value, str) else ""
+    if text in ("on", "1", "true", "yes"):
+        return "on"
+    if text in ("off", "0", "false", "no"):
+        return "off"
+    return ""
+
+
+def _usb_filter_bool(value: str) -> bool | None:
+    if value == "on":
+        return True
+    if value == "off":
+        return False
+    return None
+
+
+def _query_offset(params: dict[str, str]) -> int:
+    try:
+        return max(int(params.get("offset", "0")), 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _parse_local_context_url(value: str) -> tuple[str, dict[str, str]]:
+    clean = _clean_return_to(value)
+    if not clean:
+        return "", {}
+    parsed = urlsplit(clean)
+    params: dict[str, str] = {}
+    for key, values in parse_qs(parsed.query, keep_blank_values=True).items():
+        if values:
+            params[key] = values[-1]
+    return parsed.path, params
+
+
 def _run_rescan(app_state: Any) -> None:
     """Rebuild the archive index in a worker thread and record the result."""
     rescan = app_state.rescan
@@ -166,19 +204,28 @@ def _archive_context(
     updated: str = "",
     group: str = "",
     platform: str | None = None,
+    usb: str = "",
 ) -> dict[str, object]:
     offset = max(offset, 0)
     group = group.strip() if isinstance(group, str) else ""
     platform_highlight = platform.strip() if isinstance(platform, str) else None
     if not group:
         platform_highlight = None
-    result = search.archive_entries(limit=ARCHIVE_LIMIT, offset=offset, group=group)
+    usb_filter = _usb_filter(usb)
+    result = search.archive_entries(
+        limit=ARCHIVE_LIMIT,
+        offset=offset,
+        group=group,
+        usb=_usb_filter_bool(usb_filter),
+    )
     groups = search.archive_groups()
     return_params: list[tuple[str, str]] = []
     if group:
         return_params.append(("group", group))
     if platform_highlight is not None:
         return_params.append(("platform", platform_highlight))
+    if usb_filter:
+        return_params.append(("usb", usb_filter))
     if offset > 0:
         return_params.append(("offset", str(offset)))
     anchor = "#archive-entries"
@@ -198,6 +245,7 @@ def _archive_context(
         "result": result,
         "group": group,
         "platform": platform_highlight,
+        "usb": usb_filter,
         "offset": offset,
         "limit": ARCHIVE_LIMIT,
         "return_to": return_to,
@@ -342,6 +390,7 @@ async def _entry_detail_context(
     fetch_url: str = "",
     saved: bool = False,
     updated: bool = False,
+    usb_saved: bool = False,
     error: str | None = None,
     subdir: str = "",
     contents_offset: int = 0,
@@ -418,6 +467,7 @@ async def _entry_detail_context(
         "fetch_url": fetch_url or default_url,
         "saved": saved,
         "updated": updated,
+        "usb_saved": usb_saved,
         "error": error_message,
         "return_to": clean_return,
         "back_url": clean_return or "/archive",
@@ -549,11 +599,24 @@ def _logo_catalog(cfg: Settings) -> logos.LogoCatalog:
 
 
 def _search_context(
-    cfg: Settings, q: str, platform: str, kind: str, device: str, offset: int
+    cfg: Settings,
+    q: str,
+    platform: str,
+    kind: str,
+    device: str,
+    usb: str,
+    offset: int,
 ) -> dict[str, object]:
     offset = max(offset, 0)
+    usb_filter = _usb_filter(usb)
     result = search.search_entries(
-        q, platform, kind, device, limit=SEARCH_LIMIT, offset=offset
+        q,
+        platform,
+        kind,
+        device,
+        usb=_usb_filter_bool(usb_filter),
+        limit=SEARCH_LIMIT,
+        offset=offset,
     )
     return_params: list[tuple[str, str]] = []
     for key, value in (
@@ -561,6 +624,7 @@ def _search_context(
         ("platform", platform),
         ("kind", kind),
         ("device", device),
+        ("usb", usb_filter),
     ):
         if value:
             return_params.append((key, value))
@@ -573,6 +637,7 @@ def _search_context(
         "platform": platform,
         "kind": kind,
         "device": device,
+        "usb": usb_filter,
         "result": result,
         "platforms": search.list_platforms(),
         "kinds": search.list_kinds(),
@@ -898,6 +963,7 @@ def create_app(
         platform: str = "",
         kind: str = "",
         device: str = "",
+        usb: str = "",
         offset: int = 0,
     ) -> HTMLResponse:
         template = (
@@ -908,7 +974,9 @@ def create_app(
         return templates.TemplateResponse(
             request,
             template,
-            _search_context(request.app.state.settings, q, platform, kind, device, offset),
+            _search_context(
+                request.app.state.settings, q, platform, kind, device, usb, offset
+            ),
         )
 
     @app.get("/partials/search", response_class=HTMLResponse)
@@ -918,12 +986,15 @@ def create_app(
         platform: str = "",
         kind: str = "",
         device: str = "",
+        usb: str = "",
         offset: int = 0,
     ) -> HTMLResponse:
         return templates.TemplateResponse(
             request,
             "partials/search.html",
-            _search_context(request.app.state.settings, q, platform, kind, device, offset),
+            _search_context(
+                request.app.state.settings, q, platform, kind, device, usb, offset
+            ),
         )
 
     @app.get("/archive", response_class=HTMLResponse)
@@ -933,12 +1004,18 @@ def create_app(
         updated: str = "",
         group: str = "",
         platform: str | None = None,
+        usb: str = "",
     ) -> HTMLResponse:
+        template = (
+            "partials/archive.html"
+            if request.headers.get("HX-Request") == "true"
+            else "archive.html"
+        )
         return templates.TemplateResponse(
             request,
-            "archive.html",
+            template,
             _archive_context(
-                request, offset, updated, group=group, platform=platform
+                request, offset, updated, group=group, platform=platform, usb=usb
             ),
         )
 
@@ -960,6 +1037,7 @@ def create_app(
         path: str = "",
         saved: int = 0,
         updated: int = 0,
+        usb_saved: int = 0,
         subdir: str = "",
         file: str = "",
         contents_offset: int = 0,
@@ -974,6 +1052,7 @@ def create_app(
             cache=request.app.state.contents_cache,
             saved=bool(saved),
             updated=bool(updated),
+            usb_saved=bool(usb_saved),
             subdir=subdir,
             contents_offset=contents_offset,
             contents_q=contents_q,
@@ -1023,6 +1102,68 @@ def create_app(
             status_code=status,
             headers={header: canonical},
         )
+
+    @app.post("/archive/usb")
+    async def archive_usb_toggle(
+        request: Request,
+        path: str = Form(""),
+        usb: str = Form(""),
+        origin: str = Form("entry"),
+        return_to: str = Form(""),
+    ) -> Response:
+        cfg = request.app.state.settings
+        clean_return = _clean_return_to(return_to)
+        try:
+            updated = set_entry_usb(cfg.archive_root, path, _form_bool(usb))
+        except EntryNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except EntryValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001
+            log.exception("could not update USB flag for %s: %s", path, exc)
+            raise HTTPException(status_code=500, detail="entry update failed") from exc
+        if (
+            request.headers.get("HX-Request") == "true"
+            and origin in ("archive", "search")
+        ):
+            context_path, params = _parse_local_context_url(clean_return)
+            if origin == "archive" and context_path == "/archive":
+                platform = params["platform"] if "platform" in params else None
+                return templates.TemplateResponse(
+                    request,
+                    "partials/archive.html",
+                    _archive_context(
+                        request,
+                        _query_offset(params),
+                        group=params.get("group", ""),
+                        platform=platform,
+                        usb=params.get("usb", ""),
+                    ),
+                )
+            if origin == "search" and context_path == "/search":
+                return templates.TemplateResponse(
+                    request,
+                    "partials/search.html",
+                    _search_context(
+                        cfg,
+                        params.get("q", ""),
+                        params.get("platform", ""),
+                        params.get("kind", ""),
+                        params.get("device", ""),
+                        params.get("usb", ""),
+                        _query_offset(params),
+                    ),
+                )
+        if origin in ("archive", "search") and clean_return:
+            return RedirectResponse(clean_return, status_code=303)
+        redirect_params: list[tuple[str, str]] = [
+            ("path", str(updated["path"])),
+            ("usb_saved", "1"),
+        ]
+        if clean_return:
+            redirect_params.append(("return_to", clean_return))
+        location = f"/archive/entry?{urlencode(redirect_params)}"
+        return RedirectResponse(location, status_code=303)
 
     @app.api_route("/archive/file", methods=["GET", "HEAD"])
     async def archive_media_file(
@@ -1336,11 +1477,14 @@ def create_app(
         offset: int = 0,
         group: str = "",
         platform: str | None = None,
+        usb: str = "",
     ) -> HTMLResponse:
         return templates.TemplateResponse(
             request,
             "partials/archive.html",
-            _archive_context(request, offset, group=group, platform=platform),
+            _archive_context(
+                request, offset, group=group, platform=platform, usb=usb
+            ),
         )
 
     @app.post("/admin/rescan", response_class=HTMLResponse)

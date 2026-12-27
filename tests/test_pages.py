@@ -1547,3 +1547,211 @@ def test_pages_show_pagination(sample_client):
     assert "Bulk Item 54" in second.text
     assert "Previous" in second.text
     assert "Next" not in second.text
+
+
+def test_usb_toggle_from_entry_page(sample_client):
+    client, cfg, _fake = sample_client
+    path = "01_Collections/Amiga/AmigaVision"
+    page = client.get("/archive/entry", params={"path": path})
+    assert page.status_code == 200
+    assert 'action="/archive/usb"' in page.text
+    assert "Remove from USB" in page.text
+    assert 'name="usb" value="false"' in page.text
+
+    response = client.post(
+        "/archive/usb",
+        data={
+            "path": path,
+            "usb": "false",
+            "origin": "entry",
+            "return_to": "/search?q=Ami",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    assert response.headers["location"] == (
+        "/archive/entry?path=01_Collections%2FAmiga%2FAmigaVision"
+        "&usb_saved=1&return_to=%2Fsearch%3Fq%3DAmi"
+    )
+    assert sidecar.read_meta(cfg.archive_root / path)["usb"] is False
+    assert sidecar.read_meta(cfg.archive_root / path)["custom_key"] == "keep me"
+
+    updated = client.get(response.headers["location"])
+    assert updated.status_code == 200
+    assert "USB mirror status updated." in updated.text
+    assert "Add to USB" in updated.text
+    assert '<span class="badge usb-flag">USB</span>' not in updated.text
+    assert 'value="/search?q=Ami"' in updated.text
+
+    added = client.post(
+        "/archive/usb",
+        data={"path": path, "usb": "true", "origin": "entry"},
+        follow_redirects=False,
+    )
+    assert added.status_code == 303
+    assert sidecar.read_meta(cfg.archive_root / path)["usb"] is True
+
+
+def test_usb_toggle_htmx_in_archive_and_search(sample_client):
+    client, cfg, _fake = sample_client
+    archive = client.get("/archive")
+    assert 'action="/archive/usb"' in archive.text
+    assert "Remove from USB" in archive.text
+    assert "Add to USB" in archive.text
+    assert 'hx-target="#archive-panel"' in archive.text
+
+    response = client.post(
+        "/archive/usb",
+        data={
+            "path": "01_Collections/Amiga/AmigaVision",
+            "usb": "false",
+            "origin": "archive",
+            "return_to": "/archive?group=01_Collections#archive-entries",
+        },
+        headers={"HX-Request": "true"},
+    )
+    assert response.status_code == 200
+    assert "<html" not in response.text
+    assert 'id="archive-panel"' in response.text
+    assert "Add to USB" in response.text
+    assert '<span class="badge usb-flag">USB</span>' not in response.text
+    assert sidecar.read_meta(
+        cfg.archive_root / "01_Collections/Amiga/AmigaVision"
+    )["usb"] is False
+
+    search = client.get("/search", params={"q": "MiSTer", "usb": "off"})
+    assert search.status_code == 200
+    assert "MiSTer Image Pack" in search.text
+    assert "Add to USB" in search.text
+    assert 'hx-target="#search-results"' in search.text
+    added = client.post(
+        "/archive/usb",
+        data={
+            "path": "11_Device_Images/MiSTer/ImagePack",
+            "usb": "true",
+            "origin": "search",
+            "return_to": "/search?q=MiSTer&usb=off",
+        },
+        headers={"HX-Request": "true"},
+    )
+    assert added.status_code == 200
+    assert "<html" not in added.text
+    assert "MiSTer Image Pack" not in added.text
+    assert "No entries match this search." in added.text
+    assert sidecar.read_meta(
+        cfg.archive_root / "11_Device_Images/MiSTer/ImagePack"
+    )["usb"] is True
+
+
+def test_usb_filters_all_on_off_in_archive_and_search(sample_client):
+    client, _cfg, _fake = sample_client
+    all_archive = client.get("/archive")
+    on_archive = client.get("/archive", params={"usb": "on"})
+    off_archive = client.get("/archive", params={"usb": "off"})
+    assert "AmigaVision 2024" in all_archive.text and "ReDream" in all_archive.text
+    assert "AmigaVision 2024" in on_archive.text and "ReDream" not in on_archive.text
+    assert "ReDream" in off_archive.text and "AmigaVision 2024" not in off_archive.text
+    assert 'value="on" selected' in on_archive.text
+    assert 'value="off" selected' in off_archive.text
+    assert 'id="archive-usb-filter"' in on_archive.text
+    assert "usb=on" in on_archive.text
+    assert 'name="usb"' in on_archive.text
+
+    htmx_archive = client.get(
+        "/archive", params={"usb": "on"}, headers={"HX-Request": "true"}
+    )
+    assert htmx_archive.status_code == 200
+    assert "<html" not in htmx_archive.text
+    assert 'id="archive-panel"' in htmx_archive.text
+    assert "AmigaVision 2024" in htmx_archive.text
+    assert "ReDream" not in htmx_archive.text
+
+    all_search = client.get("/search")
+    on_search = client.get("/search", params={"usb": "on"})
+    off_search = client.get("/search", params={"usb": "off"})
+    assert "AmigaVision 2024" in all_search.text and "ReDream" in all_search.text
+    assert "AmigaVision 2024" in on_search.text and "ReDream" not in on_search.text
+    assert "ReDream" in off_search.text and "AmigaVision 2024" not in off_search.text
+    assert 'value="on" selected' in on_search.text
+    assert 'value="off" selected' in off_search.text
+    assert "USB mirror" in on_search.text
+    assert "usb=on" in on_search.text
+
+    combined = client.get("/archive", params={"group": "01_Collections", "usb": "off"})
+    assert "AmigaVision 2024" not in combined.text
+    assert "No entries in this group with this USB filter." in combined.text
+
+
+def test_usb_toggle_redirect_fallback_and_errors(sample_client):
+    client, cfg, _fake = sample_client
+    path = "02_Games/Dreamcast/ReDream"
+    redirect = client.post(
+        "/archive/usb",
+        data={
+            "path": path,
+            "usb": "true",
+            "origin": "archive",
+            "return_to": "/archive?usb=on#archive-entries",
+        },
+        follow_redirects=False,
+    )
+    assert redirect.status_code == 303
+    assert redirect.headers["location"] == "/archive?usb=on#archive-entries"
+    assert sidecar.read_meta(cfg.archive_root / path)["usb"] is True
+
+    injected = client.post(
+        "/archive/usb",
+        data={
+            "path": path,
+            "usb": "false",
+            "origin": "archive",
+            "return_to": "https://evil.example/",
+        },
+        follow_redirects=False,
+    )
+    assert injected.status_code == 303
+    assert injected.headers["location"].startswith("/archive/entry?path=")
+    assert "https://evil.example" not in injected.headers["location"]
+
+    missing = client.post(
+        "/archive/usb",
+        data={"path": "01_Collections/Amiga/Missing", "usb": "true", "origin": "entry"},
+    )
+    assert missing.status_code == 404
+    traversal = client.post(
+        "/archive/usb",
+        data={"path": "../escape", "usb": "true", "origin": "entry"},
+    )
+    assert traversal.status_code == 400
+
+
+def test_usb_filter_is_preserved_in_pagination(sample_client):
+    client, _cfg, _fake = sample_client
+    with db.session_scope() as conn:
+        conn.executemany(
+            "INSERT INTO entries (path, folder_name, title, kind, platform, size_bytes, usb) "
+            "VALUES (?, ?, ?, 'other', 'Platform', 1024, 1)",
+            [
+                (
+                    f"99_Extra/Platform/Entry{index:02d}",
+                    f"Entry{index:02d}",
+                    f"Extra {index:02d}",
+                )
+                for index in range(51)
+            ],
+        )
+    archive_first = client.get("/archive", params={"usb": "on"})
+    assert archive_first.status_code == 200
+    assert "52 entries indexed." in archive_first.text
+    assert "offset=50" in archive_first.text and "usb=on" in archive_first.text
+    archive_second = client.get("/archive", params={"usb": "on", "offset": 50})
+    assert "usb=on" in archive_second.text
+    assert "Previous" in archive_second.text
+
+    search_first = client.get("/search", params={"usb": "on"})
+    assert search_first.status_code == 200
+    assert "52 results found." in search_first.text
+    assert "&amp;usb=on" in search_first.text
+    search_second = client.get("/search", params={"usb": "on", "offset": 50})
+    assert "&amp;usb=on" in search_second.text
+    assert "Previous" in search_second.text

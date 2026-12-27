@@ -7,6 +7,7 @@
     <div class="entry-head">
       <span class="badge entry-kind">{{ entry.kind or "entry" }}</span>
       {% if entry.target_device %}{% set device_logo = logo_catalog.device_url(entry.target_device) %}<span class="badge entry-device">{% if device_logo %}<img class="entity-logo" src="{{ device_logo }}" alt="" width="16" height="16">{% endif %}{{ entry.target_device }}</span>{% endif %}
+      {% if entry.usb %}<span class="badge usb-flag">USB</span>{% endif %}
       {% if entry.has_guide %}<span class="badge guide-flag">Guide</span>{% else %}<span class="badge guide-missing">No guide</span>{% endif %}
       <a class="entry-title entry-open" href="/archive/entry?path={{ entry.path | urlencode }}{{ return_param }}">{{ entry.title }}</a>
     </div>
@@ -21,6 +22,24 @@
     {% if entry.notes %}
     <p class="entry-notes">{{ entry.notes }}</p>
     {% endif %}
+    <div class="entry-foot">
+      <div class="entry-actions">
+        <form
+          class="usb-toggle-form"
+          method="post"
+          action="/archive/usb"
+          hx-post="/archive/usb"
+          hx-target="#search-results"
+          hx-swap="innerHTML"
+        >
+          <input type="hidden" name="path" value="{{ entry.path }}">
+          <input type="hidden" name="usb" value="{{ 'false' if entry.usb else 'true' }}">
+          <input type="hidden" name="origin" value="search">
+          <input type="hidden" name="return_to" value="{{ return_to }}">
+          <button type="submit" class="button secondary small">{{ "Remove from USB" if entry.usb else "Add to USB" }}</button>
+        </form>
+      </div>
+    </div>
   </li>
   {% endfor %}
 </ul>
@@ -32,8 +51,8 @@
   {% if offset > 0 %}
       <a
         class="button secondary"
-        href="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;offset={{ prev_offset }}"
-        hx-get="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;offset={{ prev_offset }}"
+        href="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;usb={{ usb|urlencode }}&amp;offset={{ prev_offset }}"
+        hx-get="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;usb={{ usb|urlencode }}&amp;offset={{ prev_offset }}"
         hx-target="#search-results"
         hx-swap="innerHTML"
         hx-push-url="true"
@@ -42,8 +61,8 @@
   {% if offset + result["items"]|length < result.total %}
       <a
         class="button secondary"
-        href="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;offset={{ next_offset }}"
-        hx-get="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;offset={{ next_offset }}"
+        href="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;usb={{ usb|urlencode }}&amp;offset={{ next_offset }}"
+        hx-get="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;usb={{ usb|urlencode }}&amp;offset={{ next_offset }}"
         hx-target="#search-results"
         hx-swap="innerHTML"
         hx-push-url="true"
@@ -53,6 +72,6 @@
 {% endif %}
 {% else %}
 <p class="empty">
-  {% if q or platform or kind or device %}No entries match this search.{% else %}No entries indexed yet.{% endif %}
+  {% if q or platform or kind or device or usb %}No entries match this search.{% else %}No entries indexed yet.{% endif %}
 </p>
 {% endif %}

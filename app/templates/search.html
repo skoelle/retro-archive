@@ -80,6 +80,21 @@
       {% endif %}
     </select>
   </label>
+  <label>
+    USB mirror
+    <select
+      name="usb"
+      hx-get="/search"
+      hx-trigger="change"
+      hx-target="#search-results"
+      hx-replace-url="true"
+      hx-include="#search-form"
+    >
+      <option value="" {% if not usb %}selected{% endif %}>All</option>
+      <option value="on" {% if usb == "on" %}selected{% endif %}>Marked</option>
+      <option value="off" {% if usb == "off" %}selected{% endif %}>Not marked</option>
+    </select>
+  </label>
   <div class="search-actions">
     <button type="submit" class="button">Search</button>
     <a class="button secondary" href="/search">Clear filters</a>
