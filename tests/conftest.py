@@ -38,7 +38,11 @@ def clean_env(monkeypatch):
 
 @pytest.fixture
 def cfg(tmp_path, clean_env) -> Settings:
-    return Settings(archive_root=tmp_path / "archive", config_dir=tmp_path / "config")
+    return Settings(
+        archive_root=tmp_path / "archive",
+        config_dir=tmp_path / "config",
+        backup_dir=tmp_path / "backup",
+    )
 
 
 @pytest.fixture

@@ -301,6 +301,7 @@ def test_build_info_footer_admin_and_asset_version(tmp_path, clean_env, fake_ari
     cfg = Settings(
         archive_root=tmp_path / "archive",
         config_dir=tmp_path / "config",
+        backup_dir=tmp_path / "backup",
         app_commit=commit,
         app_build_time="2026-12-26T21:39:34Z",
     )
@@ -332,6 +333,7 @@ def test_build_info_uses_configured_timezone(tmp_path, clean_env, fake_aria2):
     cfg = Settings(
         archive_root=tmp_path / "archive",
         config_dir=tmp_path / "config",
+        backup_dir=tmp_path / "backup",
         tz="UTC",
         app_commit="4fc675a1234567890abcdef1234567890abcdef",
         app_build_time="2026-12-26T21:39:34Z",

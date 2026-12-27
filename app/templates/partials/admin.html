@@ -161,6 +161,57 @@
     {% endif %}
   </section>
 
+  <section class="admin-section" aria-labelledby="admin-backup-heading">
+    <div class="section-head">
+      <div>
+        <h2 id="admin-backup-heading">Backups</h2>
+        <p class="backfill-note">
+          Nightly SQLite backups of <code>{{ system.db_path }}</code> in
+          <code>{{ backup.dir }}</code> (keep {{ backup.keep }} days).
+        </p>
+      </div>
+      <button
+        type="button"
+        class="button"
+        hx-post="/admin/backup"
+        hx-target="#admin-panel"
+        hx-swap="outerHTML"
+        hx-indicator="#page-progress"
+        hx-disabled-elt="this"
+      >Backup now</button>
+    </div>
+
+    {% if backup_result %}
+    <p class="flash {{ 'success' if backup_result.ok else 'error' }}" role="status" aria-live="polite">{{ backup_result.message }}</p>
+    {% endif %}
+
+    <dl class="admin-facts">
+      <dt>Last successful backup</dt>
+      <dd>
+        {% if backup.last_success_name %}
+        <code>{{ backup.last_success_name }}</code>
+        <time datetime="{{ backup.last_success_iso }}">{{ backup.last_success_at }}</time>
+        {% else %}
+        No backup yet
+        {% endif %}
+      </dd>
+      <dt>Last error</dt>
+      <dd>
+        {% if backup.last_error %}
+        <span class="badge degraded">error</span>
+        <time datetime="{{ backup.last_error_iso }}">{{ backup.last_error_at }}</time>
+        {{ backup.last_error }}
+        {% else %}
+        None
+        {% endif %}
+      </dd>
+      <dt>Next scheduled run</dt>
+      <dd>
+        <time datetime="{{ backup.next_run_iso }}">{{ backup.next_run }}</time>
+      </dd>
+    </dl>
+  </section>
+
   <section class="admin-section" aria-labelledby="admin-devices-heading">
     <h2 id="admin-devices-heading">Devices</h2>
     <p class="backfill-note">Target devices are maintained as <code>target_device</code> values on archive entries; this list is derived from the index and used as suggestions.</p>

@@ -72,6 +72,39 @@ def test_backup_dir_accepts_path_and_zero_keep(tmp_path, clean_env):
     assert cfg.backup_keep == 0
 
 
+def test_backup_dir_rejects_overlapping_roots(tmp_path, clean_env):
+    archive = tmp_path / "archive"
+    config = tmp_path / "config"
+    backup = tmp_path / "backup"
+    cloud = tmp_path / "cloud"
+    invalid = [
+        {"archive_root": backup, "config_dir": config, "backup_dir": backup},
+        {"archive_root": archive, "config_dir": config, "backup_dir": archive / "nested"},
+        {"archive_root": backup / "archive", "config_dir": config, "backup_dir": backup},
+        {"archive_root": archive, "config_dir": backup, "backup_dir": backup},
+        {"archive_root": archive, "config_dir": config, "backup_dir": config / "nested"},
+        {"archive_root": archive, "config_dir": backup / "config", "backup_dir": backup},
+        {"archive_root": archive, "config_dir": config, "cloud_root": backup, "backup_dir": backup},
+        {"archive_root": archive, "config_dir": config, "cloud_root": cloud, "backup_dir": cloud / "nested"},
+        {
+            "archive_root": archive,
+            "config_dir": config,
+            "cloud_root": backup / "cloud",
+            "backup_dir": backup,
+        },
+    ]
+    for kwargs in invalid:
+        with pytest.raises(ValidationError):
+            Settings(**kwargs)
+    valid = Settings(
+        archive_root=archive,
+        config_dir=config,
+        cloud_root=cloud,
+        backup_dir=backup,
+    )
+    assert valid.backup_dir == backup
+
+
 def test_derived_paths(tmp_path, clean_env):
     cfg = Settings(archive_root=tmp_path / "archive", config_dir=tmp_path / "config")
     assert cfg.db_path == tmp_path / "config" / "archive.db"

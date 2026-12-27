@@ -11,9 +11,12 @@ from zoneinfo import ZoneInfo
 from app import backup
 from app.backup import (
     BackupScheduler,
+    BackupStatus,
     backup_database,
     backup_due,
+    latest_backup,
     next_backup_at,
+    run_backup_now,
 )
 from app.config import Settings
 
@@ -167,15 +170,75 @@ def test_backup_rotates_only_matching_backup_files(tmp_path):
         assert (settings.backup_dir / name).read_bytes() == b"keep"
 
 
-def test_backup_keep_zero_keeps_everything(tmp_path):
+def test_backup_keep_zero_keeps_unlimited_days_but_one_per_day(tmp_path):
     settings = make_settings(tmp_path, backup_keep=0)
     make_db(settings)
     settings.backup_dir.mkdir()
     for day in range(1, 6):
-        (settings.backup_dir / f"archive-2025010{day}-003000.db").write_bytes(b"old")
+        for stamp in ("003000", "010000", "020000"):
+            (settings.backup_dir / f"archive-2025010{day}-{stamp}.db").write_bytes(b"old")
 
-    assert backup_database(settings, now=FIXED) is not None
-    assert len(backup_names(settings)) == 6
+    out = backup_database(settings, now=FIXED)
+
+    assert out is not None
+    assert backup_names(settings) == [
+        *(f"archive-2025010{day}-020000.db" for day in range(1, 6)),
+        out.name,
+    ]
+
+
+def test_backup_keeps_newest_file_per_day_and_backup_keep_days(tmp_path):
+    settings = make_settings(tmp_path, backup_keep=2)
+    make_db(settings)
+    settings.backup_dir.mkdir()
+    for day in range(1, 6):
+        for stamp in ("003000", "010000"):
+            (settings.backup_dir / f"archive-2025010{day}-{stamp}.db").write_bytes(b"old")
+
+    out = backup_database(settings, now=FIXED)
+
+    assert out is not None
+    assert backup_names(settings) == ["archive-20250105-010000.db", out.name]
+
+
+def test_manual_same_day_backup_does_not_displace_older_day(tmp_path):
+    settings = make_settings(tmp_path, backup_keep=2)
+    make_db(settings)
+    settings.backup_dir.mkdir()
+    older_day = settings.backup_dir / "archive-20261220-003000.db"
+    older_day.write_bytes(b"day-20")
+    same_day_old = settings.backup_dir / "archive-20261226-003000.db"
+    same_day_old.write_bytes(b"day-26-old")
+    manual_now = datetime(2026, 12, 26, 12, 0, tzinfo=TZ)
+
+    out = backup_database(settings, now=manual_now)
+
+    assert out is not None
+    assert out.name == "archive-20261226-120000.db"
+    assert backup_names(settings) == [older_day.name, out.name]
+    assert not same_day_old.exists()
+
+
+def test_backup_rotation_skips_symlinks_and_directories(tmp_path):
+    settings = make_settings(tmp_path, backup_keep=1)
+    make_db(settings)
+    settings.backup_dir.mkdir()
+    real_target = tmp_path / "real.db"
+    real_target.write_bytes(b"real")
+    symlink = settings.backup_dir / "archive-20250101-003000.db"
+    symlink.symlink_to(real_target)
+    directory = settings.backup_dir / "archive-20250102-003000.db"
+    directory.mkdir()
+    old_regular = settings.backup_dir / "archive-20250103-003000.db"
+    old_regular.write_bytes(b"old")
+
+    out = backup_database(settings, now=FIXED)
+
+    assert out is not None
+    assert not old_regular.exists()
+    assert symlink.is_symlink()
+    assert directory.is_dir()
+    assert real_target.is_file()
 
 
 def test_backup_missing_source(tmp_path):
@@ -280,7 +343,12 @@ def test_scheduler_failed_catch_up_waits_and_restart_retries(tmp_path, monkeypat
     fixed = datetime(2026, 12, 27, 1, 0, tzinfo=TZ)
     calls: list[datetime | None] = []
 
-    def fail(settings: Settings, *, now: datetime | None = None) -> None:
+    def fail(
+        settings: Settings,
+        *,
+        now: datetime | None = None,
+        status: BackupStatus | None = None,
+    ) -> None:
         calls.append(now)
         return None
 
@@ -304,3 +372,61 @@ def test_scheduler_failed_catch_up_waits_and_restart_retries(tmp_path, monkeypat
 
     asyncio.run(run_scheduler(2))
     assert len(calls) == 2
+
+
+def test_latest_backup_derived_from_directory(tmp_path):
+    settings = make_settings(tmp_path)
+    settings.backup_dir.mkdir()
+    older = settings.backup_dir / "archive-20261226-230000.db"
+    older.write_bytes(b"older")
+    newer = settings.backup_dir / "archive-20261227-003115.db"
+    newer.write_bytes(b"newer")
+    (settings.backup_dir / ".archive-20261227-010000.db.tmp").write_bytes(b"temp")
+
+    latest = latest_backup(settings)
+    status = BackupStatus.from_directory(settings)
+
+    assert latest == (newer, FIXED)
+    assert status.last_success_path == newer
+    assert status.last_success_at == FIXED
+
+
+def test_backup_status_records_success_and_error(tmp_path, monkeypatch):
+    settings = make_settings(tmp_path)
+    make_db(settings)
+    status = BackupStatus()
+
+    out = backup_database(settings, now=FIXED, status=status)
+
+    assert out is not None
+    assert status.last_success_path == out
+    assert status.last_success_at == FIXED
+    assert status.last_error is None
+
+    monkeypatch.setattr(backup, "_verify_backup", lambda path: False)
+    failed = backup_database(settings, now=datetime(2026, 12, 28, 0, 30, tzinfo=TZ), status=status)
+    assert failed is None
+    assert status.last_error == "Backup integrity check failed"
+    assert status.last_error_at == datetime(2026, 12, 28, 0, 30, tzinfo=TZ)
+    assert status.last_success_path == out
+
+
+def test_backup_now_rejects_concurrent_run(tmp_path):
+    settings = make_settings(tmp_path)
+    make_db(settings)
+    status = BackupStatus()
+
+    async def scenario() -> tuple[tuple[Path | None, bool], tuple[Path | None, bool]]:
+        lock = asyncio.Lock()
+        await lock.acquire()
+        rejected = await run_backup_now(settings, status, lock, now=FIXED)
+        lock.release()
+        accepted = await run_backup_now(settings, status, lock, now=FIXED)
+        return rejected, accepted
+
+    rejected, accepted = asyncio.run(scenario())
+
+    assert rejected == (None, False)
+    assert accepted[0] is not None
+    assert accepted[1] is True
+    assert len(backup_names(settings)) == 1

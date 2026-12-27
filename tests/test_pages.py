@@ -9,14 +9,18 @@ from urllib.parse import urlencode
 import pytest
 from fastapi.testclient import TestClient
 
-from app import archive_view, db, scanner, sidecar
+from app import archive_view, backup, db, scanner, sidecar
 from app.config import Settings
 from app.main import create_app
 
 
 @pytest.fixture
 def sample_client(sample_archive, tmp_path, clean_env, fake_aria2):
-    cfg = Settings(archive_root=sample_archive, config_dir=tmp_path / "ui-config")
+    cfg = Settings(
+        archive_root=sample_archive,
+        config_dir=tmp_path / "ui-config",
+        backup_dir=tmp_path / "ui-backup",
+    )
     app = create_app(cfg, start_background=False, aria2=fake_aria2.client())
     with TestClient(app) as client:
         yield client, cfg, fake_aria2
@@ -649,7 +653,11 @@ def test_pages_escape_html(sample_archive, tmp_path, clean_env, fake_aria2):
     )
     inbound_name = "<img src=x onerror=alert(1)>.zip"
     (sample_archive / "_inbound" / inbound_name).write_bytes(b"x")
-    cfg = Settings(archive_root=sample_archive, config_dir=tmp_path / "xss-config")
+    cfg = Settings(
+        archive_root=sample_archive,
+        config_dir=tmp_path / "xss-config",
+        backup_dir=tmp_path / "xss-backup",
+    )
     app = create_app(cfg, start_background=False, aria2=fake_aria2.client())
     with TestClient(app) as client:
         search = client.get("/search?q=alert")
@@ -1149,8 +1157,61 @@ def test_admin_system_status_and_device_overview(sample_client):
 def test_admin_devices_empty_state(sample_client):
     client, _cfg, _fake = sample_client
     page = client.get("/admin")
+    assert page.status_code == 200
     assert "No target_device values in archive yet." in page.text
     assert "Possible spelling variants" not in page.text
+
+
+def test_admin_backup_status_and_manual_backup(sample_client):
+    client, cfg, _fake = sample_client
+    initial = client.get("/admin")
+    assert initial.status_code == 200
+    assert "Backups" in initial.text
+    assert "No backup yet" in initial.text
+    assert "Last error" in initial.text
+    assert "Next scheduled run" in initial.text
+    assert 'hx-post="/admin/backup"' in initial.text
+    assert 'hx-target="#admin-panel"' in initial.text
+
+    started = client.post("/admin/backup")
+    assert started.status_code == 200
+    files = sorted(cfg.backup_dir.glob("archive-????????-??????.db"))
+    assert len(files) == 1
+    assert files[0].name in started.text
+    assert "Backup created:" in started.text
+    assert "<dt>Last successful backup</dt>" in started.text
+
+    refreshed = client.get("/admin")
+    assert files[0].name in refreshed.text
+    assert "<dt>Last error</dt>" in refreshed.text
+
+
+def test_admin_backup_status_shows_last_error(sample_client, monkeypatch):
+    client, cfg, _fake = sample_client
+    monkeypatch.setattr(backup, "_verify_backup", lambda path: False)
+
+    failed = client.post("/admin/backup")
+
+    assert failed.status_code == 200
+    assert "Backup integrity check failed" in failed.text
+    assert "<dt>Last error</dt>" in failed.text
+    assert "Backup integrity check failed" in client.get("/admin").text
+    assert not list(cfg.backup_dir.glob("archive-????????-??????.db"))
+
+
+def test_admin_backup_button_rejects_concurrent_run(sample_client, monkeypatch):
+    client, cfg, _fake = sample_client
+
+    async def busy(settings, status, lock, *, now=None):
+        return None, False
+
+    monkeypatch.setattr(backup, "run_backup_now", busy)
+
+    response = client.post("/admin/backup")
+
+    assert response.status_code == 200
+    assert "Backup is already running." in response.text
+    assert not list(cfg.backup_dir.glob("archive-????????-??????.db"))
 
 
 def test_admin_merges_device_spelling_variants(sample_client):

@@ -64,7 +64,7 @@ addresses and credentials out of the repository.
 | `ARCHIVE_CLOUD_ROOT` | empty | optional cloud archive root on the same filesystem **and inside the same container mount** as `ARCHIVE_ROOT` (merged as `Cloud`; must not equal or nest inside `ARCHIVE_ROOT`) |
 | `CONFIG_DIR` | `/config` | index DB and logs (local disk only, never NFS) |
 | `BACKUP_DIR` | `/backup` | nightly SQLite backup directory (mount a volume; otherwise backups stay only in the container layer) |
-| `BACKUP_KEEP` | `7` | number of nightly database backups to keep (`0` = unlimited) |
+| `BACKUP_KEEP` | `7` | number of local backup days to keep (`0` = unlimited days, still one file per day) |
 | `ARIA2_RPC_URL` | `http://aria2:6800/jsonrpc` | JSON-RPC endpoint of the dedicated aria2 instance (never shared) |
 | `ARIA2_SECRET` | empty | aria2 RPC secret (shared with the aria2 sidecar) |
 | `HEALTHCHECK_URL` | empty | optional ping URL |
@@ -101,11 +101,18 @@ consistent in WAL mode and includes committed WAL writes. It is written to a tem
 file, verified with `PRAGMA integrity_check`, and only then atomically renamed to the
 final name. Errors are logged and never stop the service.
 
-Rotation keeps the newest `BACKUP_KEEP` copies (default `7`; `0` keeps all). Only files
-matching `archive-????????-??????.db` are considered, so other files in `BACKUP_DIR` are
-never touched. After a restart after `00:30`, the app catches up once if no backup for
-today's local date exists; an existing daily backup prevents duplicates. A failed attempt
-is not retried until the next scheduled slot.
+Rotation keeps only the newest file per local calendar day and keeps the newest
+`BACKUP_KEEP` days (default `7`). Older files from the same day are deleted even when
+their day is kept. `BACKUP_KEEP=0` keeps unlimited days, but still at most one file per
+day. Only regular files matching `archive-????????-??????.db` are considered, so
+symlinks, subdirectories and other files in `BACKUP_DIR` are never touched. A manual run
+on the same day replaces the older same-day file without displacing older kept days.
+After a restart after `00:30`, the app catches up once if no backup for today's local
+date exists; an existing daily backup prevents duplicates. A failed attempt is not
+retried until the next scheduled slot.
+
+The Admin page shows the last successful backup (filename and time), the last error, and
+the next scheduled run, and offers **Backup now**; a concurrent run is rejected.
 
 Mount a persistent volume at `/backup` (for example
 `/srv/docker/retro-archive/backup:/backup`) and make sure it is writable for `PUID`/`PGID`.
@@ -433,6 +440,9 @@ Open `/admin` for operational status and maintenance:
   writability and indexed entry count, config and database paths, database readiness,
   indexed entry count and aria2 reachability with active/waiting counts. The aria2 check uses a short timeout and only
   reports whether the RPC endpoint is reachable; secrets are never shown.
+- **Backups** shows the last successful backup filename and time, the last error and the
+  next scheduled run. **Backup now** triggers a backup immediately and reports an
+  already-running backup without waiting.
 - **Index** shows the indexed count, last scan timestamp, Rescan messages, metadata
   issues from invalid or unreadable `meta.yaml` files, and location conflicts where the
   same relative entry path exists in both `Local` and `Cloud`. **Rescan** rebuilds the index from

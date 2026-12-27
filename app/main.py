@@ -3,6 +3,7 @@
 """FastAPI application factory."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone, tzinfo
@@ -356,10 +357,44 @@ async def _aria2_status(client: Aria2Client) -> dict[str, object]:
     return {"reachable": True, "active": len(active), "waiting": len(waiting)}
 
 
+def _format_local_datetime(value: datetime | None) -> str:
+    if value is None:
+        return ""
+    return value.strftime("%Y-%m-%d %H:%M:%S %Z")
+
+
+def _backup_admin_view(request: Request) -> dict[str, object]:
+    cfg = request.app.state.settings
+    status = getattr(request.app.state, "backup_status", None)
+    if status is None:
+        status = backup.BackupStatus.from_directory(cfg)
+    scheduler = getattr(request.app.state, "backup_scheduler", None)
+    next_run = status.next_run if scheduler is not None and status.next_run is not None else None
+    if next_run is None:
+        next_run = backup.next_backup_at(cfg)
+    last_path = status.last_success_path
+    last_at = status.last_success_at
+    return {
+        "dir": str(cfg.backup_dir),
+        "keep": cfg.backup_keep,
+        "last_success_name": last_path.name if last_path is not None else "",
+        "last_success_at": _format_local_datetime(last_at),
+        "last_success_iso": last_at.isoformat() if last_at is not None else "",
+        "last_error": status.last_error or "",
+        "last_error_at": _format_local_datetime(status.last_error_at),
+        "last_error_iso": (
+            status.last_error_at.isoformat() if status.last_error_at is not None else ""
+        ),
+        "next_run": _format_local_datetime(next_run),
+        "next_run_iso": next_run.isoformat(),
+    }
+
+
 async def _admin_context(
     request: Request,
     device_backfill: dict[str, Any] | None = None,
     device_merge: dict[str, Any] | None = None,
+    backup_result: dict[str, Any] | None = None,
 ) -> dict[str, object]:
     cfg = request.app.state.settings
     checks = _system_checks(cfg)
@@ -391,6 +426,8 @@ async def _admin_context(
         "conflicts": search.conflict_paths(),
         "aria2_status": await _aria2_status(request.app.state.aria2),
         "rescan": request.app.state.rescan,
+        "backup": _backup_admin_view(request),
+        "backup_result": backup_result,
     }
 
 
@@ -822,10 +859,18 @@ def create_app(
         app.state.queue = queue
         app.state.contents_cache = contents.FolderContentsCache()
         app.state.rescan = rescan_state
+        backup_status = backup.BackupStatus.from_directory(cfg)
+        backup_status.next_run = backup.next_backup_at(cfg)
+        backup_lock = asyncio.Lock()
+        app.state.backup_status = backup_status
+        app.state.backup_lock = backup_lock
+        app.state.backup_scheduler = None
         backup_scheduler: backup.BackupScheduler | None = None
         if start_background:
             await queue.start()
-            backup_scheduler = backup.BackupScheduler(cfg)
+            backup_scheduler = backup.BackupScheduler(
+                cfg, status=backup_status, lock=backup_lock
+            )
             app.state.backup_scheduler = backup_scheduler
             backup_scheduler.start()
         log.info("started (archive=%s, config=%s)", cfg.archive_root, cfg.config_dir)
@@ -1269,6 +1314,32 @@ def create_app(
     async def admin_partial(request: Request) -> HTMLResponse:
         return templates.TemplateResponse(
             request, "partials/admin.html", await _admin_context(request)
+        )
+
+    @app.post("/admin/backup", response_class=HTMLResponse)
+    async def admin_backup_now(request: Request) -> HTMLResponse:
+        cfg = request.app.state.settings
+        status = request.app.state.backup_status
+        lock = request.app.state.backup_lock
+        try:
+            path, started = await backup.run_backup_now(cfg, status, lock)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("manual backup failed: %s", exc)
+            result = {"ok": False, "message": "Backup failed; see logs."}
+        else:
+            if not started:
+                result = {"ok": False, "message": "Backup is already running."}
+            elif path is None:
+                result = {
+                    "ok": False,
+                    "message": status.last_error or "Backup failed; see logs.",
+                }
+            else:
+                result = {"ok": True, "message": f"Backup created: {path.name}."}
+        return templates.TemplateResponse(
+            request,
+            "partials/admin.html",
+            await _admin_context(request, backup_result=result),
         )
 
     @app.get("/archive/entry", response_class=HTMLResponse)

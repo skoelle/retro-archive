@@ -70,13 +70,25 @@ class Settings(BaseSettings):
             raise ValueError("BACKUP_KEEP must be >= 0")
         if not str(self.archive_root).strip() or not str(self.config_dir).strip():
             raise ValueError("ARCHIVE_ROOT and CONFIG_DIR must not be empty")
-        if self.cloud_root is not None:
-            archive = self.archive_root.resolve()
-            cloud = self.cloud_root.resolve()
+        archive = self.archive_root.resolve()
+        config = self.config_dir.resolve()
+        cloud = self.cloud_root.resolve() if self.cloud_root is not None else None
+        if cloud is not None:
             if archive == cloud:
                 raise ValueError("ARCHIVE_CLOUD_ROOT must differ from ARCHIVE_ROOT")
             if archive.is_relative_to(cloud) or cloud.is_relative_to(archive):
                 raise ValueError("ARCHIVE_CLOUD_ROOT must not be nested inside ARCHIVE_ROOT")
+        backup = self.backup_dir.resolve()
+        roots = [("ARCHIVE_ROOT", archive), ("CONFIG_DIR", config)]
+        if cloud is not None:
+            roots.append(("ARCHIVE_CLOUD_ROOT", cloud))
+        for label, root in roots:
+            if (
+                backup == root
+                or backup.is_relative_to(root)
+                or root.is_relative_to(backup)
+            ):
+                raise ValueError(f"BACKUP_DIR must not overlap {label}")
         return self
 
     @property
