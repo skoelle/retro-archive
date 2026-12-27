@@ -79,8 +79,8 @@ addresses and credentials out of the repository.
 | `/config` | SQLite index and logs. Local volume, never NFS (SQLite locking). |
 | `/backup` | Nightly SQLite backups of `/config/archive.db` (only the database, not the archive tree). Mount a volume here; without it backups exist only in the container layer. |
 | `/work` | Example parent mount containing both archive roots (`/work/RetroArchive` and `/work/Dropbox/RetroArchive`). Keep both roots inside one mount; separate bind mounts make `rename` fail with `EXDEV`. |
-| `/work/RetroArchive` | Example local archive root (`ARCHIVE_ROOT`) with `_inbound/`, `_tools/`, `_logos/` and the taxonomy groups. Shared with aria2 at the same container path. |
-| `/work/Dropbox/RetroArchive` | Example optional cloud archive root (`ARCHIVE_CLOUD_ROOT`) with taxonomy groups only. No `_inbound/`, `_tools/` or `_logos/` are required there. |
+| `/work/RetroArchive` | Example local archive root (`ARCHIVE_ROOT`) with `_inbound/`, `_tools/`, optional local `_logos/` and the taxonomy groups. Shared with aria2 at the same container path. |
+| `/work/Dropbox/RetroArchive` | Example optional cloud archive root (`ARCHIVE_CLOUD_ROOT`) with taxonomy groups plus `_tools/` and `_logos/`. No `_inbound/` is required there. |
 | `/usb` | Optional exFAT USB disk for the on-demand mirror. |
 
 The app defaults remain `/archive` for `ARCHIVE_ROOT`; the example uses `/work/RetroArchive`
@@ -371,7 +371,8 @@ remembers the search as **Back to results**.
 ## Platform and device logos
 
 Logos live in the archive, never in the repository or container image. Drop them into
-`<ARCHIVE_ROOT>/_logos/` using one file per platform or device:
+`<ARCHIVE_CLOUD_ROOT>/_logos/` when cloud is configured (preferred), or into
+`<ARCHIVE_ROOT>/_logos/` as local fallback, using one file per platform or device:
 
 ```
 _logos/
@@ -389,12 +390,16 @@ _logos/
   `Atari ST`, `atari_st` and `atari-st.png` belong together.
 - Device logos match directly by normalized filename; there is no separate device alias
   configuration.
+- When the same normalized logo exists in cloud and local, the cloud file wins; local
+  logos fill missing names.
 - Logos appear in `/archive` group overview/headings, entry cards (large at the bottom
   right) and device badges, and in `/search` results next to platforms and device badges.
   Missing logos simply render without an image; unknown files, symlinks and hidden names
   are ignored.
 - The `_logos/` folder starts with `_`, so the scanner skips it. Changes are picked up
   without a restart; no `meta.yaml` or index entry is needed.
+- To migrate existing logos, move `_logos/` from the local root into the cloud root after
+  deploying the cloud-aware version; the app does not move it automatically.
 
 ## Device images
 
@@ -573,12 +578,13 @@ files. Entries with `no_usb: true` in `meta.yaml` are skipped by default; pass
    managed tool launchers `scripts/usb-mirror-tool.cmd`, `usb-mirror-tool-all.cmd`,
    `usb-mirror-tool-local.cmd`, `usb-mirror-tool-cloud.cmd` and
    `usb-mirror-tool-usbonly.cmd`; on startup the app creates `<archive-root>\_tools\`
-   and writes or updates all managed files there. Obsolete managed launchers from older
-   versions are removed from `_tools\`; other files in `_tools` stay untouched. Managed
-   files are overwritten on image updates. If the archive is not writable or a
-   destination is a symlink or directory, the app logs a warning and still starts. For a
-   setup without the container, copy the script and launchers to
-   `<archive-root>\_tools\` manually.
+   and, when cloud is configured, also `<cloud-root>\_tools\`, and writes or updates all
+   managed files there. Local stays the launcher default; the cloud copy is the backup.
+   Obsolete managed launchers from older versions are removed from `_tools\`; other files
+   in `_tools` stay untouched. Managed files are overwritten on image updates. If an
+   archive root is not writable or a destination is a symlink or directory, the app logs
+   a warning and still starts. For a setup without the container, copy the script and
+   launchers to `<archive-root>\_tools\` manually.
 2. Create the marker file once in the root of the USB drive: `.retro-archive-usb` by
    default, or another simple file name passed with `-Marker`. If the marker is missing
    on the selected drive, the first interactive run asks
@@ -669,11 +675,15 @@ All launchers use the same review flow below. The older `usb-mirror.cmd`,
   nothing.
 - **Exclusions:** `@eaDir` is excluded as a bare name at every level (Synology metadata).
   At the archive root only: direct children whose names start with `_` and `#recycle`;
-  loose scanning skips `_`/`.` directories. Other nested folders inside entries (such as
-  `__MACOSX`, `_extras`, or a nested `#recycle`) are copied. At the USB drive root,
-  `System Volume Information` and `$RECYCLE.BIN` remain excluded by full path (harmless
-  outside the target folder). Symlinks and reparse points are skipped; the marker is
-  never touched.
+  loose scanning skips `_`/`.` directories, except that root `_logos` and `_tools` are
+  included in source and target scans. When both Local and Cloud contain the same logo or
+  tool path, the cloud file wins; stale logo/tool copies are removed in mirror mode.
+  `_inbound` and other `_`/`.` directories remain excluded, and `-UsbOnly` leaves all
+  loose files including `_logos` and `_tools` untouched. Other nested folders inside
+  entries (such as `__MACOSX`, `_extras`, or a nested `#recycle`) are copied. At the USB
+  drive root, `System Volume Information` and `$RECYCLE.BIN` remain excluded by full path
+  (harmless outside the target folder). Symlinks and reparse points are skipped; the
+  marker is never touched.
 - **Special filenames:** relative paths are built directly from directory-enumeration
   items without passing child names through `Path.GetFullPath`; individual unreadable
   files increment a scan-warning counter instead of aborting the whole directory.

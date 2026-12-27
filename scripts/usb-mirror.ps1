@@ -678,12 +678,29 @@ function Get-EntryScans {
     return $result
 }
 
+function Test-RootMetadataDir {
+    param([string]$Name)
+    return ($Name -eq '_logos' -or $Name -eq '_tools')
+}
+
+function Test-MetadataMirrorPath {
+    param([string]$RelativePath)
+    $lower = $RelativePath.ToLowerInvariant()
+    return (
+        $lower -eq '_logos' -or
+        $lower.StartsWith('_logos\') -or
+        $lower -eq '_tools' -or
+        $lower.StartsWith('_tools\')
+    )
+}
+
 function Get-LooseTree {
     param(
         [string]$RootPath,
         [string]$Location = 'local',
         [string]$Activity = '',
-        [string]$Phase = ''
+        [string]$Phase = '',
+        [bool]$IncludeRootMetadata = $false
     )
     $files = New-Object System.Collections.Generic.List[object]
     $directories = New-Object System.Collections.Generic.List[object]
@@ -736,8 +753,10 @@ function Get-LooseTree {
                 ": " + $_.Exception.Message)
         }
         try {
+            $atRoot = [string]::IsNullOrEmpty($currentItem.RelativePath)
             foreach ($dirInfo in $currentInfo.EnumerateDirectories()) {
-                if (Test-IgnoredName $dirInfo.Name) {
+                $allowMetadataDir = $IncludeRootMetadata -and $atRoot -and (Test-RootMetadataDir $dirInfo.Name)
+                if (-not $allowMetadataDir -and (Test-IgnoredName $dirInfo.Name)) {
                     continue
                 }
                 if (Test-IsReparsePoint $dirInfo) {
@@ -801,7 +820,7 @@ function New-LooseMirrorPlan {
         $loosePhase = "Loose files (" + $root.Location + ")"
         Write-Host ("Scanning loose files (" + $root.Location + ")...")
         $tree = Get-LooseTree -RootPath $root.Path -Location $root.Location `
-            -Activity $Activity -Phase $loosePhase
+            -Activity $Activity -Phase $loosePhase -IncludeRootMetadata $true
         Write-Host ("  " + @($tree.Files).Count + " files, " + @($tree.Directories).Count + " folders")
         foreach ($dir in @($tree.Directories)) {
             $key = $dir.RelativePath.ToLowerInvariant()
@@ -815,11 +834,17 @@ function New-LooseMirrorPlan {
         }
         foreach ($file in @($tree.Files)) {
             $key = $file.RelativePath.ToLowerInvariant()
-            if ($sourceFiles.ContainsKey($key)) {
-                throw ("Loose file exists in both Local and Cloud: " + $file.RelativePath)
-            }
             if ($sourceDirs.ContainsKey($key)) {
                 throw ("Path is a file in one location and a folder in another: " + $file.RelativePath)
+            }
+            if ($sourceFiles.ContainsKey($key)) {
+                if (Test-MetadataMirrorPath $file.RelativePath) {
+                    if ($root.Location -ne 'cloud') {
+                        continue
+                    }
+                } else {
+                    throw ("Loose file exists in both Local and Cloud: " + $file.RelativePath)
+                }
             }
             $sourceFiles[$key] = [pscustomobject]@{
                 FullName = $file.FullName
@@ -832,7 +857,7 @@ function New-LooseMirrorPlan {
     }
     Write-Host 'Scanning loose files (target)...'
     $targetTree = Get-LooseTree -RootPath $TargetRootValue -Location 'target' `
-        -Activity $Activity -Phase 'Loose files (target)'
+        -Activity $Activity -Phase 'Loose files (target)' -IncludeRootMetadata $true
     Write-Host ("  " + @($targetTree.Files).Count + " files, " + @($targetTree.Directories).Count + " folders")
     $targetFiles = @{}
     foreach ($file in @($targetTree.Files)) {

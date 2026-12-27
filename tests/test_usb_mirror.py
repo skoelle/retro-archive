@@ -518,6 +518,29 @@ def test_loose_copy_plan_keeps_file_metadata_and_copy_uses_it():
         "-LastWriteTimeUtc $file.LastWriteTimeUtc"
     ) in PS1
 
+def test_root_metadata_dirs_logos_and_tools_are_mirrored_with_cloud_priority():
+    assert "function Test-RootMetadataDir" in PS1
+    assert "function Test-MetadataMirrorPath" in PS1
+    assert "$Name -eq '_logos' -or $Name -eq '_tools'" in PS1
+    assert "IncludeRootMetadata" in PS1
+    assert "-IncludeRootMetadata $true" in PS1
+    assert (
+        "$allowMetadataDir = $IncludeRootMetadata -and $atRoot -and "
+        "(Test-RootMetadataDir $dirInfo.Name)"
+    ) in PS1
+    assert "Test-MetadataMirrorPath $file.RelativePath" in PS1
+    assert "if ($root.Location -ne 'cloud')" in PS1
+    assert "throw (\"Loose file exists in both Local and Cloud: \" + $file.RelativePath)" in PS1
+    start = PS1.index("function Test-RootMetadataDir {")
+    end = PS1.index("\n}\n", start)
+    block = PS1[start : end + 2]
+    assert "_inbound" not in block
+    assert "_workbench" not in block
+    assert "-not $allowMetadataDir -and (Test-IgnoredName $dirInfo.Name)" in PS1
+    assert "Get-LooseTree -RootPath $root.Path -Location $root.Location" in PS1
+    assert "Get-LooseTree -RootPath $TargetRootValue -Location 'target'" in PS1
+
+
 def test_exfat_timestamps_are_clamped_and_warnings_aggregated():
     assert "function Get-MirrorTimestamp" in PS1
     assert "$script:ExFatMinTimestamp = [datetime]::new(1980, 1, 2" in PS1

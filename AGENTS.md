@@ -23,7 +23,7 @@ FastAPI (app/main.py, lifespan)
 |-- Entries (app/entries.py): loads/updates meta.yaml, refreshes index rows
 |-- Guides (app/guides.py): per-entry getting started text files, safe URL fetch/extract
 |-- Contents (app/contents.py): read-only entry directory listing and media resolution
-|-- Logos (app/logos.py): read-only platform/device logos from <ARCHIVE_ROOT>/_logos
+|-- Logos (app/logos.py): read-only platform/device logos from cloud _logos (preferred) or local _logos
 |-- Backfill (app/backfill.py): explicit preview and per-entry device assignments
 |-- Backup (app/backup.py): nightly SQLite snapshot of CONFIG_DIR/archive.db, rotation, catch-up scheduler
 |-- Sidecar (app/sidecar.py): read/write meta.yaml
@@ -38,7 +38,7 @@ FastAPI (app/main.py, lifespan)
 
 Data flow rule: `aria2.py`, `sidecar.py`, `contents.py` and `archive_view.py` have no DB access. DB logic lives in `jobqueue.py`, `scanner.py`, `search.py`, `inbound.py`, `entries.py`, `guides.py` (index refresh after guide saves) and `api.py`. `backup.py` opens only isolated source/target connections for the SQLite online backup API and never reads archive roots or logs.
 
-Locations rule: `local` is `ARCHIVE_ROOT`; optional `cloud` is `ARCHIVE_CLOUD_ROOT` on the same filesystem and inside the same container mount (one parent bind mount), merged in the catalog. Entry moves between them are conflict-safe `os.rename`; same `(location, path)` in both roots is shown as a conflict, never silently merged. `_inbound`, `_tools` and `_logos` stay local-only.
+Locations rule: `local` is `ARCHIVE_ROOT`; optional `cloud` is `ARCHIVE_CLOUD_ROOT` on the same filesystem and inside the same container mount (one parent bind mount), merged in the catalog. Entry moves between them are conflict-safe `os.rename`; same `(location, path)` in both roots is shown as a conflict, never silently merged. `_inbound` stays local-only. Managed `_tools` scripts are synchronized into both roots (local remains the launcher default); `_logos` is read cloud-first with local fallback.
 
 ## Commands
 
@@ -80,7 +80,7 @@ Use `vim` in all examples, never `nano`.
 12. **Personal PC savegames live in `84_PC_Savegames`.** Separate entries go under `84_PC_Savegames/Windows/<entry>` with `kind: savegame`; keep one representation per save entry and keep savegames separate from games, tools, software and media.
 13. **Retro books, manuals and documentation live in `54_Documentation`.** Entries go under `54_Documentation/<platform>/<entry>` with the subject platform (or `General`) and `kind: book` or `kind: documentation` (`magazine` for retro magazines); general non-retro books/documentation stay out of scope.
 14. **Photos of retro fairs and community meetups live in `92_Event_Photos`.** Entries go under `92_Event_Photos/Fairs/<entry>` or `92_Event_Photos/Meetups/<entry>` with `kind: photos`; keep private retro photo collections and general non-event photos out of the archive.
-15. **Locations are `local` and optional `cloud`, merged into one catalog.** Both roots share one filesystem and one container mount (two bind mounts cause `EXDEV`). Schema keys entries by `(location, path)`; entry moves between roots are atomic, never overwrite, and update the index; inbound/download location defaults to `local`; conflicts are shown, not resolved silently. The USB mirror defaults to `-Overlay all` and offers `local`/`cloud` plus `-CloudSource`.
+15. **Locations are `local` and optional `cloud`, merged into one catalog.** Both roots share one filesystem and one container mount (two bind mounts cause `EXDEV`). Schema keys entries by `(location, path)`; entry moves between roots are atomic, never overwrite, and update the index; inbound/download location defaults to `local`; conflicts are shown, not resolved silently. The USB mirror defaults to `-Overlay all` and offers `local`/`cloud` plus `-CloudSource`; it includes root `_logos` and `_tools` with cloud precedence while `_inbound` stays local-only.
 16. **Device installations live in `12_Device_Installations`, separate from `11_Device_Images`.** Entries go under `12_Device_Installations/<target_device>/<entry>` with `kind: device_installation`, a required explicit `target_device` (e.g. `macOS`) and `platform` naming the emulated system; keep emulator/tool installations with their games separate from disk images.
 17. **3D-print files for retro hardware live in `86_3D_Print`.** Entries go directly under `86_3D_Print/<entry>` with `kind: model`; `platform` names the target system (e.g. `MiSTer`) as metadata without a platform folder, and platform edits do not move these entries.
 

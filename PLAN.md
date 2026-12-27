@@ -163,6 +163,10 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   local-date catch-up and shared lock, Admin backup status and **Backup now** (concurrent
   runs rejected), overlap validation for `BACKUP_DIR`, entrypoint preparation of
   `/backup`, no extra dependency, `/backup` volume and backup/restore documentation.
+  Cloud metadata support: `_logos` is read from the cloud root first with local fallback;
+  startup synchronizes managed `_tools` into local and cloud roots; the USB mirror
+  includes root `_logos` and `_tools` with cloud precedence while `_inbound` stays
+  local-only and `-UsbOnly` leaves loose files untouched.
 - **Next:** No feature is currently scheduled. Remaining work is tracked in Open;
   Phase 4 continues through the manual workflow.
 
@@ -172,7 +176,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Phase 0b, minimal UI (done):** Jinja2 base template and landing page on `/`, static files mounted under `/static`, mobile-first CSS, no build step.
 - **Phase 1, download MVP (done):** `aria2.py` (RPC client), `jobqueue.py`, `runner.py`, `inbox.py` (`POST /api/inbox`), iPhone Shortcut docs and status list in the UI; cancellation, retry, dismissal and reversible hide/show are also implemented. The optional mail poller remains an unwired stub.
 - **Phase 2, categorize and search (done):** inbound view, `sidecar.py` (read/write `meta.yaml`), `scanner.py`, `search.py` (FTS5), archive and entry browsing, guides, Admin maintenance and Local/Cloud locations.
-- **Phase 3, USB mirror (done):** Windows PowerShell tool with managed `.cmd` launchers under `scripts/`, synchronized to `<ARCHIVE_ROOT>\_tools\`; one analysis pass, default mirror-with-delete (`-NoDelete` opt-out), `-Overlay all|local|cloud`, `-CloudSource`, `no_usb` opt-out and `-IncludeNoUsb`, interactive review tool with entry/file progress, and a data-only copy engine with exFAT timestamp normalization and attribute/lock retries.
+- **Phase 3, USB mirror (done):** Windows PowerShell tool with managed `.cmd` launchers under `scripts/`, synchronized to local and cloud `_tools\`; one analysis pass, default mirror-with-delete (`-NoDelete` opt-out), `-Overlay all|local|cloud`, `-CloudSource`, `no_usb` opt-out and `-IncludeNoUsb`, interactive review tool with entry/file progress, and a data-only copy engine with exFAT timestamp normalization and attribute/lock retries.
 - **Phase 4, migration (manual, nearly complete):** Existing collections are copied manually from the PCs into `_inbound/` and categorized through the web UI; the migration is reported nearly complete. `app/importer.py` is only a stub: there is no `migration-plan.csv` importer, no dry-run, and no automated move script. The importer is likely no longer needed and remains unscheduled as long as the manual workflow suffices.
 - **Delivered after the phases (done):** job cancellation, retry, dismissal and reversible hide/show; Local/Cloud archive locations with atomic entry moves; USB mirror overlay modes, default-with-delete, `no_usb` opt-out, mode launchers and interactive review tool; `86_3D_Print` with `kind: model`; Admin device-spelling merge; nightly SQLite database backups with rotation and catch-up scheduler.
 
@@ -303,6 +307,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Backups are manual.** Reason: the archive is the source of truth, including `meta.yaml`, guides, `_tools` and `_logos`; the SQLite `entries` index is disposable. `CONFIG_DIR/archive.db` only needs backup to keep the jobs table and download history; there is no backup code.
 - **Nightly SQLite backups replace the manual database copy while the archive tree stays externally backed up.** Reason: the archive roots live on the NAS and are backed up there, so the in-app job only needs `CONFIG_DIR/archive.db` to preserve jobs and download history. The online backup API handles WAL safely, a temp file plus integrity check and atomic rename avoid partial copies, rotation deletes only exact `archive-*.db` backup files, and a small asyncio lifespan task provides 00:30 scheduling and catch-up without adding APScheduler; failures are logged and never block the service.
 - **Backup rotation counts days and Admin exposes backup state and manual runs.** Reason: multiple runs per day should not reduce retention below `BACKUP_KEEP` days, so only the newest file per local day survives and `BACKUP_KEEP=0` means unlimited days with one file per day. The scheduler and `Backup now` share a lock to reject overlapping runs, status is kept in memory with the last success derived from `BACKUP_DIR` at startup, and `BACKUP_DIR` must not overlap archive/cloud/config paths.
+- **Cloud keeps `_logos` and `_tools` backed up while local remains the launcher root.** Reason: moving `_logos` into the synced cloud root backs up artwork without bloating the repository, and cloud-first loading with local fallback keeps existing local logos working during migration. Managed `_tools` scripts are synchronized into both roots because the USB mirror launchers rely on their parent folder as the default local source; the USB mirror includes both metadata folders from source and target scans with cloud precedence on duplicate paths, while `_inbound` stays local-only. Moving existing `_logos` and custom `_tools` files between roots remains a manual step.
 
 ## Open
 
@@ -313,8 +318,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 5. **ROM dedup — not started.** No code exists.
 6. **MiSTer views — not started.** No dedicated views exist; only generic platform/device metadata and search (`app/archive_view.py`, `app/search.py`).
 7. **DOS_WIN audit — deferred, not started.** Audit existing `02_Games/DOS_WIN` entries for modern Windows content (for example `Transformers Devastation`, `Fan Games`); canonical naming is documented in SPEC section 4 (`DOS_WIN` retro through Windows 98, `Windows` modern, `Atari ST`, `GameCube_Wii`) and no platform-folder rename is planned.
-8. **Move `_tools`/`_logos` to cloud — optional, not started.** Consider moving `_tools` and `_logos` into the cloud root so helper scripts and logos are backed up there too; they remain local-only for now. Group/platform moves between Local and Cloud are deliberately out of scope; entries move individually.
-9. **Dedicated MiSTer working folder — design not started.** The MiSTer AO486 core must work on a writable copy outside the archive because it modifies VHDs, boot/floppy images and saves at runtime; archive content stays immutable. Design how selected archive entries are provisioned to a separate working folder, kept in sync or refreshed, and never modified in the archive itself before pointing MiSTer at archive content.
+8. **Dedicated MiSTer working folder — design not started.** The MiSTer AO486 core must work on a writable copy outside the archive because it modifies VHDs, boot/floppy images and saves at runtime; archive content stays immutable. Design how selected archive entries are provisioned to a separate working folder, kept in sync or refreshed, and never modified in the archive itself before pointing MiSTer at archive content.
 
 ## Known limitations
 
@@ -323,6 +327,6 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - There is no built-in login or API authentication; access relies on a reverse proxy or LAN/VPN.
 - One download worker processes jobs sequentially; there is no parallel download logic beyond aria2 itself.
 - In-app backups cover only `CONFIG_DIR/archive.db`; the archive tree is backed up separately on the NAS, and restore is manual (stop container, replace `archive.db`, remove old `-wal`/`-shm`, start).
-- Local and optional Cloud roots must share one filesystem inside one container mount; groups cannot be moved between roots and `_inbound`, `_tools` and `_logos` stay local-only.
+- Local and optional Cloud roots must share one filesystem inside one container mount; groups cannot be moved between roots and `_inbound` stays local-only, while managed `_tools` is synchronized to both roots and `_logos` is read cloud-first with local fallback.
 - The USB mirror is a Windows PowerShell tool; deletions are confined to the selected target folder and mirror mode removes stale files by default.
 - Archives are never extracted and user files are never deleted or overwritten by the app.

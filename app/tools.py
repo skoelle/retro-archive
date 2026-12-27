@@ -7,6 +7,7 @@ import logging
 import os
 import stat
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -40,9 +41,7 @@ def _is_symlink(path: Path) -> bool:
         return True
 
 
-def sync_tools(archive_root: Path, source_dir: Path | None = None) -> list[str]:
-    """Create _tools and update managed helper scripts when missing or changed."""
-    source = source_dir or DEFAULT_SOURCE_DIR
+def _sync_tools_root(archive_root: Path, source: Path) -> list[str]:
     tools_dir = archive_root / TOOLS_DIR_NAME
     if _is_symlink(tools_dir):
         log.warning("refusing to synchronize tools: %s is a symlink", tools_dir)
@@ -121,4 +120,22 @@ def sync_tools(archive_root: Path, source_dir: Path | None = None) -> list[str]:
 
     if updated:
         log.info("synchronized archive tools in %s: %s", tools_dir, ", ".join(updated))
+    return updated
+
+
+def sync_tools(
+    archive_root: Path,
+    source_dir: Path | None = None,
+    extra_roots: Sequence[Path] = (),
+) -> list[str]:
+    """Sync managed helper scripts into _tools for the local and extra archive roots."""
+    source = source_dir or DEFAULT_SOURCE_DIR
+    updated: list[str] = []
+    for index, root in enumerate((archive_root, *extra_roots)):
+        if index > 0 and not root.is_dir():
+            log.warning("skipping tool synchronization for unavailable root %s", root)
+            continue
+        for name in _sync_tools_root(root, source):
+            if name not in updated:
+                updated.append(name)
     return updated

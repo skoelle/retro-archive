@@ -111,6 +111,42 @@ def test_load_logos_missing_root_returns_empty_catalog(tmp_path):
     assert logos.load_logos(tmp_path / "missing") == logos.LogoCatalog()
 
 
+def test_load_logos_prefers_cloud_and_falls_back_to_local(tmp_path):
+    local = tmp_path / "local"
+    cloud = tmp_path / "cloud"
+    _write_logo(local, "platforms", "Amiga.svg", b"<svg>local</svg>")
+    cloud_amiga = _write_logo(cloud, "platforms", "amiga.png", b"cloud")
+    cloud_dreamcast = _write_logo(cloud, "platforms", "dreamcast.svg", b"<svg>cloud</svg>")
+    local_device = _write_logo(local, "devices", "MiSTer.svg", b"<svg>device</svg>")
+
+    catalog = logos.load_logos(local, cloud)
+
+    assert catalog.lookup("platform", "Amiga").path == cloud_amiga
+    assert catalog.lookup("platform", "dreamcast").path == cloud_dreamcast
+    assert catalog.lookup("device", "mister").path == local_device
+
+
+def test_load_logos_handles_missing_cloud_root_with_local_fallback(tmp_path):
+    local = tmp_path / "local"
+    local_logo = _write_logo(local, "platforms", "Atari ST.svg", b"<svg/>")
+
+    catalog = logos.load_logos(local, tmp_path / "missing-cloud")
+
+    assert catalog.lookup("platform", "Atari ST").path == local_logo
+
+
+def test_load_logos_cloud_root_only_and_local_fallback_when_cloud_missing_logo(tmp_path):
+    local = tmp_path / "local"
+    local.mkdir()
+    cloud = tmp_path / "cloud"
+    cloud_logo = _write_logo(cloud, "devices", "Pi400.webp", b"webp")
+
+    catalog = logos.load_logos(local, cloud)
+
+    assert catalog.lookup("device", "pi 400").path == cloud_logo
+    assert catalog.lookup("platform", "Amiga") is None
+
+
 def test_logo_route_serves_images_with_safety_headers(
     tmp_path, sample_archive, clean_env, fake_aria2
 ):
@@ -136,6 +172,29 @@ def test_logo_route_serves_images_with_safety_headers(
         assert client.get("/logos/other/Amiga").status_code == 404
         assert client.get("/logos/platform/Unknown").status_code == 404
         assert client.get("/logos/platform/..%2F..%2Fetc%2Fpasswd").status_code == 404
+
+
+def test_logo_route_serves_cloud_logos_with_local_fallback(
+    tmp_path, sample_archive, clean_env, fake_aria2
+):
+    cloud = tmp_path / "cloud-archive"
+    cloud_logo = _write_logo(cloud, "platforms", "Amiga.svg", b"<svg>cloud</svg>")
+    _write_logo(sample_archive, "devices", "mister.png", b"\x89PNG\r\n\x1a\n")
+    cfg = Settings(
+        archive_root=sample_archive,
+        cloud_root=cloud,
+        config_dir=tmp_path / "cloud-logo-config",
+    )
+    app = create_app(cfg, start_background=False, aria2=fake_aria2.client())
+
+    with TestClient(app) as client:
+        platform = client.get("/logos/platform/Amiga")
+        device = client.get("/logos/device/MiSTer")
+
+        assert platform.status_code == 200
+        assert platform.content == cloud_logo.read_bytes()
+        assert device.status_code == 200
+        assert device.headers["content-type"].startswith("image/png")
 
 
 def test_pages_show_platform_and_device_logos(

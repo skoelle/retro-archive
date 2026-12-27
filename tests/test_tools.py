@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from app.config import Settings
 from app.main import create_app
 from app.tools import MANAGED_TOOLS, OBSOLETE_TOOLS, TOOLS_DIR_NAME, sync_tools
 
@@ -132,3 +133,72 @@ def test_sync_tools_removes_obsolete_managed_launchers(tmp_path):
     assert custom.read_text(encoding="utf-8") == "keep me"
     for name in MANAGED_TOOLS:
         assert (tools_dir / name).read_bytes() == (SOURCE / name).read_bytes()
+
+
+def test_sync_tools_syncs_managed_files_to_extra_roots_and_preserves_custom_files(tmp_path):
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    cloud = tmp_path / "cloud"
+    cloud.mkdir()
+    local_custom = archive / TOOLS_DIR_NAME / "custom-local.txt"
+    local_custom.parent.mkdir(parents=True)
+    local_custom.write_text("local keep", encoding="utf-8")
+    cloud_custom = cloud / TOOLS_DIR_NAME / "custom-cloud.txt"
+    cloud_custom.parent.mkdir(parents=True)
+    cloud_custom.write_text("cloud keep", encoding="utf-8")
+
+    updated = sync_tools(archive, SOURCE, extra_roots=[cloud])
+
+    assert sorted(updated) == sorted(MANAGED_TOOLS)
+    for root in (archive, cloud):
+        for name in MANAGED_TOOLS:
+            assert (root / TOOLS_DIR_NAME / name).read_bytes() == (SOURCE / name).read_bytes()
+    assert local_custom.read_text(encoding="utf-8") == "local keep"
+    assert cloud_custom.read_text(encoding="utf-8") == "cloud keep"
+    assert sync_tools(archive, SOURCE, extra_roots=[cloud]) == []
+
+
+def test_sync_tools_skips_unavailable_extra_root_without_creating_it(tmp_path):
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    cloud = tmp_path / "missing-cloud"
+
+    updated = sync_tools(archive, SOURCE, extra_roots=[cloud])
+
+    assert sorted(updated) == sorted(MANAGED_TOOLS)
+    assert (archive / TOOLS_DIR_NAME).is_dir()
+    assert not cloud.exists()
+
+
+def test_sync_tools_skips_symlinked_cloud_tools_but_updates_local(tmp_path):
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    cloud = tmp_path / "cloud"
+    cloud.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (cloud / TOOLS_DIR_NAME).symlink_to(outside, target_is_directory=True)
+
+    updated = sync_tools(archive, SOURCE, extra_roots=[cloud])
+
+    assert sorted(updated) == sorted(MANAGED_TOOLS)
+    assert list(outside.iterdir()) == []
+    assert (archive / TOOLS_DIR_NAME).is_dir()
+
+
+def test_lifespan_synchronizes_tools_to_local_and_cloud(tmp_path, clean_env):
+    cloud = tmp_path / "cloud"
+    cloud.mkdir()
+    cfg = Settings(
+        archive_root=tmp_path / "archive",
+        cloud_root=cloud,
+        config_dir=tmp_path / "config",
+        backup_dir=tmp_path / "backup",
+    )
+
+    with TestClient(create_app(cfg, start_background=False)) as client:
+        assert client.get("/healthz").status_code == 200
+
+    for root in (cfg.archive_root, cloud):
+        for name in MANAGED_TOOLS:
+            assert (root / TOOLS_DIR_NAME / name).read_bytes() == (SOURCE / name).read_bytes()

@@ -130,9 +130,7 @@ def _scan_directory(directory: Path) -> dict[str, Logo]:
     return logos
 
 
-def load_logos(archive_root: Path) -> LogoCatalog:
-    """Load logos from <ARCHIVE_ROOT>/_logos; missing or unreadable input yields no logos."""
-    root = archive_root / LOGOS_DIR_NAME
+def _load_from_root(root: Path) -> LogoCatalog:
     try:
         platforms = _scan_directory(root / PLATFORMS_DIR_NAME)
         devices = _scan_directory(root / DEVICES_DIR_NAME)
@@ -140,3 +138,22 @@ def load_logos(archive_root: Path) -> LogoCatalog:
         log.warning("cannot load logos from %s: %s", root, exc)
         return LogoCatalog()
     return LogoCatalog(platforms=platforms, devices=devices)
+
+
+def _merge_cloud_first(cloud: LogoCatalog, local: LogoCatalog) -> LogoCatalog:
+    platforms = dict(cloud.platforms)
+    for key, logo in local.platforms.items():
+        platforms.setdefault(key, logo)
+    devices = dict(cloud.devices)
+    for key, logo in local.devices.items():
+        devices.setdefault(key, logo)
+    return LogoCatalog(platforms=platforms, devices=devices)
+
+
+def load_logos(archive_root: Path, cloud_root: Path | None = None) -> LogoCatalog:
+    """Load logos from cloud _logos (preferred) and local <ARCHIVE_ROOT>/_logos."""
+    local = _load_from_root(archive_root / LOGOS_DIR_NAME)
+    if cloud_root is None:
+        return local
+    cloud = _load_from_root(cloud_root / LOGOS_DIR_NAME)
+    return _merge_cloud_first(cloud, local)

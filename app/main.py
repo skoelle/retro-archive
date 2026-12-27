@@ -746,7 +746,7 @@ def _inbound_context(
 def _logo_catalog(cfg: Settings) -> logos.LogoCatalog:
     """Load platform and device logos without letting filesystem errors escape."""
     try:
-        return logos.load_logos(cfg.archive_root)
+        return logos.load_logos(cfg.archive_root, cfg.cloud_root)
     except Exception as exc:  # noqa: BLE001
         log.warning("could not load logos: %s", exc)
         return logos.LogoCatalog()
@@ -828,7 +828,8 @@ def create_app(
         )
         ensure_dirs(cfg)
         try:
-            tools.sync_tools(cfg.archive_root)
+            extra_roots = [cfg.cloud_root] if cfg.cloud_root is not None else []
+            tools.sync_tools(cfg.archive_root, extra_roots=extra_roots)
         except Exception as exc:  # noqa: BLE001
             log.warning("could not synchronize archive tools: %s", exc)
         init_db(cfg.db_path)
