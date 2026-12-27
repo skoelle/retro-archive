@@ -59,6 +59,16 @@ public static class RetroArchiveNative {
     public static extern bool RemoveDirectoryW(string lpPathName);
 
     public static bool CopyFileDataOnly(string source, string destination, long lastWriteTicks, bool setTimestamp) {
+        if (File.Exists(destination)) {
+            try {
+                FileAttributes attrs = File.GetAttributes(destination);
+                FileAttributes blocking = FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System;
+                if ((attrs & blocking) != 0) {
+                    File.SetAttributes(destination, attrs & ~blocking);
+                }
+            } catch {
+            }
+        }
         using (var src = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1048576, FileOptions.SequentialScan))
         using (var dst = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, 1048576, FileOptions.SequentialScan)) {
             src.CopyTo(dst, 1048576);
@@ -110,11 +120,14 @@ function Copy-FileDataOnly {
         if (-not (Test-Path -LiteralPath $parent -PathType Container)) {
             [System.IO.Directory]::CreateDirectory($parent) | Out-Null
         }
-        if (Test-Path -LiteralPath $Destination -PathType Container) {
-            throw 'destination is a folder'
-        }
-        $setTimestamp = $false
-        $ticks = [int64]0
+    } catch {
+        Write-Warning ("Cannot prepare copy " + (Format-PathForDisplay $Source) + " -> " +
+            (Format-PathForDisplay $Destination) + ": " + $_.Exception.Message)
+        return $false
+    }
+    $setTimestamp = $false
+    $ticks = [int64]0
+    try {
         if ($LastWriteTimeUtc -is [datetime]) {
             $ticks = (Get-MirrorTimestamp ([datetime]$LastWriteTimeUtc)).Ticks
             $setTimestamp = $true
@@ -123,16 +136,32 @@ function Copy-FileDataOnly {
             $ticks = (Get-MirrorTimestamp ([datetime]$info.LastWriteTimeUtc)).Ticks
             $setTimestamp = $true
         }
-        $timestampOk = [RetroArchiveNative]::CopyFileDataOnly($Source, $Destination, $ticks, $setTimestamp)
-        if ($setTimestamp -and -not $timestampOk) {
-            $script:TimestampWarnings++
-        }
-        return $true
     } catch {
-        Write-Warning ("Cannot copy " + (Format-PathForDisplay $Source) + " -> " +
-            (Format-PathForDisplay $Destination) + ": " + $_.Exception.Message)
+        Write-Warning ("Cannot read source metadata " + (Format-PathForDisplay $Source) +
+            ": " + $_.Exception.Message)
         return $false
     }
+    $lastError = ''
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        try {
+            if (Test-Path -LiteralPath $Destination -PathType Container) {
+                throw 'destination is a folder'
+            }
+            $timestampOk = [RetroArchiveNative]::CopyFileDataOnly($Source, $Destination, $ticks, $setTimestamp)
+            if ($setTimestamp -and -not $timestampOk) {
+                $script:TimestampWarnings++
+            }
+            return $true
+        } catch {
+            $lastError = $_.Exception.Message
+            if ($attempt -lt 3) {
+                Start-Sleep -Milliseconds 250
+            }
+        }
+    }
+    Write-Warning ("Cannot copy " + (Format-PathForDisplay $Source) + " -> " +
+        (Format-PathForDisplay $Destination) + " after 3 attempts: " + $lastError)
+    return $false
 }
 
 function Remove-FileRobust {

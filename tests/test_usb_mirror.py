@@ -159,7 +159,12 @@ def test_data_only_copy_uses_streams_without_robocopy():
     assert "src.CopyTo(dst, 1048576)" in PS1
     assert "File.SetLastWriteTimeUtc(destination" in PS1
     assert "robocopy" not in PS1.lower()
-    assert "File.SetAttributes" not in PS1
+    assert "FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System" in PS1
+    assert "File.GetAttributes(destination)" in PS1
+    assert "File.SetAttributes(destination, attrs & ~blocking)" in PS1
+    assert "for ($attempt = 1; $attempt -le 3; $attempt++)" in PS1
+    assert "Start-Sleep -Milliseconds 250" in PS1
+    assert "after 3 attempts: " in PS1
 
 def test_target_on_source_drive_or_overlapping_paths_is_refused():
     assert "function Assert-TargetDisjoint" in PS1

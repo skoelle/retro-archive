@@ -146,9 +146,9 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   `usb-mirror-tool*.cmd` launchers sync to `_tools/`, scan Local/Cloud/target with
   entry/file progress and current-entry path, show copy/delete totals and paged entry
   lists, apply deletes before copies after one confirmation using a data-only
-  FileStream copy engine (no robocopy attributes) with exFAT-normalized timestamps,
-  handle macOS control-character metadata names safely, and remove obsolete old
-  launchers.
+  FileStream copy engine (no robocopy attributes) with exFAT-normalized timestamps
+  and target-attribute/lock retry handling, handle macOS control-character metadata
+  names safely, and remove obsolete old launchers.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -283,6 +283,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **USB mirror directory scans build relative paths from enumeration data, not `Path.GetFullPath` on child names.** Reason: macOS custom-icon marker files named `Icon` plus carriage return (inside `.boxer` bundles) made `Path.GetFullPath` throw and aborted the whole directory scan, producing false warnings and incomplete target maps. Relative paths are now composed from parent/child names with per-item error counting and sanitized warnings, and deletion uses extended-length `\\?\` fallbacks for such existing target files.
 - **USB mirror copies files with a data-only stream instead of robocopy.** Reason: even `/COPY:DT` triggered exFAT error 87 ("Dateiattribute werden geändert") on older SMB files during mirror updates. The tool now builds exact per-file copy operations during analysis, deletes first, then copies only changed files through a data-only `FileStream` helper (no source attributes/ADS/sparse flags), sets destination last-write time best-effort, reports unified copy progress, and counts per-file failures.
 - **USB mirror clamps timestamps to exFAT's valid range and compares against the clamped value.** Reason: Amiga entries contain files dated 1978, before exFAT's 1980 minimum, so setting `LastWriteTimeUtc` failed and a source-vs-target timestamp comparison would recopy them every run. Analysis and copy now normalize timestamps into the exFAT range (1980-01-02 to 2107-12-30 UTC), so those files get one stable target timestamp; remaining timestamp failures are counted in a single summary warning.
+- **USB mirror clears blocking attributes and retries transient copy locks.** Reason: existing USB target files can carry `ReadOnly`/`Hidden`/`System` attributes (or be briefly held by Explorer/antivirus), causing access-denied errors when `FileMode.Create` truncates them. The data-only copy helper clears those attributes before opening the destination and retries failed copies up to three times with a 250 ms pause; source files stay untouched.
 ## Open points
 
 1. Deferred special backlog (later): audit existing `02_Games/DOS_WIN` entries for modern Windows content (for example `Transformers Devastation`, `Fan Games`); canonical naming is documented in SPEC section 4 (`DOS_WIN` retro through Windows 98, `Windows` modern, `Atari ST`, `GameCube_Wii`) and no platform-folder rename is planned.

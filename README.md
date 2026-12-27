@@ -637,9 +637,11 @@ All launchers use the same review flow below. The older `usb-mirror.cmd`,
   files from 1978 become 1980); analysis compares against that same normalized timestamp,
   so such files are copied once and not recopied on every sync. Unexpected timestamp
   failures are counted in one `Timestamp warnings: N` summary line instead of per-file
-  spam. Only files whose size or normalized timestamp differs are copied, with unified
-  progress (`Copying files: x/y (%), bytes`), per-file copy warnings and a non-zero exit
-  if any file fails.
+  spam. Before overwriting an existing target file, blocking `ReadOnly`/`Hidden`/`System`
+  attributes are cleared; failed opens are retried up to three times with a short pause
+  for transient Explorer/antivirus locks. Only files whose size or normalized timestamp
+  differs are copied, with unified progress (`Copying files: x/y (%), bytes`), per-file
+  copy warnings and a non-zero exit if any file fails.
 - `-Drive <letter>`, `-Marker <name>`, `-Source <path>`, `-CloudSource <path>` and
   `-TargetFolder <name>` configure drive, marker, local source, cloud source and target
   folder. `-TargetFolder` must be a simple folder name without path separators,
