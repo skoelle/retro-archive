@@ -283,16 +283,34 @@ def test_build_info_footer_admin_and_asset_version(tmp_path, clean_env, fake_ari
         assert "Version 4fc675a" in page.text
         assert (
             'built <time datetime="2026-12-26T21:39:34Z">'
-            "2026-12-26 21:39 UTC</time>"
+            "2026-12-26 22:39 CET</time>"
             in page.text
         )
 
         admin = client.get("/admin")
         assert "Version 4fc675a" in admin.text
-        assert "2026-12-26 21:39 UTC" in admin.text
+        assert "2026-12-26 22:39 CET" in admin.text
 
         inbound = client.get("/inbound")
         assert 'src="/static/classification.js?v=4fc675a"' in inbound.text
+
+
+def test_build_info_uses_configured_timezone(tmp_path, clean_env, fake_aria2):
+    cfg = Settings(
+        archive_root=tmp_path / "archive",
+        config_dir=tmp_path / "config",
+        tz="UTC",
+        app_commit="4fc675a1234567890abcdef1234567890abcdef",
+        app_build_time="2026-12-26T21:39:34Z",
+    )
+    app = main.create_app(cfg, start_background=False, aria2=fake_aria2.client())
+    with TestClient(app) as client:
+        page = client.get("/")
+        assert (
+            'built <time datetime="2026-12-26T21:39:34Z">'
+            "2026-12-26 21:39 UTC</time>"
+            in page.text
+        )
 
 
 def test_status_badge_ok(client):

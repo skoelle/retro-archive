@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timezone, tzinfo
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -47,7 +47,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 
 
-def _format_build_time(value: str) -> str:
+def _format_build_time(value: str, tz: tzinfo = timezone.utc) -> str:
     text = value.strip() if isinstance(value, str) else ""
     if not text:
         return ""
@@ -57,7 +57,7 @@ def _format_build_time(value: str) -> str:
         return text
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    return parsed.astimezone(tz).strftime("%Y-%m-%d %H:%M %Z")
 
 
 def _template_globals(request: Request) -> dict[str, str]:
@@ -65,11 +65,12 @@ def _template_globals(request: Request) -> dict[str, str]:
     commit = (cfg.app_commit if cfg is not None else "dev").strip() or "dev"
     build_time = (cfg.app_build_time if cfg is not None else "").strip()
     short = commit[:7] if commit != "dev" else "dev"
+    tz = cfg.tzinfo if cfg is not None else timezone.utc
     return {
         "app_commit": commit,
         "app_commit_short": short,
         "app_build_time": build_time,
-        "app_build_time_display": _format_build_time(build_time),
+        "app_build_time_display": _format_build_time(build_time, tz),
         "app_asset_version": short,
     }
 

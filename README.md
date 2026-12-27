@@ -721,8 +721,8 @@ docker build -t retro-archive .
 ```
 
 The CI image build injects `APP_COMMIT` (Git SHA) and `APP_BUILD_TIME` (UTC); the
-footer and Admin → System status show the short version and build time so you can
-verify which image is running. Local builds show `Version dev`. Static assets use
+footer and Admin → System status show the short version and build time converted
+to `TZ` (default `Europe/Berlin`) so you can verify which image is running. Local builds show `Version dev`. Static assets use
 the same short version as a cache-busting query string, and HTML responses are sent
 with `Cache-Control: no-cache`.
 
