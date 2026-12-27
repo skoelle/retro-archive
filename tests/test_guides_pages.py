@@ -114,10 +114,10 @@ def test_guide_save_writes_text_and_redirects(guide_client):
     assert "Replace guide" in page.text
     archive = client.get("/archive")
     assert '<span class="badge guide-flag">Guide</span>' in archive.text
-    assert "No guide" in archive.text
+    assert '<span class="badge guide-missing">No guide</span>' in archive.text
     search = client.get("/search?q=Amiga")
     assert '<span class="badge guide-flag">Guide</span>' in search.text
-    assert "No guide" not in search.text
+    assert '<span class="badge guide-missing">No guide</span>' not in search.text
 
 
 def test_guide_save_escapes_html(guide_client):

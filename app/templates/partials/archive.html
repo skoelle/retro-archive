@@ -1,4 +1,5 @@
 {% from "partials/group_icon.html" import group_icon %}
+{% from "partials/filter_chips.html" import filter_chips, quick_filter_links %}
 <div id="archive-panel" hx-indicator="#page-progress">
   {% set current_group = group %}
   {% set current_platform = platform %}
@@ -6,21 +7,29 @@
   {% set platform_query = ('&platform=' ~ (current_platform | urlencode)) if current_platform is not none else '' %}
   {% set usb_query = ('&usb=' ~ (usb | urlencode)) if usb else '' %}
   {% set location_query = ('&location=' ~ (location | urlencode)) if location else '' %}
+  {% set quick_query = ('&no_guide=1' if no_guide else '') ~ ('&conflict=1' if conflict else '') ~ ('&needs_extract=1' if needs_extract else '') ~ ('&missing_device=1' if missing_device else '') %}
+  {% set has_quick_filter = no_guide or conflict or needs_extract or missing_device %}
   {% set page_params = [] %}
   {% if usb %}{% set _ = page_params.append('usb=' ~ (usb | urlencode)) %}{% endif %}
   {% if location %}{% set _ = page_params.append('location=' ~ (location | urlencode)) %}{% endif %}
+  {% if no_guide %}{% set _ = page_params.append('no_guide=1') %}{% endif %}
+  {% if conflict %}{% set _ = page_params.append('conflict=1') %}{% endif %}
+  {% if needs_extract %}{% set _ = page_params.append('needs_extract=1') %}{% endif %}
+  {% if missing_device %}{% set _ = page_params.append('missing_device=1') %}{% endif %}
   {% set page_query = ('?' ~ (page_params | join('&'))) if page_params else '' %}
-  {% set filter_query = group_query ~ platform_query ~ usb_query ~ location_query %}
+  {% set filter_query = group_query ~ platform_query ~ usb_query ~ location_query ~ quick_query %}
   {% set return_param = ('&return_to=' ~ (return_to | urlencode)) if return_to else '' %}
+  {% set shown_count = result["items"]|length %}
   <div class="section-head">
     <p class="muted">
       {{ result.total }} entr{{ 'y' if result.total == 1 else 'ies' }} indexed.
+      {% if shown_count and (offset > 0 or result.total > shown_count) %} &middot; Showing {{ offset + 1 }}&ndash;{{ offset + shown_count }} of {{ result.total }}.{% endif %}
       &middot; Archive total: {{ archive_total_bytes | human_bytes }}.
       {% if current_group %} &middot; group {{ current_group }}{% endif %}
       {% if current_platform is not none %} &middot; highlighted platform {{ current_platform or "Unassigned" }}{% endif %}
       {% if usb %} &middot; USB {{ "included" if usb == "on" else "excluded" }}{% endif %}
       {% if location %} &middot; location {{ location | location_label }}{% endif %}
-      {% if current_group and current_platform is not none %} &middot; <a href="/archive?group={{ current_group | urlencode }}{{ usb_query }}{{ location_query }}#archive-entries">Clear highlight</a>{% endif %}
+      {% if current_group and current_platform is not none %} &middot; <a href="/archive?group={{ current_group | urlencode }}{{ usb_query }}{{ location_query }}{{ quick_query }}#archive-entries">Clear highlight</a>{% endif %}
       {% if current_group %} &middot; <a href="/archive{{ page_query }}#archive-entries">All entries</a>{% endif %}
     </p>
   </div>
@@ -29,7 +38,7 @@
   <p class="flash success" role="status">Updated {{ updated }}.</p>
   {% endif %}
 
-  <div class="section-head archive-filter-bar">
+  <div class="archive-filter-bar">
     <form
       class="archive-usb-filter archive-filters"
       id="archive-usb-filter"
@@ -39,6 +48,10 @@
     >
       {% if current_group %}<input type="hidden" name="group" value="{{ current_group }}">{% endif %}
       {% if current_platform is not none %}<input type="hidden" name="platform" value="{{ current_platform }}">{% endif %}
+      {% if no_guide %}<input type="hidden" name="no_guide" value="1">{% endif %}
+      {% if conflict %}<input type="hidden" name="conflict" value="1">{% endif %}
+      {% if needs_extract %}<input type="hidden" name="needs_extract" value="1">{% endif %}
+      {% if missing_device %}<input type="hidden" name="missing_device" value="1">{% endif %}
       <label>
         Location
         <select
@@ -73,6 +86,8 @@
         </select>
       </label>
     </form>
+    {{ quick_filter_links(quick_filters, "#archive-panel", "outerHTML") }}
+    {{ filter_chips(active_filters, "#archive-panel", "outerHTML") }}
   </div>
 
   <section class="archive-group-overview" aria-labelledby="archive-groups-heading">
@@ -104,7 +119,7 @@
                 <h4 class="group-name" id="group-card-{{ family_index }}-{{ loop.index }}">
                   <a
                     class="group-title-link"
-                    href="/archive?group={{ item.group | urlencode }}{{ usb_query }}{{ location_query }}#archive-entries"
+                    href="/archive?group={{ item.group | urlencode }}{{ usb_query }}{{ location_query }}{{ quick_query }}#archive-entries"
                     {% if item.group == current_group and current_platform is none %}aria-current="true"{% endif %}
                   >{{ item.name }}</a>
                 </h4>
@@ -121,7 +136,7 @@
               <li>
                 <a
                   class="platform-link"
-                  href="/archive?{% if platform_offset %}offset={{ platform_offset }}&amp;{% endif %}group={{ item.group | urlencode }}&amp;platform={{ platform.platform | urlencode }}{{ usb_query }}{{ location_query }}#{{ platform.anchor }}"
+                  href="/archive?{% if platform_offset %}offset={{ platform_offset }}&amp;{% endif %}group={{ item.group | urlencode }}&amp;platform={{ platform.platform | urlencode }}{{ usb_query }}{{ location_query }}{{ quick_query }}#{{ platform.anchor }}"
                   {% if item.group == current_group and current_platform is not none and platform.platform == current_platform %}aria-current="true"{% endif %}
                 >
                   <span class="platform-label">
@@ -143,7 +158,7 @@
       {% endfor %}
     </div>
     {% else %}
-    <p class="empty">No groups indexed yet.</p>
+    <p class="empty">{% if usb or location or has_quick_filter %}No groups match these filters.{% else %}No groups indexed yet.{% endif %}</p>
     {% endif %}
   </section>
 
@@ -189,6 +204,8 @@
                 <span class="badge entry-location">{{ entry.location | location_label }}</span>
                 {% if entry.conflict %}<span class="badge conflict-flag" title="The same entry path exists in another location">Conflict</span>{% endif %}
                 {% if entry.no_usb %}<span class="badge no-usb-flag">No USB</span>{% endif %}
+                {% if entry.needs_extract %}<span class="badge needs-extract-flag">Needs extraction</span>{% endif %}
+                {% if entry.kind in ["device_image", "device_installation"] and not entry.target_device %}<span class="badge missing-device-flag">No target device</span>{% endif %}
                 {% if entry.has_guide %}<span class="badge guide-flag">Guide</span>{% else %}<span class="badge guide-missing">No guide</span>{% endif %}
                 {% set entry_location_query = ('&location=' ~ (entry.location | urlencode)) if entry.location != 'local' else '' %}
                 <a class="entry-title entry-open" href="/archive/entry?path={{ entry.path | urlencode }}{{ entry_location_query }}{{ return_param }}">{{ entry.title }}</a>
@@ -262,8 +279,8 @@
     {% endif %}
     {% else %}
     <p class="empty">
-      {% if current_group %}No entries in this group{{ " with this USB filter" if usb else "" }}{{ " and location" if location else "" }}.
-      {% elif usb or location %}No entries match these filters.
+      {% if current_group %}No entries in this group{{ " with this USB filter" if usb else "" }}{{ " and location" if location else "" }}{{ " and quick filters" if has_quick_filter else "" }}.
+      {% elif usb or location or has_quick_filter %}No entries match these filters.
       {% elif result.total and offset > 0 %}No entries on this page.
       {% else %}No entries indexed yet.{% endif %}
     </p>

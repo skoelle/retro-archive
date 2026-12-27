@@ -290,10 +290,14 @@ def test_request_feedback_markup_script_and_styles(client):
     assert 'addEventListener("submit"' in js
     assert 'addEventListener("pageshow"' in js
     assert "aria-busy" in js
+    assert 'event.key !== "/"' in js
+    assert "syncSearchQuickFlags" in js
     search = client.get("/search")
     assert '<form id="search-form" class="search-form" action="/search" method="get"' in search.text
     assert 'hx-indicator="#page-progress"' in search.text
     assert '<div id="search-results" hx-indicator="#page-progress">' in search.text
+    assert "Press <kbd>/</kbd> to focus the search field." in search.text
+    assert 'aria-label="Quick filters"' in search.text
 
 
 def test_build_info_footer_admin_and_asset_version(tmp_path, clean_env, fake_aria2):

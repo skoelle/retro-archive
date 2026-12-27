@@ -49,6 +49,31 @@ def _conflict_keys(conn: sqlite3.Connection) -> set[tuple[str, str]]:
     return {(str(row["location"]), str(row["path"])) for row in rows}
 
 
+def _quick_filter_conditions(
+    no_guide: bool = False,
+    conflict: bool = False,
+    needs_extract: bool = False,
+    missing_device: bool = False,
+) -> list[str]:
+    """Return SQL conditions for the archive maintenance quick filters."""
+    conditions: list[str] = []
+    if no_guide:
+        conditions.append("entries.has_guide = 0")
+    if conflict:
+        conditions.append(
+            "entries.path IN (SELECT path FROM entries "
+            "GROUP BY path HAVING COUNT(DISTINCT location) > 1)"
+        )
+    if needs_extract:
+        conditions.append("entries.needs_extract = 1")
+    if missing_device:
+        conditions.append(
+            "entries.kind IN ('device_image', 'device_installation') "
+            "AND (entries.target_device IS NULL OR TRIM(entries.target_device) = '')"
+        )
+    return conditions
+
+
 def search_entries(
     query: str = "",
     platform: str = "",
@@ -58,6 +83,10 @@ def search_entries(
     limit: int = DEFAULT_LIMIT,
     offset: int = 0,
     location: str = "",
+    no_guide: bool = False,
+    conflict: bool = False,
+    needs_extract: bool = False,
+    missing_device: bool = False,
 ) -> dict[str, Any]:
     """Search indexed entries. Returns {"total": int, "items": [...]}."""
     limit = _bounded_int(limit, DEFAULT_LIMIT, 1, MAX_LIMIT)
@@ -90,6 +119,14 @@ def search_entries(
     if location:
         where.append("entries.location = ?")
         params.append(location)
+    where.extend(
+        _quick_filter_conditions(
+            no_guide=no_guide,
+            conflict=conflict,
+            needs_extract=needs_extract,
+            missing_device=missing_device,
+        )
+    )
     where_sql = f" WHERE {' AND '.join(where)}" if where else ""
     columns = ", ".join(f"entries.{column}" for column in ENTRY_COLUMNS)
     if fts_query is not None:
@@ -281,7 +318,14 @@ _GROUP_EXPR = (
 )
 
 
-def archive_groups(location: str = "", no_usb: bool | None = None) -> list[dict[str, Any]]:
+def archive_groups(
+    location: str = "",
+    no_usb: bool | None = None,
+    no_guide: bool = False,
+    conflict: bool = False,
+    needs_extract: bool = False,
+    missing_device: bool = False,
+) -> list[dict[str, Any]]:
     """Return entry counts and total sizes grouped by top-level group and platform."""
     clean_location = _normalize_location(location)
     conditions: list[str] = []
@@ -292,6 +336,14 @@ def archive_groups(location: str = "", no_usb: bool | None = None) -> list[dict[
     if clean_location:
         conditions.append("entries.location = ?")
         params.append(clean_location)
+    conditions.extend(
+        _quick_filter_conditions(
+            no_guide=no_guide,
+            conflict=conflict,
+            needs_extract=needs_extract,
+            missing_device=missing_device,
+        )
+    )
     where_sql = f" WHERE {' AND '.join(conditions)}" if conditions else ""
     try:
         with session_scope() as conn:
@@ -322,6 +374,10 @@ def archive_entries(
     group: str = "",
     no_usb: bool | None = None,
     location: str = "",
+    no_guide: bool = False,
+    conflict: bool = False,
+    needs_extract: bool = False,
+    missing_device: bool = False,
 ) -> dict[str, Any]:
     """List indexed entries ordered by group/platform/title and grouped into sections."""
     limit = _bounded_int(limit, DEFAULT_LIMIT, 1, MAX_LIMIT)
@@ -339,6 +395,14 @@ def archive_entries(
     if clean_location:
         conditions.append("entries.location = ?")
         where_params.append(clean_location)
+    conditions.extend(
+        _quick_filter_conditions(
+            no_guide=no_guide,
+            conflict=conflict,
+            needs_extract=needs_extract,
+            missing_device=missing_device,
+        )
+    )
     where_sql = f" WHERE {' AND '.join(conditions)}" if conditions else ""
     columns = ", ".join(f"entries.{column}" for column in ENTRY_COLUMNS)
     try:

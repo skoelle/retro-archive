@@ -1,7 +1,12 @@
+{% from "partials/filter_chips.html" import filter_chips, quick_filter_links %}
 {% set return_param = ('&return_to=' ~ (return_to | urlencode)) if return_to else '' %}
 {% set location_param = ('&location=' ~ (location | urlencode)) if location else '' %}
+{% set quick_params = ('&no_guide=1' if no_guide else '') ~ ('&conflict=1' if conflict else '') ~ ('&needs_extract=1' if needs_extract else '') ~ ('&missing_device=1' if missing_device else '') %}
+{{ quick_filter_links(quick_filters, "#search-results", "innerHTML") }}
+{{ filter_chips(active_filters, "#search-results", "innerHTML") }}
 {% if result["items"] %}
-<p class="result-count">{{ result.total }} result{{ '' if result.total == 1 else 's' }} found.</p>
+{% set shown_count = result["items"]|length %}
+<p class="result-count">{{ result.total }} result{{ '' if result.total == 1 else 's' }} found.{% if offset > 0 or result.total > shown_count %} Showing {{ offset + 1 }}&ndash;{{ offset + shown_count }} of {{ result.total }}.{% endif %}</p>
 <ul class="entry-list">
   {% for entry in result["items"] %}
   <li class="entry">
@@ -11,20 +16,22 @@
       <span class="badge entry-location">{{ entry.location | location_label }}</span>
       {% if entry.conflict %}<span class="badge conflict-flag" title="The same entry path exists in another location">Conflict</span>{% endif %}
       {% if entry.no_usb %}<span class="badge no-usb-flag">No USB</span>{% endif %}
+      {% if entry.needs_extract %}<span class="badge needs-extract-flag">Needs extraction</span>{% endif %}
+      {% if entry.kind in ["device_image", "device_installation"] and not entry.target_device %}<span class="badge missing-device-flag">No target device</span>{% endif %}
       {% if entry.has_guide %}<span class="badge guide-flag">Guide</span>{% else %}<span class="badge guide-missing">No guide</span>{% endif %}
       {% set entry_location_query = ('&location=' ~ (entry.location | urlencode)) if entry.location != 'local' else '' %}
-      <a class="entry-title entry-open" href="/archive/entry?path={{ entry.path | urlencode }}{{ entry_location_query }}{{ return_param }}">{{ entry.title }}</a>
+      <a class="entry-title entry-open" href="/archive/entry?path={{ entry.path | urlencode }}{{ entry_location_query }}{{ return_param }}">{{ entry.title | highlight(q) }}</a>
     </div>
     <p class="entry-meta">
-      {% if entry.platform %}{% set platform_logo = logo_catalog.platform_url(entry.platform) %}<span class="logo-label">{% if platform_logo %}<img class="entity-logo" src="{{ platform_logo }}" alt="" width="16" height="16">{% endif %}{{ entry.platform }}</span>{% endif %}
-      <span>{{ entry.path }}</span>
+      {% if entry.platform %}{% set platform_logo = logo_catalog.platform_url(entry.platform) %}<span class="logo-label">{% if platform_logo %}<img class="entity-logo" src="{{ platform_logo }}" alt="" width="16" height="16">{% endif %}{{ entry.platform | highlight(q) }}</span>{% endif %}
+      <span>{{ entry.path | highlight(q) }}</span>
       {% if entry.size_bytes %}<span>{{ entry.size_bytes | human_bytes }}</span>{% endif %}
     </p>
     {% if entry.tags %}
-    <p class="entry-tags">tags: {{ entry.tags | join(", ") }}</p>
+    <p class="entry-tags">tags: {{ entry.tags | join(", ") | highlight(q) }}</p>
     {% endif %}
     {% if entry.notes %}
-    <p class="entry-notes">{{ entry.notes }}</p>
+    <p class="entry-notes">{{ entry.notes | highlight(q) }}</p>
     {% endif %}
     <div class="entry-foot">
       <div class="entry-actions">
@@ -58,8 +65,8 @@
   {% if offset > 0 %}
       <a
         class="button secondary"
-        href="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;usb={{ usb|urlencode }}{{ location_param }}&amp;offset={{ prev_offset }}"
-        hx-get="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;usb={{ usb|urlencode }}{{ location_param }}&amp;offset={{ prev_offset }}"
+        href="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;usb={{ usb|urlencode }}{{ location_param }}{{ quick_params }}&amp;offset={{ prev_offset }}"
+        hx-get="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;usb={{ usb|urlencode }}{{ location_param }}{{ quick_params }}&amp;offset={{ prev_offset }}"
         hx-target="#search-results"
         hx-swap="innerHTML"
         hx-push-url="true"
@@ -68,8 +75,8 @@
   {% if offset + result["items"]|length < result.total %}
       <a
         class="button secondary"
-        href="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;usb={{ usb|urlencode }}{{ location_param }}&amp;offset={{ next_offset }}"
-        hx-get="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;usb={{ usb|urlencode }}{{ location_param }}&amp;offset={{ next_offset }}"
+        href="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;usb={{ usb|urlencode }}{{ location_param }}{{ quick_params }}&amp;offset={{ next_offset }}"
+        hx-get="/search?q={{ q|urlencode }}&amp;platform={{ platform|urlencode }}&amp;kind={{ kind|urlencode }}&amp;device={{ device|urlencode }}&amp;usb={{ usb|urlencode }}{{ location_param }}{{ quick_params }}&amp;offset={{ next_offset }}"
         hx-target="#search-results"
         hx-swap="innerHTML"
         hx-push-url="true"
@@ -79,6 +86,6 @@
 {% endif %}
 {% else %}
 <p class="empty">
-  {% if q or platform or kind or device or usb or location %}No entries match this search.{% else %}No entries indexed yet.{% endif %}
+  {% if q or platform or kind or device or usb or location or no_guide or conflict or needs_extract or missing_device %}No entries match this search.{% else %}No entries indexed yet.{% endif %}
 </p>
 {% endif %}

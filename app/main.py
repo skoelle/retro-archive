@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone, tzinfo
 from pathlib import Path
@@ -15,6 +16,7 @@ from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup, escape
 from pydantic import ValidationError
 
 from . import api, archive_view, backfill, backup, contents, guides, logos, scanner, search, tools
@@ -99,9 +101,44 @@ def human_bytes(value: object) -> str:
     return f"{amount:.1f} TB"
 
 
+_HIGHLIGHT_TOKEN_RE = re.compile(r"\w+", re.UNICODE)
+_QUICK_FILTERS = (
+    ("no_guide", "No guide"),
+    ("conflict", "Conflict"),
+    ("needs_extract", "Needs extraction"),
+    ("missing_device", "No target device"),
+)
+
+
+def highlight_terms(value: object, query: object) -> Markup:
+    """Escape text and wrap query token matches in mark elements."""
+    text = "" if value is None else str(value)
+    tokens = _HIGHLIGHT_TOKEN_RE.findall("" if query is None else str(query))
+    if not text or not tokens:
+        return Markup(escape(text))
+    pattern = "|".join(
+        re.escape(token) for token in sorted(set(tokens), key=len, reverse=True)
+    )
+    matcher = re.compile(pattern, re.IGNORECASE)
+    parts: list[str] = []
+    position = 0
+    for match in matcher.finditer(text):
+        parts.append(str(escape(text[position:match.start()])))
+        parts.append(f"<mark>{escape(match.group(0))}</mark>")
+        position = match.end()
+    parts.append(str(escape(text[position:])))
+    return Markup("".join(parts))
+
+
+def _flag(value: object) -> bool:
+    text = value.strip().lower() if isinstance(value, str) else ""
+    return text in ("1", "true", "yes", "on")
+
+
 templates.env.filters["human_bytes"] = human_bytes
 templates.env.filters["human_age"] = human_age
 templates.env.filters["location_label"] = label_for
+templates.env.filters["highlight"] = highlight_terms
 
 SEARCH_LIMIT = 50
 ARCHIVE_LIMIT = 50
@@ -238,6 +275,10 @@ def _archive_context(
     platform: str | None = None,
     usb: str = "",
     location: str = "",
+    no_guide: bool = False,
+    conflict: bool = False,
+    needs_extract: bool = False,
+    missing_device: bool = False,
 ) -> dict[str, object]:
     cfg = request.app.state.settings
     offset = max(offset, 0)
@@ -248,23 +289,46 @@ def _archive_context(
     usb_filter = _usb_filter(usb)
     location_filter = _location_filter(cfg, location)
     no_usb_filter = _usb_filter_no_usb(usb_filter)
+    quick = {
+        "no_guide": no_guide,
+        "conflict": conflict,
+        "needs_extract": needs_extract,
+        "missing_device": missing_device,
+    }
     result = search.archive_entries(
         limit=ARCHIVE_LIMIT,
         offset=offset,
         group=group,
         no_usb=no_usb_filter,
         location=location_filter,
+        **quick,
     )
-    groups = search.archive_groups(location=location_filter, no_usb=no_usb_filter)
-    return_params: list[tuple[str, str]] = []
+    groups = search.archive_groups(
+        location=location_filter,
+        no_usb=no_usb_filter,
+        **quick,
+    )
+    base_params: list[tuple[str, str]] = []
     if group:
-        return_params.append(("group", group))
+        base_params.append(("group", group))
     if platform_highlight is not None:
-        return_params.append(("platform", platform_highlight))
+        base_params.append(("platform", platform_highlight))
     if usb_filter:
-        return_params.append(("usb", usb_filter))
+        base_params.append(("usb", usb_filter))
     if location_filter:
-        return_params.append(("location", location_filter))
+        base_params.append(("location", location_filter))
+    for key, _label in _QUICK_FILTERS:
+        if quick[key]:
+            base_params.append((key, "1"))
+
+    def archive_url(params: list[tuple[str, str]], offset_value: int = 0) -> str:
+        values = list(params)
+        if offset_value > 0:
+            values.append(("offset", str(offset_value)))
+        query = f"?{urlencode(values)}" if values else ""
+        return f"/archive{query}"
+
+    return_params = list(base_params)
     if offset > 0:
         return_params.append(("offset", str(offset)))
     anchor = "#archive-entries"
@@ -275,6 +339,53 @@ def _archive_context(
         anchor = f"#{archive_view.platform_anchor(group, platform_highlight)}"
     query = f"?{urlencode(return_params)}" if return_params else ""
     return_to = f"/archive{query}{anchor}"
+
+    active_entries: list[tuple[str, str, str]] = []
+    if group:
+        active_entries.append(("group", "Group", group))
+    if platform_highlight is not None:
+        active_entries.append(("platform", "Highlighted platform", platform_highlight or "Unassigned"))
+    if usb_filter:
+        active_entries.append(
+            ("usb", "USB mirror", "Included" if usb_filter == "on" else "Excluded")
+        )
+    if location_filter:
+        active_entries.append(("location", "Location", label_for(location_filter)))
+    for key, label in _QUICK_FILTERS:
+        if quick[key]:
+            active_entries.append((key, label, ""))
+    active_filters: list[dict[str, str]] = []
+    for key, label, value in active_entries:
+        if key == "group":
+            remaining = [
+                pair for pair in base_params if pair[0] not in ("group", "platform")
+            ]
+        else:
+            remaining = [pair for pair in base_params if pair[0] != key]
+        active_filters.append(
+            {
+                "key": key,
+                "label": label,
+                "value": value,
+                "remove_url": archive_url(remaining),
+            }
+        )
+    quick_filters: list[dict[str, object]] = []
+    for key, label in _QUICK_FILTERS:
+        active = bool(quick[key])
+        if active:
+            remaining = [pair for pair in base_params if pair[0] != key]
+        else:
+            remaining = [*base_params, (key, "1")]
+        quick_filters.append(
+            {
+                "key": key,
+                "label": label,
+                "active": active,
+                "url": archive_url(remaining),
+            }
+        )
+
     return {
         "title": "Retro Archive",
         "groups": groups,
@@ -286,6 +397,12 @@ def _archive_context(
         "platform": platform_highlight,
         "usb": usb_filter,
         "location": location_filter,
+        "no_guide": no_guide,
+        "conflict": conflict,
+        "needs_extract": needs_extract,
+        "missing_device": missing_device,
+        "quick_filters": quick_filters,
+        "active_filters": active_filters,
         "locations": configured_locations(cfg),
         "offset": offset,
         "limit": ARCHIVE_LIMIT,
@@ -762,10 +879,20 @@ def _search_context(
     usb: str,
     offset: int,
     location: str = "",
+    no_guide: bool = False,
+    conflict: bool = False,
+    needs_extract: bool = False,
+    missing_device: bool = False,
 ) -> dict[str, object]:
     offset = max(offset, 0)
     usb_filter = _usb_filter(usb)
     location_filter = _location_filter(cfg, location)
+    quick = {
+        "no_guide": no_guide,
+        "conflict": conflict,
+        "needs_extract": needs_extract,
+        "missing_device": missing_device,
+    }
     result = search.search_entries(
         q,
         platform,
@@ -775,8 +902,9 @@ def _search_context(
         limit=SEARCH_LIMIT,
         offset=offset,
         location=location_filter,
+        **quick,
     )
-    return_params: list[tuple[str, str]] = []
+    base_params: list[tuple[str, str]] = []
     for key, value in (
         ("q", q),
         ("platform", platform),
@@ -786,10 +914,66 @@ def _search_context(
         ("location", location_filter),
     ):
         if value:
-            return_params.append((key, value))
+            base_params.append((key, value))
+    for key, _label in _QUICK_FILTERS:
+        if quick[key]:
+            base_params.append((key, "1"))
+
+    def search_url(params: list[tuple[str, str]], offset_value: int = 0) -> str:
+        values = list(params)
+        if offset_value > 0:
+            values.append(("offset", str(offset_value)))
+        query = f"?{urlencode(values)}" if values else ""
+        return f"/search{query}"
+
+    return_params = list(base_params)
     if offset > 0:
         return_params.append(("offset", str(offset)))
-    return_to = "/search" + (f"?{urlencode(return_params)}" if return_params else "")
+    return_to = search_url(return_params)
+    active_entries: list[tuple[str, str, str]] = []
+    if q:
+        active_entries.append(("q", "Search", q))
+    if platform:
+        active_entries.append(("platform", "Platform", platform))
+    if kind:
+        active_entries.append(("kind", "Kind", kind))
+    if device:
+        active_entries.append(("device", "Device", device))
+    if usb_filter:
+        active_entries.append(
+            ("usb", "USB mirror", "Included" if usb_filter == "on" else "Excluded")
+        )
+    if location_filter:
+        active_entries.append(("location", "Location", label_for(location_filter)))
+    for key, label in _QUICK_FILTERS:
+        if quick[key]:
+            active_entries.append((key, label, ""))
+    active_filters: list[dict[str, str]] = []
+    for key, label, value in active_entries:
+        remaining = [pair for pair in base_params if pair[0] != key]
+        active_filters.append(
+            {
+                "key": key,
+                "label": label,
+                "value": value,
+                "remove_url": search_url(remaining),
+            }
+        )
+    quick_filters: list[dict[str, object]] = []
+    for key, label in _QUICK_FILTERS:
+        active = bool(quick[key])
+        if active:
+            remaining = [pair for pair in base_params if pair[0] != key]
+        else:
+            remaining = [*base_params, (key, "1")]
+        quick_filters.append(
+            {
+                "key": key,
+                "label": label,
+                "active": active,
+                "url": search_url(remaining),
+            }
+        )
     return {
         "title": "Retro Archive",
         "q": q,
@@ -798,6 +982,12 @@ def _search_context(
         "device": device,
         "usb": usb_filter,
         "location": location_filter,
+        "no_guide": no_guide,
+        "conflict": conflict,
+        "needs_extract": needs_extract,
+        "missing_device": missing_device,
+        "quick_filters": quick_filters,
+        "active_filters": active_filters,
         "locations": configured_locations(cfg),
         "result": result,
         "platforms": search.list_platforms(),
@@ -1229,6 +1419,10 @@ def create_app(
         device: str = "",
         usb: str = "",
         location: str = "",
+        no_guide: str = "",
+        conflict: str = "",
+        needs_extract: str = "",
+        missing_device: str = "",
         offset: int = 0,
     ) -> HTMLResponse:
         template = (
@@ -1248,6 +1442,10 @@ def create_app(
                 usb,
                 offset,
                 location,
+                no_guide=_flag(no_guide),
+                conflict=_flag(conflict),
+                needs_extract=_flag(needs_extract),
+                missing_device=_flag(missing_device),
             ),
         )
 
@@ -1260,6 +1458,10 @@ def create_app(
         device: str = "",
         usb: str = "",
         location: str = "",
+        no_guide: str = "",
+        conflict: str = "",
+        needs_extract: str = "",
+        missing_device: str = "",
         offset: int = 0,
     ) -> HTMLResponse:
         return templates.TemplateResponse(
@@ -1274,6 +1476,10 @@ def create_app(
                 usb,
                 offset,
                 location,
+                no_guide=_flag(no_guide),
+                conflict=_flag(conflict),
+                needs_extract=_flag(needs_extract),
+                missing_device=_flag(missing_device),
             ),
         )
 
@@ -1286,6 +1492,10 @@ def create_app(
         platform: str | None = None,
         usb: str = "",
         location: str = "",
+        no_guide: str = "",
+        conflict: str = "",
+        needs_extract: str = "",
+        missing_device: str = "",
     ) -> HTMLResponse:
         template = (
             "partials/archive.html"
@@ -1303,6 +1513,10 @@ def create_app(
                 platform=platform,
                 usb=usb,
                 location=location,
+                no_guide=_flag(no_guide),
+                conflict=_flag(conflict),
+                needs_extract=_flag(needs_extract),
+                missing_device=_flag(missing_device),
             ),
         )
 
@@ -1467,6 +1681,10 @@ def create_app(
                         platform=platform,
                         usb=params.get("usb", ""),
                         location=params.get("location", ""),
+                        no_guide=_flag(params.get("no_guide", "")),
+                        conflict=_flag(params.get("conflict", "")),
+                        needs_extract=_flag(params.get("needs_extract", "")),
+                        missing_device=_flag(params.get("missing_device", "")),
                     ),
                 )
             if origin == "search" and context_path == "/search":
@@ -1482,6 +1700,10 @@ def create_app(
                         params.get("usb", ""),
                         _query_offset(params),
                         params.get("location", ""),
+                        no_guide=_flag(params.get("no_guide", "")),
+                        conflict=_flag(params.get("conflict", "")),
+                        needs_extract=_flag(params.get("needs_extract", "")),
+                        missing_device=_flag(params.get("missing_device", "")),
                     ),
                 )
         if origin in ("archive", "search") and clean_return:
@@ -1947,6 +2169,10 @@ def create_app(
         platform: str | None = None,
         usb: str = "",
         location: str = "",
+        no_guide: str = "",
+        conflict: str = "",
+        needs_extract: str = "",
+        missing_device: str = "",
     ) -> HTMLResponse:
         return templates.TemplateResponse(
             request,
@@ -1958,6 +2184,10 @@ def create_app(
                 platform=platform,
                 usb=usb,
                 location=location,
+                no_guide=_flag(no_guide),
+                conflict=_flag(conflict),
+                needs_extract=_flag(needs_extract),
+                missing_device=_flag(missing_device),
             ),
         )
 

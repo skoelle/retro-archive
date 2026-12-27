@@ -1,0 +1,37 @@
+{% macro quick_filter_links(quick_filters, htmx_target, htmx_swap) %}
+<div class="quick-filters" role="group" aria-label="Quick filters">
+  {% for filter in quick_filters %}
+  <a
+    class="filter-toggle"
+    href="{{ filter.url }}"
+    hx-get="{{ filter.url }}"
+    hx-target="{{ htmx_target }}"
+    hx-swap="{{ htmx_swap }}"
+    hx-push-url="true"
+    aria-pressed="{{ 'true' if filter.active else 'false' }}"
+    title="{{ 'Remove ' if filter.active else 'Add ' }}{{ filter.label }} filter"
+  >{{ filter.label }}</a>
+  {% endfor %}
+</div>
+{% endmacro %}
+
+{% macro filter_chips(chips, htmx_target, htmx_swap) %}
+{% if chips %}
+<ul class="filter-chips" aria-label="Active filters">
+  {% for chip in chips %}
+  <li class="filter-chip">
+    <span><strong>{{ chip.label }}</strong>{% if chip.value %}: {{ chip.value }}{% endif %}</span>
+    <a
+      class="filter-chip-remove"
+      href="{{ chip.remove_url }}"
+      aria-label="Remove {{ chip.label }} filter"
+      hx-get="{{ chip.remove_url }}"
+      hx-target="{{ htmx_target }}"
+      hx-swap="{{ htmx_swap }}"
+      hx-push-url="true"
+    >&times;</a>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endmacro %}

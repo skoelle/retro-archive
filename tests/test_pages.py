@@ -544,10 +544,10 @@ def test_search_page_and_filters(sample_client):
     htmx = client.get("/search?q=Ami", headers={"HX-Request": "true"})
     assert htmx.status_code == 200
     assert "<html" not in htmx.text
-    assert "1 result found." in htmx.text and "AmigaVision 2024" in htmx.text
+    assert "1 result found." in htmx.text and "<mark>Ami</mark>gaVision 2024" in htmx.text
 
     q = client.get("/search?q=Ami")
-    assert "1 result found." in q.text and "AmigaVision 2024" in q.text
+    assert "1 result found." in q.text and "<mark>Ami</mark>gaVision 2024" in q.text
     assert "ReDream" not in q.text
     platform = client.get("/search?platform=Amiga")
     assert "1 result found." in platform.text and "AmigaVision 2024" in platform.text
@@ -561,7 +561,7 @@ def test_search_partial_results_and_empty_state(sample_client):
     client, _cfg, _fake = sample_client
     r = client.get("/partials/search?q=MiSTer")
     assert r.status_code == 200
-    assert "1 result found." in r.text and "MiSTer Image Pack" in r.text
+    assert "1 result found." in r.text and "<mark>MiSTer</mark> Image Pack" in r.text
     assert "<html" not in r.text
     game = client.get("/partials/search?kind=game")
     assert "ReDream" in game.text and "AmigaVision 2024" not in game.text
@@ -662,7 +662,10 @@ def test_pages_escape_html(sample_archive, tmp_path, clean_env, fake_aria2):
     with TestClient(app) as client:
         search = client.get("/search?q=alert")
         assert "<script>alert" not in search.text
-        assert "&lt;script&gt;alert(&#34;x&#34;)&lt;/script&gt;" in search.text
+        assert (
+            "&lt;script&gt;<mark>alert</mark>(&#34;x&#34;)&lt;/script&gt;"
+            in search.text
+        )
         archive = client.get("/archive")
         assert "<script>alert" not in archive.text
         assert "&lt;script&gt;alert(&#34;x&#34;)&lt;/script&gt;" in archive.text
@@ -772,6 +775,7 @@ def test_archive_pagination(sample_client):
     first = client.get("/partials/archive")
     assert first.status_code == 200
     assert "55 entries indexed." in first.text
+    assert "Showing 1&ndash;50 of 55." in first.text
     assert 'data-group="99_Extra"' in first.text
     assert ">Extra<" in first.text
     assert ">Platform<" in first.text
@@ -781,12 +785,16 @@ def test_archive_pagination(sample_client):
     assert ">Previous<" not in first.text
     second = client.get("/partials/archive?offset=50")
     assert "55 entries indexed." in second.text
+    assert "Showing 51&ndash;55 of 55." in second.text
     assert "Extra 50" in second.text
     assert ">Previous<" in second.text
     assert ">Next<" not in second.text
     empty = client.get("/partials/archive?offset=100")
     assert "55 entries indexed." in empty.text
     assert "No entries on this page." in empty.text
+    filtered = client.get("/partials/archive?no_guide=1")
+    assert "Showing 1&ndash;50 of 55." in filtered.text
+    assert "no_guide=1" in filtered.text
 
     grouped = client.get("/partials/archive", params={"group": "99_Extra"})
     assert grouped.status_code == 200
@@ -1399,7 +1407,7 @@ def test_archive_edit_save_updates_archive_and_search(sample_client):
     assert '<span class="badge no-usb-flag">No USB</span>' not in page.text
 
     search = client.get("/search?q=Edited")
-    assert "1 result found." in search.text and "Edited Title" in search.text
+    assert "1 result found." in search.text and "<mark>Edited</mark> Title" in search.text
     old = client.get("/search?q=2024")
     assert "No entries match this search." in old.text
 
@@ -1681,15 +1689,20 @@ def test_pages_show_pagination(sample_client):
             )
     first = client.get("/partials/search?q=Bulk")
     assert "55 results found." in first.text
+    assert "Showing 1&ndash;50 of 55." in first.text
     assert "offset=50" in first.text
     assert 'hx-get="/search?q=Bulk&amp;' in first.text
     assert 'hx-push-url="true"' in first.text
     assert "Previous" not in first.text
     second = client.get("/partials/search?q=Bulk&offset=50")
     assert "55 results found." in second.text
-    assert "Bulk Item 54" in second.text
+    assert "Showing 51&ndash;55 of 55." in second.text
+    assert "<mark>Bulk</mark> Item 54" in second.text
     assert "Previous" in second.text
     assert "Next" not in second.text
+    filtered = client.get("/partials/search?q=Bulk&no_guide=1")
+    assert "Showing 1&ndash;50 of 55." in filtered.text
+    assert "no_guide=1" in filtered.text
 
 
 def test_usb_toggle_from_entry_page(sample_client):
@@ -1766,7 +1779,7 @@ def test_usb_toggle_htmx_in_archive_and_search(sample_client):
 
     search = client.get("/search", params={"q": "MiSTer", "usb": "on"})
     assert search.status_code == 200
-    assert "MiSTer Image Pack" in search.text
+    assert "<mark>MiSTer</mark> Image Pack" in search.text
     assert "Exclude from USB" in search.text
     assert 'hx-target="#search-results"' in search.text
     excluded = client.post(
@@ -1838,6 +1851,82 @@ def test_usb_filters_all_on_off_in_archive_and_search(sample_client):
     combined = client.get("/archive", params={"group": "01_Collections", "usb": "on"})
     assert "AmigaVision 2024" not in combined.text
     assert "No entries in this group with this USB filter." in combined.text
+
+
+def test_quick_filters_active_chips_and_badges(sample_client):
+    client, _cfg, _fake = sample_client
+    amiga_path = "01_Collections/Amiga/AmigaVision"
+    with db.session_scope() as conn:
+        conn.execute("UPDATE entries SET has_guide = 1 WHERE path = ?", (amiga_path,))
+        conn.execute(
+            "UPDATE entries SET needs_extract = 1 "
+            "WHERE path = '02_Games/Dreamcast/ReDream'"
+        )
+        conn.execute(
+            "INSERT INTO entries (location, path, folder_name, title, kind, platform) "
+            "VALUES ('local', '02_Games/Dreamcast/Conflict', 'Conflict', "
+            "'Conflict Game', 'game', 'Dreamcast')"
+        )
+        conn.execute(
+            "INSERT INTO entries (location, path, folder_name, title, kind, platform) "
+            "VALUES ('cloud', '02_Games/Dreamcast/Conflict', 'Conflict', "
+            "'Conflict Game', 'game', 'Dreamcast')"
+        )
+
+    search_no_guide = client.get("/search", params={"no_guide": "1"})
+    assert "AmigaVision 2024" not in search_no_guide.text
+    assert "ReDream" in search_no_guide.text
+    assert "Conflict Game" in search_no_guide.text
+    assert "<mark>" not in search_no_guide.text
+    assert 'aria-label="Active filters"' in search_no_guide.text
+    assert 'aria-label="Remove No guide filter"' in search_no_guide.text
+    assert 'name="no_guide" value="1"' in search_no_guide.text
+    assert "return_to=/search%3Fno_guide%3D1" in search_no_guide.text
+
+    search_needs = client.get("/search", params={"needs_extract": "1"})
+    assert "ReDream" in search_needs.text
+    assert "AmigaVision 2024" not in search_needs.text
+    assert '<span class="badge needs-extract-flag">Needs extraction</span>' in search_needs.text
+
+    search_conflict = client.get("/search", params={"conflict": "1"})
+    assert "2 results found." in search_conflict.text
+    assert search_conflict.text.count("Conflict Game") == 2
+    assert "ReDream" not in search_conflict.text
+
+    search_missing = client.get("/search", params={"missing_device": "1"})
+    assert "MiSTer Image Pack" in search_missing.text
+    assert "ReDream" not in search_missing.text
+    assert (
+        '<span class="badge missing-device-flag">No target device</span>'
+        in search_missing.text
+    )
+
+    search_combo = client.get("/search", params={"platform": "Amiga", "no_guide": "1"})
+    assert "No entries match this search." in search_combo.text
+    assert 'aria-label="Remove Platform filter"' in search_combo.text
+    assert 'aria-label="Remove No guide filter"' in search_combo.text
+    assert 'href="/search?no_guide=1"' in search_combo.text
+    assert 'href="/search?platform=Amiga"' in search_combo.text
+    assert (
+        'href="/search?platform=Amiga&amp;no_guide=1&amp;conflict=1"'
+        in search_combo.text
+    )
+
+    archive_no_guide = client.get("/archive", params={"no_guide": "1"})
+    assert "AmigaVision 2024" not in archive_no_guide.text
+    assert 'name="no_guide" value="1"' in archive_no_guide.text
+    assert '<ul class="filter-chips" aria-label="Active filters">' in archive_no_guide.text
+    assert 'aria-pressed="true"' in archive_no_guide.text
+    assert 'data-group="01_Collections"' not in archive_no_guide.text
+    assert 'data-group="02_Games"' in archive_no_guide.text
+    assert 'data-group="11_Device_Images"' in archive_no_guide.text
+    assert "return_to=/archive%3Fno_guide%3D1%23archive-entries" in archive_no_guide.text
+
+    archive_combo = client.get("/archive", params={"usb": "on", "no_guide": "1"})
+    assert 'aria-label="Remove USB mirror filter"' in archive_combo.text
+    assert 'aria-label="Remove No guide filter"' in archive_combo.text
+    assert 'href="/archive?no_guide=1"' in archive_combo.text
+    assert 'href="/archive?usb=on"' in archive_combo.text
 
 
 def test_usb_toggle_redirect_fallback_and_errors(sample_client):

@@ -845,7 +845,9 @@ footer .build-info {
 }
 
 .archive-filter-bar {
-  margin-bottom: 0.5rem;
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
 }
 
 .archive-usb-filter {
@@ -854,6 +856,97 @@ footer .build-info {
   align-items: center;
   gap: 0.5rem 1rem;
   margin: 0;
+}
+
+.quick-filters,
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--fg);
+  font-size: 0.8rem;
+  text-decoration: none;
+}
+
+.filter-toggle:hover,
+.filter-toggle:focus-visible {
+  border-color: var(--accent);
+}
+
+.filter-toggle:focus-visible,
+.filter-chip-remove:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.filter-toggle[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--card);
+  font-weight: 600;
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.25rem 0.2rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--neutral-bg);
+  color: var(--neutral-fg);
+  font-size: 0.78rem;
+}
+
+.filter-chip strong {
+  font-weight: 600;
+}
+
+.filter-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.2rem;
+  height: 1.2rem;
+  border-radius: 50%;
+  color: inherit;
+  font-weight: 700;
+  line-height: 1;
+  text-decoration: none;
+}
+
+.filter-chip-remove:hover {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+}
+
+mark {
+  padding: 0 0.12em;
+  border-radius: 0.15rem;
+  background: var(--info-bg);
+  color: var(--info-fg);
+}
+
+kbd {
+  padding: 0.05rem 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+  background: var(--card);
+  font: inherit;
+  font-size: 0.78rem;
 }
 
 .archive-usb-filter label {
@@ -1865,6 +1958,23 @@ footer .build-info {
   margin-right: 0;
   background: var(--neutral-bg);
   color: var(--neutral-fg);
+}
+
+.badge.needs-extract-flag {
+  margin-right: 0;
+  background: var(--info-bg);
+  color: var(--info-fg);
+}
+
+.badge.missing-device-flag {
+  margin-right: 0;
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+}
+
+.search-shortcut-hint {
+  margin: -0.75rem 0 0.85rem;
+  font-size: 0.8rem;
 }
 
 .back-link {

@@ -7,6 +7,10 @@
 </section>
 
 <form id="search-form" class="search-form" action="/search" method="get" hx-indicator="#page-progress">
+  {% if no_guide %}<input type="hidden" name="no_guide" value="1">{% endif %}
+  {% if conflict %}<input type="hidden" name="conflict" value="1">{% endif %}
+  {% if needs_extract %}<input type="hidden" name="needs_extract" value="1">{% endif %}
+  {% if missing_device %}<input type="hidden" name="missing_device" value="1">{% endif %}
   <label class="search-query">
     Search the archive
     <input
@@ -116,6 +120,7 @@
     <a class="button secondary" href="/search">Clear filters</a>
   </div>
 </form>
+<p class="muted search-shortcut-hint">Press <kbd>/</kbd> to focus the search field.</p>
 
 <div id="search-results" hx-indicator="#page-progress">
   {% include "partials/search.html" %}
