@@ -239,9 +239,18 @@ class JobQueue:
         return None
 
     def list_jobs(
-        self, limit: int = 50, *, include_hidden: bool = False
+        self,
+        limit: int = 50,
+        *,
+        include_hidden: bool = False,
+        only_hidden: bool = False,
     ) -> list[dict[str, Any]]:
-        where_sql = "" if include_hidden else " WHERE hidden_at IS NULL"
+        if only_hidden:
+            where_sql = " WHERE hidden_at IS NOT NULL"
+        elif include_hidden:
+            where_sql = ""
+        else:
+            where_sql = " WHERE hidden_at IS NULL"
         with session_scope() as conn:
             rows = conn.execute(
                 f"{_JOB_SELECT}{where_sql} ORDER BY id DESC LIMIT ?", (limit,)

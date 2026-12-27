@@ -1,4 +1,3 @@
-{% set show_hidden_value = '1' if show_hidden else '' %}
 {% set flags = namespace(hideable=false) %}
 {% for job in jobs %}
 {% if job.status == "done" and not job.hidden_at and job.category_status != "pending" %}
@@ -9,7 +8,14 @@
   <h2 id="latest-downloads-heading">Latest downloads</h2>
   <div class="jobs-toolbar">
     {% if show_hidden %}
-    <a class="button secondary small" href="/#downloads">Back to visible jobs</a>
+    <a
+      class="button secondary small"
+      href="/#downloads"
+      hx-get="/partials/jobs"
+      hx-target="#jobs-panel"
+      hx-swap="innerHTML"
+      hx-push-url="/#downloads"
+    >Back to visible jobs</a>
     {% else %}
     {% if flags.hideable %}
     <form
@@ -24,153 +30,23 @@
       <button type="submit" class="button secondary small">Hide finished</button>
     </form>
     {% endif %}
-    <a class="button secondary small" href="/?show_hidden=1#downloads">Show hidden</a>
+    <a
+      class="button secondary small"
+      href="/?show_hidden=1#downloads"
+      hx-get="/partials/jobs?show_hidden=1"
+      hx-target="#jobs-panel"
+      hx-swap="innerHTML"
+      hx-push-url="/?show_hidden=1#downloads"
+    >Show hidden</a>
     {% endif %}
   </div>
 </div>
-<div id="job-list" class="jobs-scroll">
-{% if jobs %}
-<ul class="job-list">
-  {% for job in jobs %}
-  {% set items = job["items"] or [] %}
-  {% set total = job.total_bytes or 0 %}
-  {% set completed = job.completed_bytes or 0 %}
-  {% set current = namespace(item=none, index=0, done=0) %}
-  {% if items|length > 1 %}
-    {% for item in items %}
-      {% if item.status == "done" %}{% set current.done = current.done + 1 %}{% endif %}
-      {% if current.item is none and job.status in ("queued", "running") and item.status in ("running", "queued") %}
-        {% set current.item = item %}
-        {% set current.index = loop.index %}
-      {% endif %}
-    {% endfor %}
-  {% endif %}
-  <li class="job{% if job.hidden_at %} hidden-job{% endif %}">
-    <div class="job-head">
-      <span class="badge job-status {{ job.status }}">{{ job.status }}</span>
-      {% if job.hidden_at %}<span class="badge job-hidden">hidden</span>{% endif %}
-      <span class="job-title">{{ job.title or job.url }}</span>
-      <div class="job-actions">
-        {% if job.status in ("queued", "running") %}
-        <form
-          class="job-cancel"
-          method="post"
-          action="/jobs/{{ job.id }}/cancel"
-          hx-post="/jobs/{{ job.id }}/cancel"
-          hx-target="#jobs-panel"
-          hx-swap="innerHTML"
-          {% if job.status == "running" %}hx-confirm="Cancel running download? Partial files remain in _inbound/."{% endif %}
-        >
-          <input type="hidden" name="show_hidden" value="{{ show_hidden_value }}">
-          <button type="submit" class="button secondary small">Cancel</button>
-        </form>
-        {% elif job.status in ("failed", "cancelled") %}
-        <form
-          class="job-retry"
-          method="post"
-          action="/jobs/{{ job.id }}/retry"
-          hx-post="/jobs/{{ job.id }}/retry"
-          hx-target="#jobs-panel"
-          hx-swap="innerHTML"
-        >
-          <input type="hidden" name="show_hidden" value="{{ show_hidden_value }}">
-          <button type="submit" class="button secondary small">Retry</button>
-        </form>
-        <form
-          class="job-dismiss"
-          method="post"
-          action="/jobs/{{ job.id }}/dismiss"
-          hx-post="/jobs/{{ job.id }}/dismiss"
-          hx-target="#jobs-panel"
-          hx-swap="innerHTML"
-        >
-          <input type="hidden" name="show_hidden" value="{{ show_hidden_value }}">
-          <button type="submit" class="button secondary small">Dismiss</button>
-        </form>
-        {% elif job.status == "done" %}
-        {% if job.category_status == "failed" %}
-        <a class="button secondary small" href="/inbound">Open inbound</a>
-        {% endif %}
-        {% if job.hidden_at %}
-        <form
-          class="job-unhide"
-          method="post"
-          action="/jobs/{{ job.id }}/unhide"
-          hx-post="/jobs/{{ job.id }}/unhide"
-          hx-target="#jobs-panel"
-          hx-swap="innerHTML"
-        >
-          <input type="hidden" name="show_hidden" value="{{ show_hidden_value }}">
-          <button type="submit" class="button secondary small">Restore</button>
-        </form>
-        {% elif job.category_status != "pending" %}
-        <form
-          class="job-hide"
-          method="post"
-          action="/jobs/{{ job.id }}/hide"
-          hx-post="/jobs/{{ job.id }}/hide"
-          hx-target="#jobs-panel"
-          hx-swap="innerHTML"
-        >
-          <input type="hidden" name="show_hidden" value="{{ show_hidden_value }}">
-          <button type="submit" class="button secondary small">Hide</button>
-        </form>
-        {% endif %}
-        {% endif %}
-      </div>
-    </div>
-    {% if items|length > 1 %}
-    <p class="job-url">{{ items|length }} URLs: {{ job.url }} (+{{ items|length - 1 }} more)</p>
-    {% else %}
-    <p class="job-url">{{ job.url }}</p>
-    {% endif %}
-    {% if current.item %}
-    <p class="job-current-url">
-      <span class="job-current-label">URL {{ current.index }} of {{ items|length }}</span>
-      <span class="job-current-value" title="{{ current.item.url }}">{{ current.item.url }}</span>
-    </p>
-    {% endif %}
-    {% if total > 0 %}
-    {% set pct = [100, completed * 100 // total] | min %}
-    <div class="job-progress-row">
-      <progress class="job-progress" max="{{ total }}" value="{{ [completed, total] | min }}" aria-label="Download progress"></progress>
-      <span class="job-progress-text">{{ completed | human_bytes }} / {{ total | human_bytes }} ({{ pct }}%)</span>
-    </div>
-    {% elif job.status == "running" or completed > 0 %}
-    <div class="job-progress-row">
-      <progress class="job-progress" aria-label="Download progress"></progress>
-      <span class="job-progress-text">{% if completed > 0 %}{{ completed | human_bytes }}{% else %}Waiting for download size&hellip;{% endif %}</span>
-    </div>
-    {% endif %}
-    <p class="job-meta">
-      {% if items|length > 1 and job.status in ("queued", "running") %}
-      <span>{{ current.done }} of {{ items|length }} URLs done</span>
-      {% endif %}
-      <span title="{{ job.created_at }}">added {{ job.created_at | human_age }}</span>
-    </p>
-    {% if job.error %}
-    <p class="job-error">{{ job.error }}</p>
-    {% endif %}
-    {% if job.category_status %}
-    <p class="job-category">
-      <span class="category-target">{{ job.group }} / {{ job.platform }} / {{ job.kind }}{% if job.target_device %} / {{ job.target_device }}{% endif %}{% if job.category_location and job.category_location != 'local' %} / {{ job.category_location | location_label }}{% endif %}</span>
-      {% if job.category_status == "pending" %}
-      <span class="badge category-status pending">{% if job.status == "done" %}categorizing{% else %}auto-categorize after download{% endif %}</span>
-      {% elif job.category_status == "done" %}
-      <span class="badge category-status done">categorized</span>
-      {% if job.category_path %}{% set job_location_param = ('&location=' ~ (job.category_location | urlencode)) if job.category_location and job.category_location != 'local' else '' %}<a class="job-entry-link" href="/archive/entry?path={{ job.category_path | urlencode }}{{ job_location_param }}" title="{{ job.category_path }}">Open entry</a>{% endif %}
-      {% elif job.category_status == "failed" %}
-      <span class="badge category-status failed">categorization failed</span>
-      {% endif %}
-    </p>
-    {% if job.category_error %}
-    <p class="job-error">{{ job.category_error }}</p>
-    {% endif %}
-    {% endif %}
-  </li>
-  {% endfor %}
-</ul>
-{% else %}
-<p class="empty">No downloads yet. Send a link to <code>POST /api/inbox</code> to queue one.</p>
-{% endif %}
+<div
+  id="job-list"
+  class="jobs-scroll"
+  hx-get="/partials/jobs/list{% if show_hidden %}?show_hidden=1{% endif %}"
+  hx-trigger="every 5s"
+  hx-swap="innerHTML"
+>
+  {% include "partials/jobs_list.html" %}
 </div>

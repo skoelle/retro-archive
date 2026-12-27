@@ -643,7 +643,7 @@ def _index_context(
     show_hidden: bool = False,
 ) -> dict[str, object]:
     cfg = request.app.state.settings
-    jobs = request.app.state.queue.list_jobs(include_hidden=show_hidden)
+    jobs = request.app.state.queue.list_jobs(only_hidden=show_hidden)
     if queued > 0:
         queued_job = next((job for job in jobs if job["id"] == queued), None)
         if queued_job is not None and queued_job["category_status"] == "pending":
@@ -673,7 +673,7 @@ def _index_context(
 def _jobs_context(queue: JobQueue, show_hidden: bool) -> dict[str, object]:
     return {
         "title": "Retro Archive",
-        "jobs": queue.list_jobs(include_hidden=show_hidden),
+        "jobs": queue.list_jobs(only_hidden=show_hidden),
         "show_hidden": show_hidden,
     }
 
@@ -949,6 +949,14 @@ def create_app(
         return templates.TemplateResponse(
             request,
             "partials/jobs.html",
+            _jobs_context(request.app.state.queue, bool(show_hidden)),
+        )
+
+    @app.get("/partials/jobs/list", response_class=HTMLResponse)
+    async def jobs_list_partial(request: Request, show_hidden: int = 0) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request,
+            "partials/jobs_list.html",
             _jobs_context(request.app.state.queue, bool(show_hidden)),
         )
 

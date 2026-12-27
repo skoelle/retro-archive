@@ -1867,6 +1867,8 @@ def test_hide_finished_and_restore_jobs_ui(sample_client):
     heading = page.text.split('<div class="jobs-heading">', 1)[1].split('<div id="job-list"', 1)[0]
     assert heading.index('id="latest-downloads-heading"') < heading.index("Hide finished")
     assert heading.index("Hide finished") < heading.index("Show hidden")
+    assert 'hx-get="/partials/jobs?show_hidden=1"' in page.text
+    assert 'hx-push-url="/?show_hidden=1#downloads"' in page.text
     assert f'action="/jobs/{done["id"]}/hide"' in page.text
     assert "Pending Job" in page.text and "Failed Job" in page.text
 
@@ -1882,14 +1884,32 @@ def test_hide_finished_and_restore_jobs_ui(sample_client):
     visible_ids = {job["id"] for job in queue.list_jobs()}
     assert done["id"] not in visible_ids
 
+    shown_page = client.get("/?show_hidden=1")
+    assert shown_page.status_code == 200
+    assert "Done Job" in shown_page.text
+    assert '<span class="badge job-hidden">hidden</span>' in shown_page.text
+    assert "Restore" in shown_page.text
+    assert "Back to visible jobs" in shown_page.text
+    assert "Pending Job" not in shown_page.text and "Failed Job" not in shown_page.text
+    assert 'hx-get="/partials/jobs/list?show_hidden=1"' in shown_page.text
+    assert 'hx-get="/partials/jobs"' in shown_page.text
+    assert 'hx-push-url="/#downloads"' in shown_page.text
+
     shown = client.get("/partials/jobs", params={"show_hidden": 1})
     assert shown.status_code == 200
     assert "Done Job" in shown.text
     assert "hidden" in shown.text
     assert "Restore" in shown.text
     assert "Back to visible jobs" in shown.text
+    assert "Pending Job" not in shown.text and "Failed Job" not in shown.text
     heading = shown.text.split('<div class="jobs-heading">', 1)[1].split('<div id="job-list"', 1)[0]
     assert heading.index('id="latest-downloads-heading"') < heading.index("Back to visible jobs")
+
+    shown_list = client.get("/partials/jobs/list", params={"show_hidden": 1})
+    assert shown_list.status_code == 200
+    assert "Done Job" in shown_list.text and "Restore" in shown_list.text
+    assert "Pending Job" not in shown_list.text and "Failed Job" not in shown_list.text
+    assert "Latest downloads" not in shown_list.text
 
     restored = client.post(
         f"/jobs/{done['id']}/unhide",
@@ -1897,8 +1917,9 @@ def test_hide_finished_and_restore_jobs_ui(sample_client):
         headers={"HX-Request": "true"},
     )
     assert restored.status_code == 200
-    assert "Done Job" in restored.text
+    assert "Done Job" not in restored.text
     assert "Restore" not in restored.text
+    assert "No hidden downloads." in restored.text
     assert "Done Job" in client.get("/").text
 
     cleared = client.post(

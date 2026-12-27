@@ -104,7 +104,7 @@ removed and a second job is prevented from starting while cleanup is pending. At
 startup, active/waiting aria2 downloads that belong to no queued or running job are
 removed so restored aria2 sessions cannot continue untracked or parallel downloads.
 Finished jobs can be cleaned up with **Hide** or **Hide finished**; **Show hidden**
-lists hidden jobs with **Restore**. Hiding only sets a UI timestamp: the job row stays
+switches to a hidden-only list with **Restore** and **Back to visible jobs**. Hiding only sets a UI timestamp: the job row stays
 for duplicate checks and Inbound source matching, and no files are deleted. Failed and
 cancelled jobs can be retried with **Retry** (same URLs, title, note, guide URL and
 classification target; the old row stays) or removed with **Dismiss**; Dismiss only

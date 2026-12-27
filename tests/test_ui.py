@@ -71,7 +71,10 @@ def test_index_page(client):
     assert heading.index('id="latest-downloads-heading"') < heading.index("Show hidden")
     assert "No downloads yet" in r.text
     assert "/static/vendor/htmx.min.js" in r.text
-    assert 'hx-get="/partials/jobs"' in r.text
+    assert 'hx-get="/partials/jobs/list"' in r.text
+    assert 'hx-get="/partials/jobs?show_hidden=1"' in r.text
+    assert 'hx-push-url="/?show_hidden=1#downloads"' in r.text
+    assert 'hx-target="#jobs-panel"' in r.text
     assert 'hx-trigger="every 5s"' in r.text
     assert "cdn.jsdelivr" not in r.text and "unpkg.com" not in r.text
 

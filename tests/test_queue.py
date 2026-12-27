@@ -2046,6 +2046,9 @@ def test_hide_unhide_and_hide_finished_keep_job_rows(
         assert len(hidden) == 3
         hidden_done = next(job for job in hidden if job["id"] == done["id"])
         assert hidden_done["hidden_at"] is not None
+        only_hidden = queue.list_jobs(only_hidden=True)
+        assert [job["id"] for job in only_hidden] == [done["id"]]
+        assert only_hidden[0]["hidden_at"] is not None
         assert done["id"] not in {job["id"] for job in queue.list_jobs()}
         with db.session_scope() as conn:
             row = conn.execute(
