@@ -136,6 +136,73 @@ _QUICK_FILTERS = (
 )
 
 
+def _quick_flags(
+    no_guide: bool,
+    conflict: bool,
+    needs_extract: bool,
+    missing_device: bool,
+) -> dict[str, bool]:
+    return {
+        "no_guide": no_guide,
+        "conflict": conflict,
+        "needs_extract": needs_extract,
+        "missing_device": missing_device,
+    }
+
+
+def _filter_url(base_url: str, params: list[tuple[str, str]]) -> str:
+    query = f"?{urlencode(params)}" if params else ""
+    return f"{base_url}{query}"
+
+
+def _base_filter_params(
+    values: list[tuple[str, str | None]], quick: dict[str, bool]
+) -> list[tuple[str, str]]:
+    params = [(key, value) for key, value in values if value is not None]
+    for key, _label in _QUICK_FILTERS:
+        if quick[key]:
+            params.append((key, "1"))
+    return params
+
+
+def _filter_view(
+    base_url: str,
+    base_params: list[tuple[str, str]],
+    quick: dict[str, bool],
+    active_entries: list[tuple[str, str, str]],
+    remove_groups: dict[str, tuple[str, ...]] | None = None,
+) -> tuple[list[dict[str, str]], list[dict[str, object]]]:
+    groups = remove_groups or {}
+    active_filters: list[dict[str, str]] = []
+    for key, label, value in active_entries:
+        excluded = groups.get(key, (key,))
+        remaining = [pair for pair in base_params if pair[0] not in excluded]
+        active_filters.append(
+            {
+                "key": key,
+                "label": label,
+                "value": value,
+                "remove_url": _filter_url(base_url, remaining),
+            }
+        )
+    quick_filters: list[dict[str, object]] = []
+    for key, label in _QUICK_FILTERS:
+        active = bool(quick[key])
+        if active:
+            remaining = [pair for pair in base_params if pair[0] != key]
+        else:
+            remaining = [*base_params, (key, "1")]
+        quick_filters.append(
+            {
+                "key": key,
+                "label": label,
+                "active": active,
+                "url": _filter_url(base_url, remaining),
+            }
+        )
+    return active_filters, quick_filters
+
+
 def highlight_terms(value: object, query: object) -> Markup:
     """Escape text and wrap query token matches in mark elements."""
     text = "" if value is None else str(value)
@@ -316,12 +383,7 @@ def _archive_context(
     usb_filter = _usb_filter(usb)
     location_filter = _location_filter(cfg, location)
     no_usb_filter = _usb_filter_no_usb(usb_filter)
-    quick = {
-        "no_guide": no_guide,
-        "conflict": conflict,
-        "needs_extract": needs_extract,
-        "missing_device": missing_device,
-    }
+    quick = _quick_flags(no_guide, conflict, needs_extract, missing_device)
     result = search.archive_entries(
         limit=ARCHIVE_LIMIT,
         offset=offset,
@@ -335,25 +397,15 @@ def _archive_context(
         no_usb=no_usb_filter,
         **quick,
     )
-    base_params: list[tuple[str, str]] = []
-    if group:
-        base_params.append(("group", group))
-    if platform_highlight is not None:
-        base_params.append(("platform", platform_highlight))
-    if usb_filter:
-        base_params.append(("usb", usb_filter))
-    if location_filter:
-        base_params.append(("location", location_filter))
-    for key, _label in _QUICK_FILTERS:
-        if quick[key]:
-            base_params.append((key, "1"))
-
-    def archive_url(params: list[tuple[str, str]], offset_value: int = 0) -> str:
-        values = list(params)
-        if offset_value > 0:
-            values.append(("offset", str(offset_value)))
-        query = f"?{urlencode(values)}" if values else ""
-        return f"/archive{query}"
+    base_params = _base_filter_params(
+        [
+            ("group", group or None),
+            ("platform", platform_highlight),
+            ("usb", usb_filter or None),
+            ("location", location_filter or None),
+        ],
+        quick,
+    )
 
     return_params = list(base_params)
     if offset > 0:
@@ -364,8 +416,7 @@ def _archive_context(
         for item in groups
     ):
         anchor = f"#{archive_view.platform_anchor(group, platform_highlight)}"
-    query = f"?{urlencode(return_params)}" if return_params else ""
-    return_to = f"/archive{query}{anchor}"
+    return_to = f"{_filter_url('/archive', return_params)}{anchor}"
 
     active_entries: list[tuple[str, str, str]] = []
     if group:
@@ -381,37 +432,13 @@ def _archive_context(
     for key, label in _QUICK_FILTERS:
         if quick[key]:
             active_entries.append((key, label, ""))
-    active_filters: list[dict[str, str]] = []
-    for key, label, value in active_entries:
-        if key == "group":
-            remaining = [
-                pair for pair in base_params if pair[0] not in ("group", "platform")
-            ]
-        else:
-            remaining = [pair for pair in base_params if pair[0] != key]
-        active_filters.append(
-            {
-                "key": key,
-                "label": label,
-                "value": value,
-                "remove_url": archive_url(remaining),
-            }
-        )
-    quick_filters: list[dict[str, object]] = []
-    for key, label in _QUICK_FILTERS:
-        active = bool(quick[key])
-        if active:
-            remaining = [pair for pair in base_params if pair[0] != key]
-        else:
-            remaining = [*base_params, (key, "1")]
-        quick_filters.append(
-            {
-                "key": key,
-                "label": label,
-                "active": active,
-                "url": archive_url(remaining),
-            }
-        )
+    active_filters, quick_filters = _filter_view(
+        "/archive",
+        base_params,
+        quick,
+        active_entries,
+        remove_groups={"group": ("group", "platform")},
+    )
 
     return {
         "title": "Retro Archive",
@@ -958,12 +985,7 @@ def _search_context(
     offset = max(offset, 0)
     usb_filter = _usb_filter(usb)
     location_filter = _location_filter(cfg, location)
-    quick = {
-        "no_guide": no_guide,
-        "conflict": conflict,
-        "needs_extract": needs_extract,
-        "missing_device": missing_device,
-    }
+    quick = _quick_flags(no_guide, conflict, needs_extract, missing_device)
     result = search.search_entries(
         q,
         platform,
@@ -975,32 +997,22 @@ def _search_context(
         location=location_filter,
         **quick,
     )
-    base_params: list[tuple[str, str]] = []
-    for key, value in (
-        ("q", q),
-        ("platform", platform),
-        ("kind", kind),
-        ("device", device),
-        ("usb", usb_filter),
-        ("location", location_filter),
-    ):
-        if value:
-            base_params.append((key, value))
-    for key, _label in _QUICK_FILTERS:
-        if quick[key]:
-            base_params.append((key, "1"))
-
-    def search_url(params: list[tuple[str, str]], offset_value: int = 0) -> str:
-        values = list(params)
-        if offset_value > 0:
-            values.append(("offset", str(offset_value)))
-        query = f"?{urlencode(values)}" if values else ""
-        return f"/search{query}"
+    base_params = _base_filter_params(
+        [
+            ("q", q or None),
+            ("platform", platform or None),
+            ("kind", kind or None),
+            ("device", device or None),
+            ("usb", usb_filter or None),
+            ("location", location_filter or None),
+        ],
+        quick,
+    )
 
     return_params = list(base_params)
     if offset > 0:
         return_params.append(("offset", str(offset)))
-    return_to = search_url(return_params)
+    return_to = _filter_url("/search", return_params)
     active_entries: list[tuple[str, str, str]] = []
     if q:
         active_entries.append(("q", "Search", q))
@@ -1019,32 +1031,12 @@ def _search_context(
     for key, label in _QUICK_FILTERS:
         if quick[key]:
             active_entries.append((key, label, ""))
-    active_filters: list[dict[str, str]] = []
-    for key, label, value in active_entries:
-        remaining = [pair for pair in base_params if pair[0] != key]
-        active_filters.append(
-            {
-                "key": key,
-                "label": label,
-                "value": value,
-                "remove_url": search_url(remaining),
-            }
-        )
-    quick_filters: list[dict[str, object]] = []
-    for key, label in _QUICK_FILTERS:
-        active = bool(quick[key])
-        if active:
-            remaining = [pair for pair in base_params if pair[0] != key]
-        else:
-            remaining = [*base_params, (key, "1")]
-        quick_filters.append(
-            {
-                "key": key,
-                "label": label,
-                "active": active,
-                "url": search_url(remaining),
-            }
-        )
+    active_filters, quick_filters = _filter_view(
+        "/search",
+        base_params,
+        quick,
+        active_entries,
+    )
     return {
         "title": "Retro Archive",
         "q": q,
