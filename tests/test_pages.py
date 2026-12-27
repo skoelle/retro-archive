@@ -1997,12 +1997,10 @@ def test_quick_filters_active_chips_and_badges(sample_client):
     archive_group_platform = client.get(
         "/archive", params={"group": "01_Collections", "platform": "Amiga"}
     )
-    chip_links = _filter_chip_links(archive_group_platform.text)
-    assert ("Remove Group filter", "/archive") in chip_links
-    assert (
-        "Remove Highlighted platform filter",
-        "/archive?group=01_Collections",
-    ) in chip_links
+    assert _filter_chip_links(archive_group_platform.text) == [
+        ("Remove Group filter", "/archive"),
+        ("Remove Highlighted platform filter", "/archive?group=01_Collections"),
+    ]
 
 
 def test_usb_toggle_redirect_fallback_and_errors(sample_client):
