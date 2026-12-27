@@ -117,6 +117,7 @@ _KIND_LABELS = {
     "book": "Book",
     "documentation": "Documentation",
     "tool": "Tool",
+    "model": "3D model",
     "music": "Music",
     "video": "Video",
     "photos": "Photos",

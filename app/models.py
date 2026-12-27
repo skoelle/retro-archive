@@ -23,6 +23,7 @@ ENTRY_KINDS = (
     "book",
     "documentation",
     "tool",
+    "model",
     "music",
     "video",
     "photos",
@@ -45,8 +46,14 @@ TAXONOMY_GROUPS = (
     "83_Tools_PC_Games",
     "84_PC_Savegames",
     "85_PC_Mods",
+    "86_3D_Print",
     "91_media",
     "92_Event_Photos",
+)
+DIRECT_TAXONOMY_GROUPS = (
+    "83_Tools_PC_Games",
+    "85_PC_Mods",
+    "86_3D_Print",
 )
 PACKAGING_VALUES = ("folder", "archive", "image", "file")
 

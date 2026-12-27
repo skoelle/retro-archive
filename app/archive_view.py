@@ -22,6 +22,7 @@ _GROUP_ICONS = {
     "83": "tools",
     "84": "savegame",
     "85": "mods",
+    "86": "print",
     "91": "media",
     "92": "photos",
 }

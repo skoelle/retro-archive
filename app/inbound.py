@@ -21,7 +21,12 @@ from .aria2 import Aria2Client, Aria2Error
 from .config import Settings, ensure_inbound_dir
 from .db import session_scope
 from .locations import LOCAL, LocationError, require_location, root_for
-from .models import ENTRY_KINDS, TAXONOMY_GROUPS, decode_job_items
+from .models import (
+    DIRECT_TAXONOMY_GROUPS,
+    ENTRY_KINDS,
+    TAXONOMY_GROUPS,
+    decode_job_items,
+)
 from .paths import relative_inbound_path, safe_child, validate_segment
 from .sidecar import SidecarError, read_meta, update_meta
 
@@ -380,12 +385,23 @@ def _packaging(is_dir: bool, name: str) -> str:
 
 
 def _target_dir(
-    archive_root: Path, group: str, folder_segment: str, entry_name: str
+    archive_root: Path,
+    group: str,
+    folder_segment: str,
+    entry_name: str,
+    *,
+    direct: bool = False,
 ) -> tuple[Path, Path, Path]:
     group_dir = safe_child(archive_root, group)
-    segment_dir = safe_child(group_dir, folder_segment)
-    entry_dir = safe_child(segment_dir, entry_name)
-    for parent in (group_dir, segment_dir):
+    if direct:
+        segment_dir = group_dir
+        entry_dir = safe_child(group_dir, entry_name)
+        parents = (group_dir,)
+    else:
+        segment_dir = safe_child(group_dir, folder_segment)
+        entry_dir = safe_child(segment_dir, entry_name)
+        parents = (group_dir, segment_dir)
+    for parent in parents:
         if os.path.lexists(parent) and not parent.is_dir():
             raise InboundConflict(f"target parent is not a folder: {parent.name}")
     relative = entry_dir.relative_to(archive_root).as_posix()
@@ -464,7 +480,11 @@ def _categorize_locked(
     else:
         folder_segment = platform
     group_dir, segment_dir, target_dir = _target_dir(
-        target_root, group, folder_segment, entry_name
+        target_root,
+        group,
+        folder_segment,
+        entry_name,
+        direct=group in DIRECT_TAXONOMY_GROUPS,
     )
     size_bytes = _path_size(source_path)
     packaging = _packaging(is_dir, item)

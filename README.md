@@ -266,8 +266,9 @@ Open `/inbound` to categorize items in `_inbound/`:
   filename; a folder is moved with its contents. Leading `_`, `.` and spaces are removed
   from the target entry folder name so the scanner indexes it; if nothing remains, the
   item is rejected without moving anything.
-- The target is `<group>/<platform>/<entry folder>`. If it already exists, the app reports
-  a conflict and nothing is moved.
+- The target is `<group>/<platform>/<entry folder>`, except for direct groups such as
+  `86_3D_Print`, where it is `<group>/<entry folder>`. If it already exists, the app
+  reports a conflict and nothing is moved.
 - `meta.yaml` is written in the entry folder. Defaults for missing optional keys:
   `packaging` is `folder`, `archive` (`.zip`, `.7z`, `.rar`), `image` (`.iso`, `.img`) or
   `file`; `size_bytes` is measured; `source.url`, `title` and `notes` come from the newest
@@ -451,6 +452,11 @@ retro magazines, organized as `54_Documentation/<platform>/<entry>` with the sub
 platform (or `General` for cross-platform works) and kinds `book`, `documentation`
 or the existing `magazine`. General non-retro books and documentation do not belong
 in the archive.
+
+`86_3D_Print` holds 3D-printable models and print projects for retro hardware
+(STL/SCAD/STEP files with their documentation and photos). Entries live directly
+under the group as `86_3D_Print/<entry>` with `kind: model`; `platform` names the
+target system (for example `MiSTer`) as metadata without a platform folder.
 
 `91_media` holds only retro-game videos (for example intros and trailers) and
 retro-game music (soundtracks). Films, series, concerts and other non-retro media do

@@ -178,6 +178,34 @@ def test_update_entry_reuses_existing_target_device_spelling(
     assert sidecar.read_meta(sample_archive / PATH)["target_device"] == "The A1200"
 
 
+def test_update_entry_platform_change_does_not_move_direct_group_entry(
+    tmp_path, sample_archive
+):
+    cfg = _indexed(tmp_path, sample_archive)
+    folder = sample_archive / "86_3D_Print" / "MiSTer-Console-Case"
+    folder.mkdir(parents=True)
+    (folder / "meta.yaml").write_text(
+        "schema: 1\ntitle: MiSTer Console Case\nkind: model\nplatform: MiSTer\n"
+        "packaging: folder\n",
+        encoding="utf-8",
+    )
+    assert scanner.rebuild_index(sample_archive) == 5
+    result = entries.update_entry(
+        cfg.archive_root,
+        "86_3D_Print/MiSTer-Console-Case",
+        **{
+            **VALID,
+            "title": "MiSTer Console Case",
+            "kind": "model",
+            "platform": "DOS_WIN",
+        },
+    )
+    assert result["path"] == "86_3D_Print/MiSTer-Console-Case"
+    assert result["platform"] == "DOS_WIN"
+    assert sidecar.read_meta(folder)["platform"] == "DOS_WIN"
+    assert not (sample_archive / "86_3D_Print" / "DOS_WIN").exists()
+
+
 def test_update_entry_platform_change_does_not_move_device_installation(
     tmp_path, sample_archive
 ):

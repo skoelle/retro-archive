@@ -21,6 +21,12 @@ def test_group_info_maps_codes_names_icons_and_families():
     assert device_images["key"] == "1x"
     assert device_images["title"] == "Groups 10–19"
 
+    print_group = archive_view.group_info("86_3D_Print")
+    assert print_group["code"] == "86"
+    assert print_group["name"] == "3D Print"
+    assert print_group["icon"] == "print"
+    assert print_group["key"] == "8x"
+
     device_installations = archive_view.group_info("12_Device_Installations")
     assert device_installations["code"] == "12"
     assert device_installations["name"] == "Device Installations"

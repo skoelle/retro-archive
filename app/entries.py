@@ -16,7 +16,7 @@ from . import guides, scanner, search
 from .config import Settings
 from .db import session_scope
 from .locations import LOCAL, LocationError, configured_locations, require_location, root_for
-from .models import ENTRY_KINDS, PACKAGING_VALUES
+from .models import DIRECT_TAXONOMY_GROUPS, ENTRY_KINDS, PACKAGING_VALUES
 from .paths import safe_child, validate_segment
 from .sidecar import SidecarError, read_meta, update_meta
 
@@ -311,6 +311,8 @@ def update_entry(
             move_needed = (
                 len(parts) < 3 or folder_segment.casefold() != parts[1].casefold()
             )
+        elif group_name in DIRECT_TAXONOMY_GROUPS:
+            move_needed = False
         else:
             folder_segment = clean_platform
             move_needed = platform_changed and (

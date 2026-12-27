@@ -630,6 +630,8 @@ def test_taxonomy_groups_include_software_groups():
     assert "83_Tools_PC_Games" in TAXONOMY_GROUPS
     assert "84_PC_Savegames" in TAXONOMY_GROUPS
     assert "85_PC_Mods" in TAXONOMY_GROUPS
+    assert "86_3D_Print" in TAXONOMY_GROUPS
+    assert "model" in ENTRY_KINDS
     assert "12_Device_Installations" in TAXONOMY_GROUPS
     assert "device_installation" in ENTRY_KINDS
     assert "savegame" in ENTRY_KINDS
@@ -721,6 +723,33 @@ def test_categorize_savegame_group_and_kind(tmp_path, sample_archive, fake_aria2
     assert (target / "slot1.sav").read_bytes() == b"save"
     meta = sidecar.read_meta(target)
     assert meta["platform"] == "Windows" and meta["kind"] == "savegame"
+
+
+def test_categorize_3d_print_group_directly_under_group(
+    tmp_path, sample_archive, fake_aria2
+):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    source = sample_archive / "_inbound" / "MiSTer-Console-Case"
+    source.mkdir()
+    (source / "case.stl").write_bytes(b"mesh")
+    result = asyncio.run(
+        _categorize(
+            cfg,
+            fake_aria2,
+            "MiSTer-Console-Case",
+            "MiSTer",
+            "model",
+            "86_3D_Print",
+        )
+    )
+    target = sample_archive / "86_3D_Print" / "MiSTer-Console-Case"
+    assert result["path"] == "86_3D_Print/MiSTer-Console-Case"
+    assert result["kind"] == "model" and result["platform"] == "MiSTer"
+    assert not (sample_archive / "86_3D_Print" / "MiSTer").exists()
+    assert (target / "case.stl").read_bytes() == b"mesh"
+    meta = sidecar.read_meta(target)
+    assert meta["platform"] == "MiSTer" and meta["kind"] == "model"
 
 
 def test_categorize_device_installation_uses_target_device_folder(
