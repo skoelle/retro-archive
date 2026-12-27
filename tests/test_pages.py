@@ -1796,6 +1796,17 @@ def test_usb_filters_all_on_off_in_archive_and_search(sample_client):
     assert "AmigaVision 2024" in all_archive.text and "ReDream" in all_archive.text
     assert "ReDream" in on_archive.text and "AmigaVision 2024" not in on_archive.text
     assert "AmigaVision 2024" in off_archive.text and "ReDream" not in off_archive.text
+    assert (
+        all_archive.text.index('id="archive-usb-filter"')
+        < all_archive.text.index('id="archive-groups-heading"')
+        < all_archive.text.index('id="archive-entries-heading"')
+    )
+    assert 'data-group="01_Collections"' in all_archive.text
+    assert 'data-group="01_Collections"' not in on_archive.text
+    assert 'data-group="02_Games"' in on_archive.text
+    assert 'data-group="02_Games"' not in off_archive.text
+    assert "3 entries indexed." in on_archive.text
+    assert "1 entry indexed." in off_archive.text
     assert 'value="on" selected' in on_archive.text
     assert 'value="off" selected' in off_archive.text
     assert ">Included<" in on_archive.text and ">Excluded<" in on_archive.text

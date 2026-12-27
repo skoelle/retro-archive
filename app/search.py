@@ -281,11 +281,18 @@ _GROUP_EXPR = (
 )
 
 
-def archive_groups(location: str = "") -> list[dict[str, Any]]:
+def archive_groups(location: str = "", no_usb: bool | None = None) -> list[dict[str, Any]]:
     """Return entry counts and total sizes grouped by top-level group and platform."""
     clean_location = _normalize_location(location)
-    where_sql = " WHERE entries.location = ?" if clean_location else ""
-    params: list[Any] = [clean_location] if clean_location else []
+    conditions: list[str] = []
+    params: list[Any] = []
+    if no_usb is not None:
+        conditions.append("entries.no_usb = ?")
+        params.append(1 if no_usb else 0)
+    if clean_location:
+        conditions.append("entries.location = ?")
+        params.append(clean_location)
+    where_sql = f" WHERE {' AND '.join(conditions)}" if conditions else ""
     try:
         with session_scope() as conn:
             rows = conn.execute(

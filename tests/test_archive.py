@@ -29,6 +29,25 @@ def test_archive_groups_counts_and_sizes(tmp_path, sample_archive):
     ]
 
 
+def test_archive_groups_filters_usb_state(tmp_path, sample_archive):
+    _indexed(tmp_path, sample_archive)
+    excluded = search.archive_groups(no_usb=True)
+    assert excluded == [
+        {
+            "group": "01_Collections",
+            "platform": "Amiga",
+            "entry_count": 1,
+            "total_bytes": 123456789,
+        }
+    ]
+    included = search.archive_groups(no_usb=False)
+    assert {item["group"] for item in included} == {
+        "02_Games",
+        "11_Device_Images",
+        "81_Misc_Emulators",
+    }
+
+
 def test_archive_groups_splits_platforms_and_totals_sizes(tmp_path, sample_archive):
     atari = sample_archive / "01_Collections" / "Atari ST" / "AtariDemo"
     atari.mkdir(parents=True)

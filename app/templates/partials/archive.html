@@ -29,6 +29,52 @@
   <p class="flash success" role="status">Updated {{ updated }}.</p>
   {% endif %}
 
+  <div class="section-head archive-filter-bar">
+    <form
+      class="archive-usb-filter archive-filters"
+      id="archive-usb-filter"
+      method="get"
+      action="/archive"
+      aria-label="Archive filters"
+    >
+      {% if current_group %}<input type="hidden" name="group" value="{{ current_group }}">{% endif %}
+      {% if current_platform is not none %}<input type="hidden" name="platform" value="{{ current_platform }}">{% endif %}
+      <label>
+        Location
+        <select
+          name="location"
+          hx-get="/archive"
+          hx-trigger="change"
+          hx-target="#archive-panel"
+          hx-swap="outerHTML"
+          hx-push-url="true"
+          hx-include="#archive-usb-filter"
+        >
+          <option value="" {% if not location %}selected{% endif %}>All</option>
+          {% for item in locations %}
+          <option value="{{ item.id }}" {% if location == item.id %}selected{% endif %}>{{ item.label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>
+        USB mirror
+        <select
+          name="usb"
+          hx-get="/archive"
+          hx-trigger="change"
+          hx-target="#archive-panel"
+          hx-swap="outerHTML"
+          hx-push-url="true"
+          hx-include="#archive-usb-filter"
+        >
+          <option value="" {% if not usb %}selected{% endif %}>All</option>
+          <option value="on" {% if usb == "on" %}selected{% endif %}>Included</option>
+          <option value="off" {% if usb == "off" %}selected{% endif %}>Excluded</option>
+        </select>
+      </label>
+    </form>
+  </div>
+
   <section class="archive-group-overview" aria-labelledby="archive-groups-heading">
     <h2 id="archive-groups-heading">Groups</h2>
     {% if group_families %}
@@ -104,48 +150,6 @@
   <section class="archive-entries" id="archive-entries" aria-labelledby="archive-entries-heading">
     <div class="section-head archive-entries-head">
       <h2 id="archive-entries-heading">Entries</h2>
-      <form
-        class="archive-usb-filter archive-filters"
-        id="archive-usb-filter"
-        method="get"
-        action="/archive"
-      >
-        {% if current_group %}<input type="hidden" name="group" value="{{ current_group }}">{% endif %}
-        {% if current_platform is not none %}<input type="hidden" name="platform" value="{{ current_platform }}">{% endif %}
-        <label>
-          Location
-          <select
-            name="location"
-            hx-get="/archive"
-            hx-trigger="change"
-            hx-target="#archive-panel"
-            hx-swap="outerHTML"
-            hx-push-url="true"
-            hx-include="#archive-usb-filter"
-          >
-            <option value="" {% if not location %}selected{% endif %}>All</option>
-            {% for item in locations %}
-            <option value="{{ item.id }}" {% if location == item.id %}selected{% endif %}>{{ item.label }}</option>
-            {% endfor %}
-          </select>
-        </label>
-        <label>
-          USB mirror
-          <select
-            name="usb"
-            hx-get="/archive"
-            hx-trigger="change"
-            hx-target="#archive-panel"
-            hx-swap="outerHTML"
-            hx-push-url="true"
-            hx-include="#archive-usb-filter"
-          >
-            <option value="" {% if not usb %}selected{% endif %}>All</option>
-            <option value="on" {% if usb == "on" %}selected{% endif %}>Included</option>
-            <option value="off" {% if usb == "off" %}selected{% endif %}>Excluded</option>
-          </select>
-        </label>
-      </form>
     </div>
     {% if result["sections"] %}
     <div class="entry-families">

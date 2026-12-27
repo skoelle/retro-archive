@@ -126,7 +126,7 @@ def test_scanner_indexes_both_roots_and_marks_conflicts(tmp_path):
     _write_entry(
         cfg.archive_root,
         "02_Games/Dreamcast/LocalGame",
-        "schema: 1\ntitle: Local Game\nkind: game\nplatform: Dreamcast\n",
+        "schema: 1\ntitle: Local Game\nkind: game\nplatform: Dreamcast\nno_usb: true\n",
     )
     _write_entry(
         cfg.cloud_root,
@@ -168,6 +168,15 @@ def test_scanner_indexes_both_roots_and_marks_conflicts(tmp_path):
         "01_Collections",
         "11_Device_Images",
     }
+    assert {
+        item["group"] for item in search.archive_groups(location="local", no_usb=False)
+    } == {"01_Collections"}
+    assert {
+        item["group"] for item in search.archive_groups(location="local", no_usb=True)
+    } == {"02_Games"}
+    assert {
+        item["group"] for item in search.archive_groups(location="cloud", no_usb=False)
+    } == {"01_Collections", "11_Device_Images"}
     archived = search.archive_entries(location="cloud")
     assert {item["title"] for item in archived["items"]} == {"Same Cloud", "Cloud Image"}
 

@@ -844,7 +844,15 @@ footer .build-info {
   margin: 0;
 }
 
+.archive-filter-bar {
+  margin-bottom: 0.5rem;
+}
+
 .archive-usb-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
   margin: 0;
 }
 

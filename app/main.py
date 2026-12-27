@@ -247,14 +247,15 @@ def _archive_context(
         platform_highlight = None
     usb_filter = _usb_filter(usb)
     location_filter = _location_filter(cfg, location)
+    no_usb_filter = _usb_filter_no_usb(usb_filter)
     result = search.archive_entries(
         limit=ARCHIVE_LIMIT,
         offset=offset,
         group=group,
-        no_usb=_usb_filter_no_usb(usb_filter),
+        no_usb=no_usb_filter,
         location=location_filter,
     )
-    groups = search.archive_groups(location=location_filter)
+    groups = search.archive_groups(location=location_filter, no_usb=no_usb_filter)
     return_params: list[tuple[str, str]] = []
     if group:
         return_params.append(("group", group))
