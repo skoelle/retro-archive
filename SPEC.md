@@ -277,6 +277,7 @@ The `/admin` page also contains operational status and controls:
 
 ## 15. Changelog
 
+- v0.82: fix USB mirror loose-file copy after the scan refactor: loose source entries keep `Length` and `LastWriteTimeUtc`, `Invoke-LooseCopyPlan` validates/falls back for the timestamp before `SetLastWriteTimeUtc`, apply steps print clear phase labels, and unexpected apply errors report the active step and script line.
 - v0.81: USB mirror handles macOS metadata filenames with control characters (for example `Icon` + carriage return in `.boxer` bundles): relative paths are computed from enumeration data without `Path.GetFullPath` on child paths, per-item errors are counted as sanitized scan warnings instead of aborting directory scans, scan warnings appear in the summary, and target deletion falls back to extended-length `\\?\` paths for such names.
 - v0.82: new top-level group `86_3D_Print` for 3D-printable models and print projects for retro hardware with entry kind `model`; entries live directly under the group (`<group>/<entry>`) with `platform` metadata (for example `MiSTer`) and no platform folder, platform edits leave them in place, and inbound categorization supports direct-group layout for `83_Tools_PC_Games`, `85_PC_Mods` and `86_3D_Print`.
 - v0.81: display the build time in the configured `TZ` (default `Europe/Berlin`) instead of forced UTC, with the timezone abbreviation in the footer and Admin Build row.

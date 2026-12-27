@@ -774,6 +774,8 @@ function New-LooseMirrorPlan {
                 FullName = $file.FullName
                 RelativePath = $file.RelativePath
                 Location = $root.Location
+                Length = $file.Length
+                LastWriteTimeUtc = $file.LastWriteTimeUtc
             }
         }
     }
@@ -870,8 +872,14 @@ function Invoke-LooseCopyPlan {
             if (Test-Path -LiteralPath $destination -PathType Container) {
                 throw 'destination is a folder'
             }
+            if ($file.LastWriteTimeUtc -is [datetime]) {
+                $lastWrite = [datetime]$file.LastWriteTimeUtc
+            } else {
+                $sourceInfo = Get-Item -LiteralPath $file.FullName -ErrorAction Stop
+                $lastWrite = [datetime]$sourceInfo.LastWriteTimeUtc
+            }
             [System.IO.File]::Copy($file.FullName, $destination, $true)
-            [System.IO.File]::SetLastWriteTimeUtc($destination, $file.LastWriteTimeUtc)
+            [System.IO.File]::SetLastWriteTimeUtc($destination, $lastWrite)
             Write-Host ("Loose copied: " + $file.RelativePath)
         } catch {
             Write-Host ("ERROR: loose copy failed for " + $file.RelativePath + ": " + $_.Exception.Message)
@@ -1656,38 +1664,60 @@ if (-not $shouldApply) {
 }
 
 Write-Host 'Applying mirror...'
-if ($mirrorMode) {
-    if ($staleTargetEntries.Count -gt 0) {
-        Remove-StaleTargetEntries -TargetRootValue $TargetRoot -StaleEntries @($staleTargetEntries)
-    }
-    if ($entryDeleteFiles.Count -gt 0 -or $entryDeleteDirs.Count -gt 0) {
-        if (-not (Invoke-EntryDeletePlan -Files @($entryDeleteFiles) -Directories @($entryDeleteDirs))) {
-            Write-Host 'Mirror finished with delete errors.'
-            exit 1
+$currentStep = 'delete stale target entries'
+try {
+    if ($mirrorMode) {
+        if ($staleTargetEntries.Count -gt 0) {
+            Write-Host ("Deleting stale target entries ({0})..." -f $staleTargetEntries.Count)
+            Remove-StaleTargetEntries -TargetRootValue $TargetRoot -StaleEntries $staleTargetEntries.ToArray()
+        }
+        $currentStep = 'delete extra entry files'
+        if ($entryDeleteFiles.Count -gt 0 -or $entryDeleteDirs.Count -gt 0) {
+            Write-Host ("Deleting extra entry files/folders ({0} files, {1} folders)..." -f $entryDeleteFiles.Count, $entryDeleteDirs.Count)
+            if (-not (Invoke-EntryDeletePlan -Files $entryDeleteFiles.ToArray() -Directories $entryDeleteDirs.ToArray())) {
+                Write-Host 'Mirror finished with delete errors.'
+                exit 1
+            }
+        }
+        $currentStep = 'delete stale loose files'
+        if ($null -ne $loosePlan) {
+            $staleLooseCount = @($loosePlan.StaleFiles).Count + @($loosePlan.StaleDirs).Count
+            if ($staleLooseCount -gt 0) {
+                Write-Host ("Deleting stale loose files/folders ({0})..." -f $staleLooseCount)
+                if (-not (Invoke-LooseDeletePlan -Plan $loosePlan -TargetRootValue $TargetRoot)) {
+                    Write-Host 'Mirror finished with delete errors.'
+                    exit 1
+                }
+            }
         }
     }
-    if ($null -ne $loosePlan) {
-        if (-not (Invoke-LooseDeletePlan -Plan $loosePlan -TargetRootValue $TargetRoot)) {
-            Write-Host 'Mirror finished with delete errors.'
-            exit 1
-        }
-    }
-}
 
-if ($copyJobs.Count -gt 0) {
-    $success = Invoke-MirrorApply -Jobs @($copyJobs) -SourceRoot $Source -SourcePopulated $sourcePopulated `
-        -DeleteSourceSafe $deleteSourceSafe -DriveRootValue $DriveRoot -TargetRoot $TargetRoot `
-        -MarkerName $Marker -MirrorMode $false
-    if (-not $success) {
-        Write-Host 'Mirror finished with robocopy errors.'
-        exit 1
+    $currentStep = 'copy changed entries'
+    if ($copyJobs.Count -gt 0) {
+        Write-Host ("Copying changed entries ({0})..." -f $copyJobs.Count)
+        $success = Invoke-MirrorApply -Jobs $copyJobs.ToArray() -SourceRoot $Source -SourcePopulated $sourcePopulated `
+            -DeleteSourceSafe $deleteSourceSafe -DriveRootValue $DriveRoot -TargetRoot $TargetRoot `
+            -MarkerName $Marker -MirrorMode $false
+        if (-not $success) {
+            Write-Host 'Mirror finished with robocopy errors.'
+            exit 1
+        }
     }
-}
-if ($null -ne $loosePlan) {
-    if (-not (Invoke-LooseCopyPlan -Plan $loosePlan -TargetRootValue $TargetRoot)) {
-        Write-Host 'Mirror finished with loose-file errors.'
-        exit 1
+    $currentStep = 'copy loose files'
+    if ($null -ne $loosePlan) {
+        $looseCopyCount = @($loosePlan.CopyFiles).Count + @($loosePlan.Directories).Count
+        if ($looseCopyCount -gt 0) {
+            Write-Host ("Copying loose files/folders ({0})..." -f $looseCopyCount)
+            if (-not (Invoke-LooseCopyPlan -Plan $loosePlan -TargetRootValue $TargetRoot)) {
+                Write-Host 'Mirror finished with loose-file errors.'
+                exit 1
+            }
+        }
     }
+} catch {
+    $line = $_.InvocationInfo.ScriptLineNumber
+    Write-Host ("ERROR during mirror apply [" + $currentStep + "] at script line " + $line + ": " + $_.Exception.Message)
+    exit 1
 }
 Write-Host 'Mirror finished successfully.'
 exit 0

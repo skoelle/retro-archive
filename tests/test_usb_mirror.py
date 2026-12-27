@@ -134,14 +134,21 @@ def test_entry_lists_and_single_apply_confirmation():
 def test_apply_deletes_first_then_copies_changed_entries_and_loose_files():
     delete_stale = PS1.index(
         "Remove-StaleTargetEntries -TargetRootValue $TargetRoot "
-        "-StaleEntries @($staleTargetEntries)"
+        "-StaleEntries $staleTargetEntries.ToArray()"
     )
-    delete_entry = PS1.index("Invoke-EntryDeletePlan -Files @($entryDeleteFiles)")
+    delete_entry = PS1.index(
+        "Invoke-EntryDeletePlan -Files $entryDeleteFiles.ToArray() "
+        "-Directories $entryDeleteDirs.ToArray()"
+    )
     delete_loose = PS1.index("Invoke-LooseDeletePlan -Plan $loosePlan -TargetRootValue $TargetRoot")
-    copy_entries = PS1.index("Invoke-MirrorApply -Jobs @($copyJobs)")
+    copy_entries = PS1.index("Invoke-MirrorApply -Jobs $copyJobs.ToArray()")
     copy_loose = PS1.index("Invoke-LooseCopyPlan -Plan $loosePlan -TargetRootValue $TargetRoot")
     assert delete_stale < delete_entry < delete_loose < copy_entries < copy_loose
     assert "-MirrorMode $false" in PS1
+    assert "Deleting stale target entries" in PS1
+    assert "Copying changed entries" in PS1
+    assert "Copying loose files/folders" in PS1
+    assert "ERROR during mirror apply [" in PS1
     assert "Mirror finished successfully." in PS1
 
 
@@ -560,3 +567,15 @@ def test_special_filenames_do_not_abort_directory_scan_and_delete_robustly():
     assert "Remove-FileRobust -Path $file.FullName" in PS1
     assert "Remove-FileRobust -Path $filePath" in PS1
     assert "Remove-DirectoryRobust -Path $entry.FullName" in PS1
+
+def test_loose_copy_plan_keeps_file_metadata_and_validates_datetime():
+    start = PS1.index("function New-LooseMirrorPlan {")
+    end = PS1.index("function Invoke-LooseCopyPlan {", start)
+    block = PS1[start:end]
+    assert "Length = $file.Length" in block
+    assert "LastWriteTimeUtc = $file.LastWriteTimeUtc" in block
+    assert "Location = $file.Location" in block
+    assert "if ($file.LastWriteTimeUtc -is [datetime])" in PS1
+    assert "$lastWrite = [datetime]$file.LastWriteTimeUtc" in PS1
+    assert "$lastWrite = [datetime]$sourceInfo.LastWriteTimeUtc" in PS1
+    assert "[System.IO.File]::SetLastWriteTimeUtc($destination, $lastWrite)" in PS1
