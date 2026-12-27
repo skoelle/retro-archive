@@ -150,6 +150,7 @@ def _clean_job_item(item: Any) -> dict[str, Any] | None:
         "status": str(item.get("status") or "queued"),
         "total_bytes": _to_non_negative_int(item.get("total_bytes")),
         "completed_bytes": _to_non_negative_int(item.get("completed_bytes")),
+        "download_speed": _to_non_negative_int(item.get("download_speed")),
         "error": item.get("error") if isinstance(item.get("error"), str) else None,
         "files": [entry for entry in files if isinstance(entry, str)]
         if isinstance(files, list)
@@ -180,6 +181,7 @@ def decode_job_items(row: sqlite3.Row | dict[str, Any]) -> list[dict[str, Any]]:
             "completed_bytes": _to_non_negative_int(row["completed_bytes"])
             if "completed_bytes" in keys
             else 0,
+            "download_speed": 0,
             "error": row["error"] if "error" in keys else None,
             "files": [entry for entry in _parse_json_list(files) if isinstance(entry, str)],
         }

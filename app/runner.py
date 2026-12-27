@@ -40,6 +40,7 @@ class JobProgress:
     gid: str | None = None
     total_bytes: int = 0
     completed_bytes: int = 0
+    download_speed: int = 0
     error: str | None = None
     files: tuple[str, ...] = ()
     transport_error: bool = False
@@ -72,6 +73,7 @@ def _from_status(status: Aria2Status, inbound_dir: Path) -> JobProgress:
         gid=status.gid,
         total_bytes=status.total_bytes,
         completed_bytes=status.completed_bytes,
+        download_speed=status.download_speed,
         error=error,
         files=tuple(files),
     )
@@ -157,6 +159,7 @@ async def _poll(
                 gid=gid,
                 total_bytes=status.total_bytes,
                 completed_bytes=status.completed_bytes,
+                download_speed=status.download_speed,
             )
             continue
         progress = _from_status(status, inbound_dir)
@@ -202,6 +205,7 @@ async def run_job(
                     gid=gid,
                     total_bytes=status.total_bytes,
                     completed_bytes=status.completed_bytes,
+                    download_speed=status.download_speed,
                 )
             else:
                 progress = _from_status(status, inbound_dir)

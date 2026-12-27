@@ -101,6 +101,32 @@ def human_bytes(value: object) -> str:
     return f"{amount:.1f} TB"
 
 
+def _format_date_display(value: object) -> str:
+    text = value.strip() if isinstance(value, str) else ""
+    if not text:
+        return ""
+    try:
+        day = datetime.strptime(text, "%Y-%m-%d")
+    except ValueError:
+        return _format_build_time(text) or text
+    return day.strftime("%d %b %Y")
+
+
+def human_eta(value: object) -> str:
+    """Format a second count as a compact ETA string."""
+    try:
+        seconds = max(int(value), 0)
+    except (TypeError, ValueError):
+        return ""
+    if seconds < 60:
+        return f"{seconds}s"
+    minutes, secs = divmod(seconds, 60)
+    if minutes < 60:
+        return f"{minutes}m {secs:02d}s"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h {minutes:02d}m"
+
+
 _HIGHLIGHT_TOKEN_RE = re.compile(r"\w+", re.UNICODE)
 _QUICK_FILTERS = (
     ("no_guide", "No guide"),
@@ -137,6 +163,7 @@ def _flag(value: object) -> bool:
 
 templates.env.filters["human_bytes"] = human_bytes
 templates.env.filters["human_age"] = human_age
+templates.env.filters["human_eta"] = human_eta
 templates.env.filters["location_label"] = label_for
 templates.env.filters["highlight"] = highlight_terms
 
@@ -518,6 +545,10 @@ async def _admin_context(
     checks = _system_checks(cfg)
     indexed_devices = search.list_device_counts()
     device_variants = search.list_device_variants()
+    rescan_view = dict(request.app.state.rescan)
+    rescan_view["finished_at_display"] = _format_build_time(
+        str(rescan_view.get("finished_at") or ""), cfg.tzinfo
+    )
     roots = []
     for item in checks["roots"]:
         entry_count = search.count_entries(str(item["id"]))
@@ -543,7 +574,7 @@ async def _admin_context(
         "system": system,
         "conflicts": search.conflict_paths(),
         "aria2_status": await _aria2_status(request.app.state.aria2),
-        "rescan": request.app.state.rescan,
+        "rescan": rescan_view,
         "backup": _backup_admin_view(request),
         "backup_result": backup_result,
     }
@@ -696,11 +727,27 @@ async def _entry_detail_context(
                     "media_kind": kind,
                 }
     default_url = guide["url"] if guide and guide.get("url") else ""
+    guide_added_display = (
+        _format_build_time(guide["added"], cfg.tzinfo)
+        if guide and guide.get("added")
+        else ""
+    )
+    source_added_display = (
+        _format_date_display(entry.get("source_added")) if entry else ""
+    )
+    neighbors = (
+        search.entry_neighbors(clean_location, entry["path"])
+        if entry is not None
+        else {"previous": None, "next": None}
+    )
     context: dict[str, object] = {
         "title": entry["title"] if entry else "Entry",
         "entry": entry,
         "location": clean_location,
         "move_target": _move_target_for(cfg, clean_location),
+        "entry_neighbors": neighbors,
+        "source_added_display": source_added_display,
+        "guide_added_display": guide_added_display,
         "contents": contents_data,
         "contents_error": contents_error,
         "contents_pending": contents_pending,
@@ -796,6 +843,7 @@ def _index_context(
     error: str | None = None,
     queued: int = 0,
     show_hidden: bool = False,
+    duplicate_force: bool = False,
 ) -> dict[str, object]:
     cfg = request.app.state.settings
     jobs = request.app.state.queue.list_jobs(only_hidden=show_hidden)
@@ -822,13 +870,36 @@ def _index_context(
         "form": form or _download_form(),
         "message": message,
         "error": error,
+        "duplicate_force": duplicate_force,
     }
 
 
 def _jobs_context(queue: JobQueue, show_hidden: bool) -> dict[str, object]:
+    jobs = queue.list_jobs(only_hidden=show_hidden)
+    positions = queue.queued_positions() if not show_hidden else {}
+    for job in jobs:
+        job["queue_position"] = (
+            positions.get(job["id"]) if job["status"] == "queued" else None
+        )
+        speed = 0
+        if job["status"] == "running":
+            speed = sum(
+                int(item.get("download_speed") or 0)
+                for item in job.get("items") or []
+                if item.get("status") == "running"
+            )
+        total = int(job.get("total_bytes") or 0)
+        completed = int(job.get("completed_bytes") or 0)
+        remaining = max(total - completed, 0)
+        job["download_speed"] = speed
+        job["eta_seconds"] = (
+            int(remaining / speed)
+            if job["status"] == "running" and speed > 0 and total > 0 and remaining > 0
+            else None
+        )
     return {
         "title": "Retro Archive",
-        "jobs": queue.list_jobs(only_hidden=show_hidden),
+        "jobs": jobs,
         "show_hidden": show_hidden,
     }
 
@@ -1181,6 +1252,7 @@ def create_app(
                     request,
                     form=form,
                     error=f"URL is already queued or finished as job #{job['id']}.",
+                    duplicate_force=job["status"] == "done",
                 ),
                 status_code=409,
             )

@@ -39,6 +39,22 @@
       {% if error %}
       <p class="flash error" role="alert">{{ error }}</p>
       {% endif %}
+      {% if duplicate_force %}
+      <form class="download-duplicate-form" method="post" action="/downloads">
+        <p class="muted">Queue this finished URL again with the same settings.</p>
+        <textarea name="url" hidden>{{ form.url }}</textarea>
+        <input type="hidden" name="title" value="{{ form.title }}">
+        <input type="hidden" name="note" value="{{ form.note }}">
+        <input type="hidden" name="guide_url" value="{{ form.guide_url }}">
+        <input type="hidden" name="platform" value="{{ form.platform }}">
+        <input type="hidden" name="kind" value="{{ form.kind }}">
+        <input type="hidden" name="group" value="{{ form.group }}">
+        <input type="hidden" name="target_device" value="{{ form.target_device }}">
+        <input type="hidden" name="location" value="{{ form.location }}">
+        <input type="hidden" name="force" value="true">
+        <button type="submit" class="button">Download again</button>
+      </form>
+      {% endif %}
       <form class="download-form" method="post" action="/downloads" data-classification-form>
       <datalist id="platform-options">
         {% for name in platforms %}

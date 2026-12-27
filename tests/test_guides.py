@@ -213,6 +213,7 @@ def test_save_guide_preserves_files_and_updates_index(tmp_path):
     assert sidecar.read_meta(folder)["getting_started"]["file"] == "GETTING_STARTED-2.txt"
     loaded = guides.load_guide(tmp_path / "archive", ENTRY)
     assert loaded["available"] is True and loaded["text"] == "Replacement text."
+    assert loaded["versions"] == 2
 
 
 def test_save_guide_never_overwrites_existing_file(tmp_path):

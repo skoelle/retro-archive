@@ -67,11 +67,16 @@
     <span class="badge entry-location">{{ entry.location | location_label }}</span>
     {% if entry.conflict %}<span class="badge conflict-flag">Conflict</span>{% endif %}
     {% if entry.no_usb %}<span class="badge no-usb-flag">No USB</span>{% endif %}
+    {% if entry.needs_extract %}<span class="badge needs-extract-flag">Needs extraction</span>{% endif %}
+    {% if entry.kind in ["device_image", "device_installation"] and not entry.target_device %}<span class="badge missing-device-flag">No target device</span>{% endif %}
     {% if entry.has_guide %}<span class="badge guide-flag">Guide</span>{% else %}<span class="badge guide-missing">No guide</span>{% endif %}
   </div>
   <dl class="entry-facts">
     <dt>Path</dt>
-    <dd>{{ entry.path }}</dd>
+    <dd class="copyable-row">
+      <span class="copy-value">{{ entry.path }}</span>
+      <button type="button" class="button secondary small copy-button" data-copy-text="{{ entry.path }}">Copy path</button>
+    </dd>
     <dt>Size</dt>
     <dd>{{ entry.size_bytes | human_bytes }}</dd>
     {% if entry.platform %}{% set platform_logo = logo_catalog.platform_url(entry.platform) %}<dt>Platform</dt>{% endif %}
@@ -84,11 +89,14 @@
     <dd>{{ entry.packaging or "unknown" }}</dd>
     {% if entry.source_url %}
     <dt>Source</dt>
-    <dd><a href="{{ entry.source_url }}" rel="noreferrer noopener" target="_blank">{{ entry.source_url }}</a></dd>
+    <dd class="copyable-row">
+      <a href="{{ entry.source_url }}" rel="noreferrer noopener" target="_blank">{{ entry.source_url }}</a>
+      <button type="button" class="button secondary small copy-button" data-copy-text="{{ entry.source_url }}">Copy URL</button>
+    </dd>
     {% endif %}
     {% if entry.source_added %}
     <dt>Added</dt>
-    <dd>{{ entry.source_added }}</dd>
+    <dd><time datetime="{{ entry.source_added }}">{{ source_added_display or entry.source_added }}</time></dd>
     {% endif %}
     {% if entry.tags %}
     <dt>Tags</dt>
@@ -101,6 +109,20 @@
     <dt>Location</dt>
     <dd>{{ entry.location | location_label }}{% if entry.conflict %} &middot; <span class="conflict-note">Conflict: the same path exists in both Local and Cloud.</span>{% endif %}</dd>
   </dl>
+  {% if entry_neighbors and (entry_neighbors.previous or entry_neighbors.next) %}
+  <nav class="entry-neighbors" aria-label="Entries in this group and platform">
+    {% if entry_neighbors.previous %}
+    {% set previous_entry = entry_neighbors.previous %}
+    {% set previous_location = ('&location=' ~ (previous_entry.location | urlencode)) if previous_entry.location != 'local' else '' %}
+    <a class="button secondary small" href="/archive/entry?path={{ previous_entry.path | urlencode }}{{ previous_location }}{{ return_query }}">&larr; {{ previous_entry.title }}</a>
+    {% endif %}
+    {% if entry_neighbors.next %}
+    {% set next_entry = entry_neighbors.next %}
+    {% set next_location = ('&location=' ~ (next_entry.location | urlencode)) if next_entry.location != 'local' else '' %}
+    <a class="button secondary small" href="/archive/entry?path={{ next_entry.path | urlencode }}{{ next_location }}{{ return_query }}">{{ next_entry.title }} &rarr;</a>
+    {% endif %}
+  </nav>
+  {% endif %}
 </section>
 
 <section class="entry-contents card" id="contents" aria-labelledby="contents-heading">
@@ -243,7 +265,8 @@
     {% else %}
     not recorded
     {% endif %}
-    {% if guide.added %}<span class="muted">&middot; saved {{ guide.added }}</span>{% endif %}
+    {% if guide.added %}<span class="muted">&middot; saved <time datetime="{{ guide.added }}">{{ guide_added_display or guide.added }}</time></span>{% endif %}
+    {% if guide.versions %}<span class="muted guide-versions">&middot; {{ guide.versions }} guide version{{ '' if guide.versions == 1 else 's' }}</span>{% endif %}
   </p>
   <div class="guide-text" role="document">{{ guide.text }}</div>
   {% elif guide and guide.url %}

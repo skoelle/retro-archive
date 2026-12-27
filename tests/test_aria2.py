@@ -126,6 +126,7 @@ def test_parse_status_with_files_and_ints():
             "status": "active",
             "totalLength": "100",
             "completedLength": "40",
+            "downloadSpeed": "25",
             "dir": "/archive/_inbound",
             "files": [{"path": "/archive/_inbound/a.zip"}, {"path": ""}],
         }
@@ -135,6 +136,7 @@ def test_parse_status_with_files_and_ints():
         status="active",
         total_bytes=100,
         completed_bytes=40,
+        download_speed=25,
         directory="/archive/_inbound",
         files=("/archive/_inbound/a.zip",),
     )

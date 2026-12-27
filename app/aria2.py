@@ -17,6 +17,7 @@ PROGRESS_STATUS_KEYS = (
     "status",
     "totalLength",
     "completedLength",
+    "downloadSpeed",
     "dir",
     "errorCode",
     "errorMessage",
@@ -55,6 +56,7 @@ class Aria2Status:
     status: str
     total_bytes: int = 0
     completed_bytes: int = 0
+    download_speed: int = 0
     directory: str = ""
     files: tuple[str, ...] = ()
     error_code: str = ""
@@ -130,6 +132,7 @@ def parse_status(result: Any) -> Aria2Status:
         status=str(result["status"]),
         total_bytes=_to_int(result.get("totalLength")),
         completed_bytes=_to_int(result.get("completedLength")),
+        download_speed=_to_int(result.get("downloadSpeed")),
         directory=str(result.get("dir") or ""),
         files=tuple(files),
         error_code=str(result.get("errorCode") or ""),

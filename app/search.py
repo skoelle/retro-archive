@@ -154,6 +154,52 @@ def search_entries(
     return {"total": int(total), "items": items}
 
 
+def entry_neighbors(
+    location: str, path: str
+) -> dict[str, dict[str, str] | None]:
+    """Return previous and next entries in the same group and platform."""
+    clean_location = _normalize_location(location) or "local"
+    try:
+        with session_scope() as conn:
+            row = conn.execute(
+                "SELECT platform FROM entries WHERE location = ? AND path = ?",
+                (clean_location, path),
+            ).fetchone()
+            if row is None:
+                return {"previous": None, "next": None}
+            group_name = path.split("/", 1)[0] if "/" in path else ""
+            rows = conn.execute(
+                f"SELECT location, path, title FROM entries "
+                f"WHERE {_GROUP_EXPR} = ? AND platform = ? "
+                "ORDER BY title COLLATE NOCASE, path, location",
+                (group_name, row["platform"]),
+            ).fetchall()
+    except sqlite3.Error as exc:
+        log.warning("could not list entry neighbors: %s", exc)
+        return {"previous": None, "next": None}
+    items = [
+        {
+            "location": str(item["location"]),
+            "path": str(item["path"]),
+            "title": str(item["title"]),
+        }
+        for item in rows
+    ]
+    current_index = next(
+        (
+            index
+            for index, item in enumerate(items)
+            if item["location"] == clean_location and item["path"] == path
+        ),
+        None,
+    )
+    if current_index is None:
+        return {"previous": None, "next": None}
+    previous = items[current_index - 1] if current_index > 0 else None
+    following = items[current_index + 1] if current_index + 1 < len(items) else None
+    return {"previous": previous, "next": following}
+
+
 def count_entries(location: str = "") -> int | None:
     """Return the number of indexed entries, or None when the index is unavailable."""
     clean_location = _normalize_location(location)

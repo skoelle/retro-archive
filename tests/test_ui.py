@@ -2,6 +2,7 @@
 # Licensed under the MIT License. See LICENSE file in project root for details.
 from __future__ import annotations
 
+import json
 import re
 import shutil
 from pathlib import Path
@@ -245,6 +246,40 @@ def test_job_actions_match_status(client):
     assert r.text.count('hx-post=') <= r.text.count('hx-indicator="#page-progress"')
 
 
+def test_jobs_partial_shows_queue_positions_and_speed_eta(client):
+    queue = client.app.state.queue
+    first, _ = queue.enqueue("https://example.org/first.zip", title="First")
+    second, _ = queue.enqueue("https://example.org/second.zip", title="Second")
+    running, _ = queue.enqueue("https://example.org/run.zip", title="Running")
+    with db.session_scope() as conn:
+        items = json.dumps(
+            [
+                {
+                    "url": "https://example.org/run.zip",
+                    "gid": "gid-run",
+                    "status": "running",
+                    "total_bytes": 1000,
+                    "completed_bytes": 200,
+                    "download_speed": 100,
+                    "error": None,
+                    "files": [],
+                }
+            ]
+        )
+        conn.execute(
+            "UPDATE jobs SET status = 'running', total_bytes = 1000, "
+            "completed_bytes = 200, items = ? WHERE id = ?",
+            (items, running["id"]),
+        )
+    page = client.get("/partials/jobs")
+    assert page.status_code == 200
+    assert "Queue position 1" in page.text
+    assert "Queue position 2" in page.text
+    assert "100 B/s" in page.text
+    assert "ETA 8s" in page.text
+    assert first["id"] != second["id"]
+
+
 def test_job_title_is_escaped(client):
     client.app.state.queue.enqueue("https://example.org/x.zip", title="<script>alert(1)</script>")
     r = client.get("/partials/jobs")
@@ -292,6 +327,8 @@ def test_request_feedback_markup_script_and_styles(client):
     assert "aria-busy" in js
     assert 'event.key !== "/"' in js
     assert "syncSearchQuickFlags" in js
+    assert "navigator.clipboard" in js
+    assert "copyToClipboard" in js
     search = client.get("/search")
     assert '<form id="search-form" class="search-form" action="/search" method="get"' in search.text
     assert 'hx-indicator="#page-progress"' in search.text

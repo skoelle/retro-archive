@@ -168,6 +168,7 @@ class JobQueue:
                 "status": "queued",
                 "total_bytes": 0,
                 "completed_bytes": 0,
+                "download_speed": 0,
                 "error": None,
                 "files": [],
             }
@@ -256,6 +257,18 @@ class JobQueue:
                 f"{_JOB_SELECT}{where_sql} ORDER BY id DESC LIMIT ?", (limit,)
             ).fetchall()
         return [job_to_dict(row) for row in rows]
+
+    def queued_positions(self) -> dict[int, int]:
+        """Return 1-based queue positions for queued jobs in worker order."""
+        try:
+            with session_scope() as conn:
+                rows = conn.execute(
+                    "SELECT id FROM jobs WHERE status = 'queued' ORDER BY id"
+                ).fetchall()
+        except sqlite3.Error as exc:
+            log.warning("could not list queued positions: %s", exc)
+            return {}
+        return {int(row["id"]): index for index, row in enumerate(rows, start=1)}
 
     def hide(self, job_id: int) -> bool:
         """Hide one finished, non-pending job from the default job list."""
@@ -346,6 +359,7 @@ class JobQueue:
             if item["status"] not in TERMINAL_STATUSES:
                 item["status"] = "cancelled"
                 item["error"] = "cancelled by user"
+                item["download_speed"] = 0
 
     async def cancel(self, job_id: int) -> str:
         """Cancel a queued or running job without deleting partial files."""
@@ -519,6 +533,11 @@ class JobQueue:
                     )
                     item["total_bytes"] = progress.total_bytes
                     item["completed_bytes"] = progress.completed_bytes
+                    item["download_speed"] = (
+                        0
+                        if progress.status in TERMINAL_STATUSES
+                        else progress.download_speed
+                    )
                     item["error"] = (
                         progress.error
                         if progress.status in ("failed", "cancelled")
@@ -708,6 +727,9 @@ class JobQueue:
                 for relative in item["files"]:
                     if relative not in files:
                         files.append(relative)
+        if final:
+            for item in items:
+                item["download_speed"] = 0
         items_json = json.dumps(items)
         with session_scope() as conn:
             if final:

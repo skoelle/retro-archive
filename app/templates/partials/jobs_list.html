@@ -100,7 +100,19 @@
       </div>
     </div>
     {% if items|length > 1 %}
-    <p class="job-url">{{ items|length }} URLs: {{ job.url }} (+{{ items|length - 1 }} more)</p>
+    <details class="job-url-list">
+      <summary class="job-url">{{ items|length }} URLs: {{ job.url }} (+{{ items|length - 1 }} more)</summary>
+      <ol class="job-url-items">
+        {% for item in items %}
+        <li class="job-url-item">
+          <span class="job-url-index">{{ loop.index }}.</span>
+          <span class="badge job-status {{ item.status }}">{{ item.status }}</span>
+          <span class="job-url-value" title="{{ item.url }}">{{ item.url }}</span>
+          {% if item.error %}<span class="job-error">{{ item.error }}</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+    </details>
     {% else %}
     <p class="job-url">{{ job.url }}</p>
     {% endif %}
@@ -123,8 +135,17 @@
     </div>
     {% endif %}
     <p class="job-meta">
+      {% if job.status == "queued" and job.queue_position %}
+      <span class="job-queue-position">Queue position {{ job.queue_position }}</span>
+      {% endif %}
       {% if items|length > 1 and job.status in ("queued", "running") %}
       <span>{{ current.done }} of {{ items|length }} URLs done</span>
+      {% endif %}
+      {% if job.status == "running" and job.download_speed %}
+      <span class="job-speed">{{ job.download_speed | human_bytes }}/s</span>
+      {% endif %}
+      {% if job.status == "running" and job.eta_seconds is not none %}
+      <span class="job-eta">ETA {{ job.eta_seconds | human_eta }}</span>
       {% endif %}
       <span title="{{ job.created_at }}">added {{ job.created_at | human_age }}</span>
     </p>

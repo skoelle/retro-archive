@@ -338,6 +338,46 @@ main {
   text-decoration: underline;
 }
 
+.job-url-list {
+  margin: 0.4rem 0 0;
+}
+
+.job-url-list summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.job-url-items {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.job-url-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.45rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+  font-size: 0.8rem;
+}
+
+.job-url-index {
+  color: var(--muted);
+}
+
+.job-url-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .job-url,
 .job-meta {
   margin: 0.35rem 0 0;
@@ -413,6 +453,22 @@ main {
 }
 
 .downloads-layout .download-form {
+  margin: 0;
+}
+
+.download-duplicate-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0 0 1rem;
+  padding: 0.65rem 0.8rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+}
+
+.download-duplicate-form p {
   margin: 0;
 }
 
@@ -1719,6 +1775,32 @@ kbd {
   margin-right: 0;
   background: var(--warn-bg);
   color: var(--warn-fg);
+}
+
+.copyable-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.6rem;
+}
+
+.copy-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.copy-button {
+  flex: none;
+}
+
+.entry-neighbors {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--line);
 }
 
 .entry-foot {

@@ -86,4 +86,49 @@
     input.focus();
     input.select();
   });
+
+  async function copyToClipboard(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const copied = document.execCommand("copy");
+    area.remove();
+    if (!copied) throw new Error("copy failed");
+  }
+
+  function showCopyState(button, label) {
+    if (!button.dataset.copyLabel) {
+      button.dataset.copyLabel = button.textContent;
+    }
+    window.clearTimeout(Number(button.dataset.copyTimer || 0));
+    button.textContent = label;
+    button.dataset.copyTimer = String(
+      window.setTimeout(() => {
+        button.textContent = button.dataset.copyLabel;
+        delete button.dataset.copyLabel;
+      }, 1500)
+    );
+  }
+
+  document.addEventListener("click", async (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const button = target.closest("[data-copy-text]");
+    if (!(button instanceof HTMLElement)) return;
+    const text = button.getAttribute("data-copy-text") || "";
+    try {
+      await copyToClipboard(text);
+      showCopyState(button, "Copied");
+    } catch {
+      showCopyState(button, "Copy failed");
+    }
+  });
 })();

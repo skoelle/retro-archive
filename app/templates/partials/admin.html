@@ -116,7 +116,7 @@
         <h2 id="admin-index-heading">Index</h2>
         <p class="backfill-note">
           {% if index_count is not none %}{{ index_count }} entries indexed from meta.yaml files.{% else %}Index database unavailable.{% endif %}
-          {% if rescan.finished_at %}Last scan: <time datetime="{{ rescan.finished_at }}">{{ rescan.finished_at }}</time>.{% endif %}
+          {% if rescan.finished_at %}Last scan: <time datetime="{{ rescan.finished_at }}">{{ rescan.finished_at_display or rescan.finished_at }}</time>.{% endif %}
         </p>
       </div>
       <button

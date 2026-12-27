@@ -120,6 +120,25 @@ def test_guide_save_writes_text_and_redirects(guide_client):
     assert '<span class="badge guide-missing">No guide</span>' not in search.text
 
 
+def test_entry_shows_guide_version_count(guide_client):
+    client, _cfg, _monkeypatch = guide_client
+    first = client.post(
+        "/archive/guide",
+        data={"path": PATH, "url": GUIDE_URL, "text": "First version"},
+        follow_redirects=False,
+    )
+    page = client.get(first.headers["location"])
+    assert 'class="muted guide-versions"' in page.text
+    assert "1 guide version" in page.text
+    second = client.post(
+        "/archive/guide",
+        data={"path": PATH, "url": GUIDE_URL, "text": "Second version"},
+        follow_redirects=False,
+    )
+    page = client.get(second.headers["location"])
+    assert "2 guide versions" in page.text
+
+
 def test_guide_save_escapes_html(guide_client):
     client, cfg, _monkeypatch = guide_client
     payload = "<script>alert(1)</script>\nplain"

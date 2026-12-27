@@ -7,7 +7,9 @@ import asyncio
 import ipaddress
 import logging
 import os
+import re
 import socket
+import stat
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -29,6 +31,7 @@ FETCH_TIMEOUT = 15.0
 ALLOWED_CONTENT_TYPES = frozenset({"text/html", "application/xhtml+xml", "text/plain"})
 GUIDE_FILE_STEM = "GETTING_STARTED"
 GUIDE_FILE_SUFFIX = ".txt"
+_GUIDE_FILE_RE = re.compile(r"^GETTING_STARTED(?:-\d+)?\.txt$")
 FETCH_HEADERS = {
     "User-Agent": "retro-archive/1.0 (self-hosted guide fetcher)",
     "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1",
@@ -201,6 +204,24 @@ def _guide_folder(archive_root: Path, relative_path: str) -> Path:
         raise GuideValidationError(str(exc)) from exc
 
 
+def _guide_version_files(folder: Path) -> list[Path]:
+    files: list[Path] = []
+    try:
+        candidates = list(folder.iterdir())
+    except OSError:
+        return files
+    for candidate in candidates:
+        if not _GUIDE_FILE_RE.fullmatch(candidate.name):
+            continue
+        try:
+            info = candidate.lstat()
+        except OSError:
+            continue
+        if stat.S_ISREG(info.st_mode):
+            files.append(candidate)
+    return sorted(files)
+
+
 def load_guide(archive_root: Path, relative_path: str) -> dict[str, Any]:
     """Load the stored guide metadata and text for one entry."""
     folder = _guide_folder(archive_root, relative_path)
@@ -219,6 +240,7 @@ def load_guide(archive_root: Path, relative_path: str) -> dict[str, Any]:
         "text": "",
         "available": False,
         "error": "",
+        "versions": len(_guide_version_files(folder)),
     }
     if path is None:
         return result

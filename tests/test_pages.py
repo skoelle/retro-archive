@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from urllib.parse import urlencode
 
@@ -90,6 +91,9 @@ def test_download_form_queues_multiline_urls_as_one_job(client):
     page = client.get(r.headers["location"])
     assert page.status_code == 200
     assert "2 URLs: https://example.org/one.zip (+1 more)" in page.text
+    assert '<details class="job-url-list">' in page.text
+    assert "https://example.org/one.zip" in page.text
+    assert "https://example.org/two.zip" in page.text
 
 
 def test_download_form_multi_requires_safe_title(client):
@@ -228,15 +232,20 @@ def test_download_form_force_redownloads_only_done_jobs(client):
         data={"url": "https://example.org/again.zip", "force": "true"},
     )
     assert active.status_code == 409
+    assert 'class="download-duplicate-form"' not in active.text
     assert len(client.app.state.queue.list_jobs()) == 1
 
     with db.session_scope() as conn:
         conn.execute("UPDATE jobs SET status = 'done' WHERE id = 1")
     blocked = client.post(
         "/downloads",
-        data={"url": "https://example.org/again.zip"},
+        data={"url": "https://example.org/again.zip", "title": "Again"},
     )
     assert blocked.status_code == 409
+    assert 'class="download-duplicate-form"' in blocked.text
+    assert 'name="force" value="true"' in blocked.text
+    assert 'name="title" value="Again"' in blocked.text
+    assert ">Download again</button>" in blocked.text
     forced = client.post(
         "/downloads",
         data={
@@ -998,6 +1007,11 @@ def test_admin_rescan_runs_in_background_and_updates_counters(
         time.sleep(0.01)
     assert "Rescan finished: 5 entries indexed." in updated.text
     assert "5 entries indexed" in updated.text
+    assert re.search(
+        r'Last scan: <time datetime="[^"]+">'
+        r"\d{4}-\d{2}-\d{2} \d{2}:\d{2} [A-Z]+</time>",
+        updated.text,
+    )
     assert 'class="flash success"' in updated.text
     archive = client.get("/archive")
     assert "5 entries indexed." in archive.text
@@ -1049,6 +1063,35 @@ def test_admin_rescan_missing_root_keeps_index(sample_client, tmp_path):
     assert "4 entries indexed." in archive.text
     assert "AmigaVision 2024" in archive.text
     assert 'hx-trigger="load delay:500ms"' not in updated.text
+
+
+def test_entry_page_copy_buttons_neighbors_and_dates(sample_client):
+    client, cfg, _fake = sample_client
+    path = "01_Collections/Amiga/AmigaVision"
+    page = client.get("/archive/entry", params={"path": path})
+    assert page.status_code == 200
+    assert 'data-copy-text="01_Collections/Amiga/AmigaVision"' in page.text
+    assert 'data-copy-text="https://example.org/amigavision.7z"' in page.text
+    assert ">Copy path</button>" in page.text and ">Copy URL</button>" in page.text
+    assert '<time datetime="2026-12-24">24 Dec 2026</time>' in page.text
+    assert 'aria-label="Entries in this group and platform"' not in page.text
+
+    other = cfg.archive_root / "01_Collections" / "Amiga" / "AmigaTools"
+    other.mkdir()
+    (other / "meta.yaml").write_text(
+        "schema: 1\ntitle: \"AmigaTools\"\nkind: tool\nplatform: Amiga\n",
+        encoding="utf-8",
+    )
+    assert scanner.rebuild_index(cfg.archive_root) == 5
+    page = client.get("/archive/entry", params={"path": path})
+    assert 'aria-label="Entries in this group and platform"' in page.text
+    assert "&larr; AmigaTools" in page.text
+    assert "/archive/entry?path=01_Collections/Amiga/AmigaTools" in page.text
+    other_page = client.get(
+        "/archive/entry", params={"path": "01_Collections/Amiga/AmigaTools"}
+    )
+    assert "AmigaVision 2024 &rarr;" in other_page.text
+    assert "/archive/entry?path=01_Collections/Amiga/AmigaVision" in other_page.text
 
 
 def test_archive_edit_page_prefills_and_links(sample_client):

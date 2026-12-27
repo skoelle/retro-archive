@@ -313,6 +313,8 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 
 - **Phase 2 adds maintenance quick filters, removable active-filter chips and search comfort.** Reason: curating a large archive needs direct access to entries missing guides, conflicting across locations, flagged for extraction or lacking target devices without scanning badges manually. Both `/archive` and `/search` use `=1` quick flags (`no_guide`, `conflict`, `needs_extract`, `missing_device`), chips remove individual filters while preserving the rest, archive group counts follow the flags, search results highlight query tokens and show visible ranges, and `/` focuses the search field; quick flags stay synchronized through HTMX URL updates so live search does not drop them.
 
+- **Phase 3 polishes the download and entry workflow.** Reason: multi-URL jobs hid their per-URL state, queued jobs gave no order, running progress lacked speed/ETA, duplicate finished downloads required manually ticking the force checkbox, and entry navigation/copying/dates were awkward. Job cards now expand per-URL lists, show worker queue position and aria2 speed/ETA (kept in item JSON, no schema change), duplicate done jobs render a direct **Download again** form, entry pages add copy buttons, previous/next links in the same group/platform, guide version counts, and formatted dates with raw values kept in `datetime`.
+
 ## Open
 
 1. **Mail ingest — not started (stub only).** `app/mailpoll.py` contains only a module docstring; the optional IMAP fallback is not wired into the app.
