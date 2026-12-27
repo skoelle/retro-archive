@@ -18,7 +18,7 @@ FastAPI (app/main.py, lifespan)
 |-- Job queue (app/jobqueue.py): DB-backed, one worker
 |     `-- Runner (app/runner.py) -> aria2.py (JSON-RPC client, pure helpers)
 |     `-- Optional category intent -> inbound.categorize_item() after download done
-|-- Inbox (app/inbox.py): open POST /api/inbox, optional mailpoll.py
+|-- Inbox (app/inbox.py): open POST /api/inbox; app/mailpoll.py is an unwired optional IMAP stub
 |-- Inbound (app/inbound.py): lists _inbound/, categorizes moves, meta defaults
 |-- Entries (app/entries.py): loads/updates meta.yaml, refreshes index rows
 |-- Guides (app/guides.py): per-entry getting started text files, safe URL fetch/extract
@@ -30,7 +30,7 @@ FastAPI (app/main.py, lifespan)
 |-- Scanner (app/scanner.py): rebuilds the index from meta.yaml in available roots
 |-- Search (app/search.py): FTS5 queries and target-device canonicalization
 |-- Archive view (app/archive_view.py): digit-range/group/platform view models
-|-- Importer (app/importer.py): migration-plan.csv, dry-run by default
+|-- Importer (app/importer.py): stub only; migration currently runs manually via _inbound and the web UI
 |-- REST API (app/api.py) + UI (Jinja2 templates, HTMX, app/static/)
 `-- DB (app/db.py + app/models.py): SQLite on a local volume (locations in entries/jobs)
 ```
@@ -75,7 +75,7 @@ Use `vim` in all examples, never `nano`.
 8. **Tests without network.**
 9. **No UI build step.** Jinja2, HTMX and vanilla JS. No `location.reload`. Third-party JS is vendored under `app/static/vendor/` with version and license; no CDN.
 10. **SQLite stays on a local volume**, never on NFS.
-11. **`8x` groups are never games.** `82_System_Software` holds OS/firmware/AI/utility software; `83_Tools_PC_Games` holds mods/tools/utilities for modern Windows 10+ PC games; `86_3D_Print` holds retro-hardware 3D-print projects with `kind: model`. It never means retro `DOS_WIN`/Windows 95/98/DOS content, which stays in the retro game/collection groups; 83 and 86 entries live directly under the group without a platform folder.
+11. **`8x` groups are never games.** `82_System_Software` holds OS/firmware/AI/utility software; `83_Tools_PC_Games` holds tools and utilities for modern Windows 10+ PC games; `85_PC_Mods` holds PC game mods and mod collections with `platform: Windows`; `86_3D_Print` holds retro-hardware 3D-print projects with `kind: model`. It never means retro `DOS_WIN`/Windows 95/98/DOS content, which stays in the retro game/collection groups; 83, 85 and 86 entries live directly under the group without a platform folder.
 12. **Personal PC savegames live in `84_PC_Savegames`.** Separate entries go under `84_PC_Savegames/Windows/<entry>` with `kind: savegame`; keep one representation per save entry and keep savegames separate from games, tools, software and media.
 13. **Retro books, manuals and documentation live in `54_Documentation`.** Entries go under `54_Documentation/<platform>/<entry>` with the subject platform (or `General`) and `kind: book` or `kind: documentation` (`magazine` for retro magazines); general non-retro books/documentation stay out of scope.
 14. **Photos of retro fairs and community meetups live in `92_Event_Photos`.** Entries go under `92_Event_Photos/Fairs/<entry>` or `92_Event_Photos/Meetups/<entry>` with `kind: photos`; keep private retro photo collections and general non-event photos out of the archive.

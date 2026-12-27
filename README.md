@@ -62,7 +62,7 @@ addresses and credentials out of the repository.
 |---|---|---|
 | `ARCHIVE_ROOT` | `/archive` | local archive root (may be local disk or NFS) |
 | `ARCHIVE_CLOUD_ROOT` | empty | optional cloud archive root on the same filesystem **and inside the same container mount** as `ARCHIVE_ROOT` (merged as `Cloud`; must not equal or nest inside `ARCHIVE_ROOT`) |
-| `CONFIG_DIR` | `/config` | index DB, logs, backups (local disk only, never NFS) |
+| `CONFIG_DIR` | `/config` | index DB and logs (local disk only, never NFS) |
 | `ARIA2_RPC_URL` | `http://aria2:6800/jsonrpc` | JSON-RPC endpoint of the dedicated aria2 instance (never shared) |
 | `ARIA2_SECRET` | empty | aria2 RPC secret (shared with the aria2 sidecar) |
 | `HEALTHCHECK_URL` | empty | optional ping URL |
@@ -85,6 +85,16 @@ so the local and optional cloud roots share one parent mount.
 
 Folders starting with `_` (for example `_inbound`, `_workbench`) and Synology metadata
 folders (`@eaDir`) are ignored by the scanner.
+
+## Backups
+
+There is no automated backup in the app. Back up manually:
+
+- the local and optional cloud archive roots, including every `meta.yaml`, getting-started
+  guide files, `_tools/` and `_logos/`; the archive is the source of truth and rebuilds
+  the entry index,
+- `CONFIG_DIR/archive.db` if jobs and download history should be kept; the `entries`
+  index in that database is disposable.
 
 ## Downloads
 
@@ -485,16 +495,20 @@ Each entry has an **Edit metadata** link (also on `/archive/entry`) to
 `/archive/edit?path=...`.
 The form is grouped into Core metadata, Organization and Options sections; kind and
 packaging show readable labels, and target device is marked required for
-device-installation entries. It edits `title`, `kind`, `packaging`, `target_device`,
-`tags` (comma separated), `notes`, `duplicate_of`, `no_usb` and `needs_extract`. The `platform`, folder path, size,
-source and `schema` are read-only, and unknown keys in `meta.yaml` are preserved.
-`target_device` offers known indexed devices as suggestions and accepts any value.
+device-installation entries. It edits `title`, `kind`, `platform`, `packaging`,
+`target_device`, `tags` (comma separated), `notes`, `duplicate_of`, `no_usb` and
+`needs_extract`. Folder path, size, source and `schema` are read-only, and unknown keys
+in `meta.yaml` are preserved. `target_device` offers known indexed devices as
+suggestions and accepts any value.
 
-Invalid values or invalid existing `meta.yaml` files leave the file unchanged. A valid
-save writes `meta.yaml` atomically, refreshes the SQLite/FTS5 index immediately and
-returns to `/archive` with a confirmation. Categorizing new items reuses an existing
-platform's spelling case-insensitively; renaming existing platform folders remains a
-migration task.
+Changing `platform` reuses an existing platform spelling case-insensitively and moves
+the entry folder to `<group>/<platform>/<entry>`; direct-group and device-installation
+entries stay in place. Existing target conflicts leave everything unchanged. Invalid
+values or invalid existing `meta.yaml` files also leave the file unchanged. A valid save
+writes `meta.yaml` atomically, refreshes the SQLite/FTS5 index immediately and returns
+to the updated entry with **Entry updated.** and the preserved **Back to results**
+context. Categorizing new items reuses an existing platform's spelling
+case-insensitively; there is no bulk rename tool for existing platform folders.
 
 ## USB mirror (Windows)
 
@@ -694,8 +708,9 @@ container so the managed script is synchronized.
 
 If aria2 is unreachable while a queued job is being started, the worker marks the job
 `failed` with the error text. The same URL can be submitted again afterwards, because
-failed jobs do not count as duplicates. A manual retry button is planned for later and
-does not exist yet.
+failed jobs do not count as duplicates; alternatively use **Retry** on a failed or
+cancelled job card, which re-queues the original settings. Retrying is rejected with a
+conflict if the URL is already active.
 
 `aria2 error 17: fallocate failed` means the archive filesystem does not support
 preallocation; the app already requests `file-allocation=none` for every download, so
