@@ -112,6 +112,9 @@ Mount a persistent volume at `/backup` (for example
 Without a mounted volume, backups stay only in the container layer and are lost with the
 container.
 
+Your own `docker-compose.yml` and `.env` are not stored in the repository and are not
+included in these backups; keep a separate backup of them. `.env` contains `ARIA2_SECRET`.
+
 ### Restore
 
 1. Stop the `retro-archive` container.
