@@ -34,6 +34,9 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $script:ScanWarnings = 0
+$script:TimestampWarnings = 0
+$script:ExFatMinTimestamp = [datetime]::new(1980, 1, 2, 0, 0, 0, [System.DateTimeKind]::Utc)
+$script:ExFatMaxTimestamp = [datetime]::new(2107, 12, 30, 0, 0, 0, [System.DateTimeKind]::Utc)
 
 function Format-PathForDisplay {
     param([string]$Value)
@@ -61,8 +64,16 @@ public static class RetroArchiveNative {
             src.CopyTo(dst, 1048576);
         }
         if (setTimestamp) {
+            DateTime target = new DateTime(lastWriteTicks, DateTimeKind.Utc);
+            DateTime min = new DateTime(1980, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+            DateTime max = new DateTime(2107, 12, 30, 0, 0, 0, DateTimeKind.Utc);
+            if (target < min) {
+                target = min;
+            } else if (target > max) {
+                target = max;
+            }
             try {
-                File.SetLastWriteTimeUtc(destination, new DateTime(lastWriteTicks, DateTimeKind.Utc));
+                File.SetLastWriteTimeUtc(destination, target);
                 return true;
             } catch {
                 return false;
@@ -73,6 +84,18 @@ public static class RetroArchiveNative {
 }
 '@
     }
+}
+
+function Get-MirrorTimestamp {
+    param([datetime]$Value)
+    $utc = $Value.ToUniversalTime()
+    if ($utc -lt $script:ExFatMinTimestamp) {
+        return $script:ExFatMinTimestamp
+    }
+    if ($utc -gt $script:ExFatMaxTimestamp) {
+        return $script:ExFatMaxTimestamp
+    }
+    return $utc
 }
 
 function Copy-FileDataOnly {
@@ -93,16 +116,16 @@ function Copy-FileDataOnly {
         $setTimestamp = $false
         $ticks = [int64]0
         if ($LastWriteTimeUtc -is [datetime]) {
-            $ticks = ([datetime]$LastWriteTimeUtc).ToUniversalTime().Ticks
+            $ticks = (Get-MirrorTimestamp ([datetime]$LastWriteTimeUtc)).Ticks
             $setTimestamp = $true
         } else {
             $info = Get-Item -LiteralPath $Source -ErrorAction Stop
-            $ticks = ([datetime]$info.LastWriteTimeUtc).ToUniversalTime().Ticks
+            $ticks = (Get-MirrorTimestamp ([datetime]$info.LastWriteTimeUtc)).Ticks
             $setTimestamp = $true
         }
         $timestampOk = [RetroArchiveNative]::CopyFileDataOnly($Source, $Destination, $ticks, $setTimestamp)
         if ($setTimestamp -and -not $timestampOk) {
-            Write-Warning ("Copied file but could not set last-write time: " + (Format-PathForDisplay $Destination))
+            $script:TimestampWarnings++
         }
         return $true
     } catch {
@@ -794,9 +817,10 @@ function New-LooseMirrorPlan {
     foreach ($key in @($sourceFiles.Keys | Sort-Object)) {
         $file = $sourceFiles[$key]
         $needsCopy = $true
+        $sourceTimestamp = Get-MirrorTimestamp ([datetime]$file.LastWriteTimeUtc)
         if ($targetFiles.ContainsKey($key)) {
             $targetFile = $targetFiles[$key]
-            $delta = $file.LastWriteTimeUtc - $targetFile.LastWriteTimeUtc
+            $delta = $sourceTimestamp - $targetFile.LastWriteTimeUtc
             if ($file.Length -eq $targetFile.Length -and
                 [Math]::Abs($delta.TotalSeconds) -le 2) {
                 $needsCopy = $false
@@ -808,7 +832,7 @@ function New-LooseMirrorPlan {
                 RelativePath = $file.RelativePath
                 Location = $file.Location
                 Length = $file.Length
-                LastWriteTimeUtc = $file.LastWriteTimeUtc
+                LastWriteTimeUtc = $sourceTimestamp
                 Destination = Join-Path $TargetRootValue $file.RelativePath
             })
         }
@@ -1253,9 +1277,10 @@ foreach ($key in @($sourceScans.Keys | Sort-Object)) {
     foreach ($fileKey in @($sourceFiles.Keys | Sort-Object)) {
         $sourceFile = $sourceFiles[$fileKey]
         $needsCopy = $true
+        $sourceTimestamp = Get-MirrorTimestamp ([datetime]$sourceFile.LastWriteTimeUtc)
         if ($targetFiles.ContainsKey($fileKey)) {
             $targetFile = $targetFiles[$fileKey]
-            $delta = $sourceFile.LastWriteTimeUtc - $targetFile.LastWriteTimeUtc
+            $delta = $sourceTimestamp - $targetFile.LastWriteTimeUtc
             if ($sourceFile.Length -eq $targetFile.Length -and
                 [Math]::Abs($delta.TotalSeconds) -le 2) {
                 $needsCopy = $false
@@ -1273,7 +1298,7 @@ foreach ($key in @($sourceScans.Keys | Sort-Object)) {
                 Destination = Join-Path $entryCopyDest $sourceFile.RelativePath
                 RelativePath = $entry.RelativePath + '\' + $sourceFile.RelativePath
                 Length = $sourceFile.Length
-                LastWriteTimeUtc = $sourceFile.LastWriteTimeUtc
+                LastWriteTimeUtc = $sourceTimestamp
             })
         }
     }
@@ -1604,6 +1629,9 @@ try {
             }
         }
         Write-Progress -Activity 'USB mirror apply' -Completed
+        if ($script:TimestampWarnings -gt 0) {
+            Write-Host ("Timestamp warnings: {0} files copied without exact timestamp." -f $script:TimestampWarnings)
+        }
         if ($copyFailed -gt 0) {
             Write-Host ("Mirror finished with copy errors: {0} of {1} files failed." -f $copyFailed, $copyFileOps.Count)
             exit 1

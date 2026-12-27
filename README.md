@@ -632,10 +632,14 @@ All launchers use the same review flow below. The older `usb-mirror.cmd`,
   removed manually from the source archive; game content does not depend on them.
 - **Copy engine:** files are copied with a data-only `FileStream` stream copy (no
   robocopy, no source attributes, no alternate data streams or SMB sparse/offline flags),
-  then the destination `LastWriteTimeUtc` is set best-effort; if a timestamp cannot be
-  applied the file data remains copied and a warning is shown. Only files whose size or
-  timestamp differs are copied, with unified progress (`Copying files: x/y (%), bytes`),
-  per-file warnings and a non-zero exit if any file fails.
+  then the destination `LastWriteTimeUtc` is set best-effort. Source timestamps outside
+  exFAT's supported range are clamped to the nearest valid boundary (for example Amiga
+  files from 1978 become 1980); analysis compares against that same normalized timestamp,
+  so such files are copied once and not recopied on every sync. Unexpected timestamp
+  failures are counted in one `Timestamp warnings: N` summary line instead of per-file
+  spam. Only files whose size or normalized timestamp differs are copied, with unified
+  progress (`Copying files: x/y (%), bytes`), per-file copy warnings and a non-zero exit
+  if any file fails.
 - `-Drive <letter>`, `-Marker <name>`, `-Source <path>`, `-CloudSource <path>` and
   `-TargetFolder <name>` configure drive, marker, local source, cloud source and target
   folder. `-TargetFolder` must be a simple folder name without path separators,

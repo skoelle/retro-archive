@@ -512,3 +512,19 @@ def test_loose_copy_plan_keeps_file_metadata_and_copy_uses_it():
         "Copy-FileDataOnly -Source $file.Source -Destination $file.Destination "
         "-LastWriteTimeUtc $file.LastWriteTimeUtc"
     ) in PS1
+
+def test_exfat_timestamps_are_clamped_and_warnings_aggregated():
+    assert "function Get-MirrorTimestamp" in PS1
+    assert "$script:ExFatMinTimestamp = [datetime]::new(1980, 1, 2" in PS1
+    assert "$script:ExFatMaxTimestamp = [datetime]::new(2107, 12, 30" in PS1
+    assert "DateTime min = new DateTime(1980, 1, 2" in PS1
+    assert "DateTime max = new DateTime(2107, 12, 30" in PS1
+    assert "if (target < min)" in PS1 and "target = min;" in PS1
+    assert "target = max;" in PS1
+    assert "Get-MirrorTimestamp ([datetime]$sourceFile.LastWriteTimeUtc)" in PS1
+    assert "Get-MirrorTimestamp ([datetime]$file.LastWriteTimeUtc)" in PS1
+    assert "LastWriteTimeUtc = $sourceTimestamp" in PS1
+    assert "$script:TimestampWarnings = 0" in PS1
+    assert "$script:TimestampWarnings++" in PS1
+    assert "Timestamp warnings: {0} files copied without exact timestamp." in PS1
+    assert "Copied file but could not set last-write time" not in PS1
