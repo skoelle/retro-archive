@@ -126,6 +126,7 @@
     hx-get="/partials/archive/contents"
     hx-target="#contents-results"
     hx-swap="innerHTML"
+    hx-indicator="#page-progress"
   >
     <input type="hidden" name="path" value="{{ entry.path }}">
     <input type="hidden" name="location" value="{{ entry.location }}">

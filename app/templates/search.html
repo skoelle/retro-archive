@@ -6,7 +6,7 @@
   <p>Search titles, platforms, kinds, tags, notes and folder names.</p>
 </section>
 
-<form id="search-form" class="search-form" action="/search" method="get">
+<form id="search-form" class="search-form" action="/search" method="get" hx-indicator="#page-progress">
   <label class="search-query">
     Search the archive
     <input
@@ -117,7 +117,7 @@
   </div>
 </form>
 
-<div id="search-results">
+<div id="search-results" hx-indicator="#page-progress">
   {% include "partials/search.html" %}
 </div>
 {% endblock %}

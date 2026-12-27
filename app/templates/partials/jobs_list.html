@@ -29,6 +29,8 @@
           hx-post="/jobs/{{ job.id }}/cancel"
           hx-target="#jobs-panel"
           hx-swap="innerHTML"
+          hx-indicator="#page-progress"
+          hx-disabled-elt="find button"
           {% if job.status == "running" %}hx-confirm="Cancel running download? Partial files remain in _inbound/."{% endif %}
         >
           <input type="hidden" name="show_hidden" value="{{ show_hidden_value }}">
@@ -42,6 +44,8 @@
           hx-post="/jobs/{{ job.id }}/retry"
           hx-target="#jobs-panel"
           hx-swap="innerHTML"
+          hx-indicator="#page-progress"
+          hx-disabled-elt="find button"
         >
           <input type="hidden" name="show_hidden" value="{{ show_hidden_value }}">
           <button type="submit" class="button secondary small">Retry</button>
@@ -53,6 +57,8 @@
           hx-post="/jobs/{{ job.id }}/dismiss"
           hx-target="#jobs-panel"
           hx-swap="innerHTML"
+          hx-indicator="#page-progress"
+          hx-disabled-elt="find button"
         >
           <input type="hidden" name="show_hidden" value="{{ show_hidden_value }}">
           <button type="submit" class="button secondary small">Dismiss</button>
@@ -69,6 +75,8 @@
           hx-post="/jobs/{{ job.id }}/unhide"
           hx-target="#jobs-panel"
           hx-swap="innerHTML"
+          hx-indicator="#page-progress"
+          hx-disabled-elt="find button"
         >
           <input type="hidden" name="show_hidden" value="{{ show_hidden_value }}">
           <button type="submit" class="button secondary small">Restore</button>
@@ -81,6 +89,8 @@
           hx-post="/jobs/{{ job.id }}/hide"
           hx-target="#jobs-panel"
           hx-swap="innerHTML"
+          hx-indicator="#page-progress"
+          hx-disabled-elt="find button"
         >
           <input type="hidden" name="show_hidden" value="{{ show_hidden_value }}">
           <button type="submit" class="button secondary small">Hide</button>

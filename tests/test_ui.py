@@ -52,6 +52,8 @@ def test_index_page(client):
     assert "Version dev" in r.text
     assert 'href="/static/style.css?v=dev"' in r.text
     assert 'src="/static/vendor/htmx.min.js?v=dev"' in r.text
+    assert 'src="/static/ui.js?v=dev"' in r.text
+    assert '<div id="page-progress" class="page-progress" aria-hidden="true"></div>' in r.text
     assert r.headers["cache-control"] == "no-cache"
     assert "Downloads" in r.text
     assert "Latest downloads" in r.text
@@ -76,6 +78,12 @@ def test_index_page(client):
     assert 'hx-push-url="/?show_hidden=1#downloads"' in r.text
     assert 'hx-target="#jobs-panel"' in r.text
     assert 'hx-trigger="every 5s"' in r.text
+    assert (
+        '<div\n  id="job-list"\n  class="jobs-scroll"\n'
+        '  hx-get="/partials/jobs/list"\n  hx-trigger="every 5s"\n'
+        '  hx-swap="innerHTML"\n>'
+        in r.text
+    )
     assert "cdn.jsdelivr" not in r.text and "unpkg.com" not in r.text
 
 
@@ -233,6 +241,8 @@ def test_job_actions_match_status(client):
         assert f"/jobs/{ids[status]}/retry" not in r.text
         assert f"/jobs/{ids[status]}/dismiss" not in r.text
     assert '<div class="job-actions">' in r.text
+    assert r.text.count('hx-post=') == r.text.count('hx-disabled-elt="find button"')
+    assert r.text.count('hx-post=') <= r.text.count('hx-indicator="#page-progress"')
 
 
 def test_job_title_is_escaped(client):
@@ -248,6 +258,7 @@ def test_job_title_is_escaped(client):
         ("/static/style.css", "text/css"),
         ("/static/favicon.svg", "image/svg+xml"),
         ("/static/classification.js", "javascript"),
+        ("/static/ui.js", "javascript"),
     ],
 )
 def test_static_assets(client, path, content_type):
@@ -269,6 +280,22 @@ def test_sticky_header_and_theme_surface_styles(client):
     assert "box-shadow: 0 2px 10px var(--header-shadow)" in css
 
 
+def test_request_feedback_markup_script_and_styles(client):
+    css = client.get("/static/style.css").text
+    assert ".page-progress" in css
+    assert ".page-progress.htmx-request" in css
+    assert "transition-delay: 0.15s" in css
+    assert "button:disabled" in css
+    js = client.get("/static/ui.js").text
+    assert 'addEventListener("submit"' in js
+    assert 'addEventListener("pageshow"' in js
+    assert "aria-busy" in js
+    search = client.get("/search")
+    assert '<form id="search-form" class="search-form" action="/search" method="get"' in search.text
+    assert 'hx-indicator="#page-progress"' in search.text
+    assert '<div id="search-results" hx-indicator="#page-progress">' in search.text
+
+
 def test_build_info_footer_admin_and_asset_version(tmp_path, clean_env, fake_aria2):
     commit = "4fc675a1234567890abcdef1234567890abcdef"
     cfg = Settings(
@@ -284,6 +311,7 @@ def test_build_info_footer_admin_and_asset_version(tmp_path, clean_env, fake_ari
         assert page.headers["cache-control"] == "no-cache"
         assert 'href="/static/style.css?v=4fc675a"' in page.text
         assert 'src="/static/vendor/htmx.min.js?v=4fc675a"' in page.text
+        assert 'src="/static/ui.js?v=4fc675a"' in page.text
         assert f'title="{commit}"' in page.text
         assert "Version 4fc675a" in page.text
         assert (

@@ -15,6 +15,7 @@
       hx-target="#jobs-panel"
       hx-swap="innerHTML"
       hx-push-url="/#downloads"
+      hx-indicator="#page-progress"
     >Back to visible jobs</a>
     {% else %}
     {% if flags.hideable %}
@@ -25,6 +26,8 @@
       hx-post="/jobs/hide-finished"
       hx-target="#jobs-panel"
       hx-swap="innerHTML"
+      hx-indicator="#page-progress"
+      hx-disabled-elt="find button"
     >
       <input type="hidden" name="show_hidden" value="">
       <button type="submit" class="button secondary small">Hide finished</button>
@@ -37,6 +40,7 @@
       hx-target="#jobs-panel"
       hx-swap="innerHTML"
       hx-push-url="/?show_hidden=1#downloads"
+      hx-indicator="#page-progress"
     >Show hidden</a>
     {% endif %}
   </div>

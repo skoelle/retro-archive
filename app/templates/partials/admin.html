@@ -18,6 +18,8 @@
       hx-post="/admin/backfill-devices/apply"
       hx-target="#admin-panel"
       hx-swap="outerHTML"
+      hx-indicator="#page-progress"
+      hx-disabled-elt="find button"
     >
       <div class="backfill-table">
         {% for item in preview["items"] %}
@@ -123,6 +125,8 @@
         hx-post="/admin/rescan"
         hx-target="#admin-panel"
         hx-swap="outerHTML"
+        hx-indicator="#page-progress"
+        hx-disabled-elt="this"
       >Rescan</button>
     </div>
 
@@ -186,6 +190,8 @@
         hx-post="/admin/devices/merge"
         hx-target="#admin-panel"
         hx-swap="outerHTML"
+        hx-indicator="#page-progress"
+        hx-disabled-elt="find button"
         hx-confirm="Merge all listed spellings into the selected spelling? Affected metadata and device-installation folders will be updated."
       >
         <ul class="device-variant-members">
@@ -254,6 +260,8 @@
         hx-post="/admin/backfill-devices/preview"
         hx-target="#admin-panel"
         hx-swap="outerHTML"
+        hx-indicator="#page-progress"
+        hx-disabled-elt="find button"
       >
         <button type="submit" class="button secondary small">Preview device backfill</button>
       </form>

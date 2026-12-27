@@ -749,3 +749,4 @@ def test_entry_contents_pager_keeps_filter_and_sort(client, cfg):
     assert "contents_q=demo" in page.text
     assert "contents_sort=name_desc" in page.text
     assert "history=push" in page.text
+    assert page.text.count('hx-indicator="#page-progress"') >= 2

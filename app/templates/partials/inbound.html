@@ -1,4 +1,4 @@
-<div id="inbound-panel">
+<div id="inbound-panel" hx-indicator="#page-progress">
   <div class="section-head">
     <p class="muted">{{ items|length }} item{{ '' if items|length == 1 else 's' }} in _inbound/</p>
     <button
@@ -7,6 +7,7 @@
       hx-get="/partials/inbound"
       hx-target="#inbound-panel"
       hx-swap="outerHTML"
+      hx-disabled-elt="this"
     >Refresh</button>
   </div>
 
@@ -59,6 +60,7 @@
         hx-post="/inbound/categorize"
         hx-target="#inbound-panel"
         hx-swap="outerHTML"
+        hx-disabled-elt="find button"
         data-classification-form
       >
         <input type="hidden" name="item" value="{{ item.name }}">

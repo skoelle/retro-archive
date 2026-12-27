@@ -50,6 +50,7 @@
     hx-get="{{ prev_partial }}"
     hx-target="#contents-results"
     hx-swap="innerHTML"
+    hx-indicator="#page-progress"
   >Previous</a>
   {% endif %}
   {% if contents.offset + contents["items"]|length < contents.total %}
@@ -61,6 +62,7 @@
     hx-get="{{ next_partial }}"
     hx-target="#contents-results"
     hx-swap="innerHTML"
+    hx-indicator="#page-progress"
   >Next</a>
   {% endif %}
 </nav>

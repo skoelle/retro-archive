@@ -384,8 +384,10 @@ def test_inbound_page_lists_items_and_htmx_forms(sample_client):
     for name in ("lone.zip", "Pack Folder", "boot.img", "325 B", "1000 B", "Imported"):
         assert name in r.text
     assert "lone.zip.aria2" not in r.text
-    assert '<div id="inbound-panel">' in r.text
+    assert '<div id="inbound-panel" hx-indicator="#page-progress">' in r.text
     assert 'hx-post="/inbound/categorize"' in r.text
+    assert 'hx-disabled-elt="find button"' in r.text
+    assert 'hx-disabled-elt="this"' in r.text
     assert 'hx-target="#inbound-panel"' in r.text
     assert 'name="item" value="lone.zip"' in r.text
     assert 'list="platform-options"' in r.text
@@ -431,7 +433,7 @@ def test_inbound_partial_returns_fragment(sample_client):
     client, _cfg, _fake = sample_client
     r = client.get("/partials/inbound")
     assert r.status_code == 200
-    assert '<div id="inbound-panel">' in r.text
+    assert '<div id="inbound-panel" hx-indicator="#page-progress">' in r.text
     assert "<html" not in r.text
     assert "lone.zip" in r.text
 
@@ -529,6 +531,7 @@ def test_search_page_and_filters(sample_client):
     assert 'hx-target="#search-results"' in r.text
     assert 'hx-replace-url="true"' in r.text
     assert 'hx-trigger="input changed delay:300ms, search"' in r.text
+    assert 'hx-disabled-elt="find button"' in r.text
     assert 'href="/search">Clear filters</a>' in r.text
     assert 'name="platform"' in r.text and 'value="Amiga"' in r.text
     assert 'name="kind"' in r.text and 'value="collection"' in r.text
@@ -669,9 +672,10 @@ def test_archive_page_groups_entries_nav_and_htmx(sample_client):
     assert "location.reload" not in r.text
     assert "4 entries indexed." in r.text
     assert "Archive total: 117.7 MB." in r.text
-    assert '<div id="archive-panel">' in r.text
+    assert '<div id="archive-panel" hx-indicator="#page-progress">' in r.text
     assert 'hx-post="/archive/rescan"' not in r.text
     assert "Rescan" not in r.text
+    assert 'hx-disabled-elt="find button"' in r.text
     assert 'class="group-family-key">0x<' in r.text
     assert 'class="group-family-key">1x<' in r.text
     assert 'class="group-family-key">8x<' in r.text
@@ -714,7 +718,7 @@ def test_archive_partial_returns_fragment(sample_client):
     client, _cfg, _fake = sample_client
     r = client.get("/partials/archive")
     assert r.status_code == 200
-    assert '<div id="archive-panel">' in r.text
+    assert '<div id="archive-panel" hx-indicator="#page-progress">' in r.text
     assert "<html" not in r.text
     assert "4 entries indexed." in r.text
     assert "AmigaVision 2024" in r.text
@@ -1128,6 +1132,8 @@ def test_admin_system_status_and_device_overview(sample_client):
     assert "02_Games/PS2/Broken" in page.text
     assert "Last scan:" in page.text
     assert 'hx-post="/admin/rescan"' in page.text
+    assert 'hx-indicator="#page-progress"' in page.text
+    assert 'hx-disabled-elt="this"' in page.text
     assert "Target devices in archive" in page.text
     assert "<strong>MiSTer</strong>" in page.text
     assert '>1 entry</span>' in page.text
@@ -1160,6 +1166,7 @@ def test_admin_merges_device_spelling_variants(sample_client):
     assert "Merge spellings" in page.text
     assert 'action="/admin/devices/merge"' in page.text
     assert 'hx-post="/admin/devices/merge"' in page.text
+    assert 'hx-disabled-elt="find button"' in page.text
     assert "Merge all listed spellings into the selected spelling?" in page.text
     assert "<code>MiSTer</code>" in page.text and "<code>mister</code>" in page.text
     assert '<option value="MiSTer" selected>MiSTer (1)</option>' in page.text
@@ -1205,6 +1212,7 @@ def test_admin_device_backfill_preview_and_assign(sample_client):
     assert '<a href="/admin" class="active" aria-current="page">Admin</a>' in admin.text
     assert "Device backfill" in admin.text
     assert 'action="/admin/backfill-devices/preview"' in admin.text
+    assert 'hx-disabled-elt="find button"' in admin.text
     assert '<option value="MiSTer"></option>' in admin.text
     archive_page = client.get("/archive")
     assert "Device backfill" not in archive_page.text
@@ -1402,6 +1410,48 @@ def test_archive_edit_preserves_return_context(sample_client):
     assert '<a href="/archive">&larr; Back to archive</a>' in fallback.text
     assert "evil.example" not in fallback.text
     assert sidecar.read_meta(cfg.archive_root / path)["custom_key"] == "keep me"
+
+
+def test_list_edit_links_preserve_list_context(sample_client):
+    client, _cfg, _fake = sample_client
+    path = "01_Collections/Amiga/AmigaVision"
+    archive = client.get("/archive", params={"group": "01_Collections"})
+    assert (
+        f'href="/archive/edit?path={path}'
+        '&amp;return_to=/archive%3Fgroup%3D01_Collections%23archive-entries"'
+        in archive.text
+    )
+    archive_edit = client.get(
+        "/archive/edit",
+        params={
+            "path": path,
+            "return_to": "/archive?group=01_Collections#archive-entries",
+        },
+    )
+    assert (
+        '<input type="hidden" name="return_to" '
+        'value="/archive?group=01_Collections#archive-entries">'
+        in archive_edit.text
+    )
+    assert (
+        'href="/archive/entry?path=01_Collections%2FAmiga%2FAmigaVision'
+        '&amp;return_to=%2Farchive%3Fgroup%3D01_Collections%23archive-entries"'
+        in archive_edit.text
+    )
+
+    search = client.get("/search", params={"q": "Ami"})
+    assert (
+        f'href="/archive/edit?path={path}'
+        '&amp;return_to=/search%3Fq%3DAmi"'
+        in search.text
+    )
+    search_edit = client.get(
+        "/archive/edit", params={"path": path, "return_to": "/search?q=Ami"}
+    )
+    assert (
+        '<input type="hidden" name="return_to" value="/search?q=Ami">'
+        in search_edit.text
+    )
 
 
 def test_archive_edit_platform_change_moves_entry(sample_client):

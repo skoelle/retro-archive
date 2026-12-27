@@ -7,8 +7,10 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="stylesheet" href="/static/style.css?v={{ app_asset_version }}">
   <script src="/static/vendor/htmx.min.js?v={{ app_asset_version }}" defer></script>
+  <script src="/static/ui.js?v={{ app_asset_version }}" defer></script>
 </head>
 <body>
+  <div id="page-progress" class="page-progress" aria-hidden="true"></div>
   <header class="top">
     <a class="brand" href="/">
       <img class="brand-icon" src="/static/favicon.svg" alt="" width="24" height="24">

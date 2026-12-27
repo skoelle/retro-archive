@@ -61,6 +61,49 @@ body {
   line-height: 1.5;
 }
 
+.page-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  height: 0.2rem;
+  background: var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.page-progress.htmx-request {
+  opacity: 1;
+  transition-delay: 0.15s;
+  animation: page-progress-pulse 1s ease-in-out infinite;
+}
+
+@keyframes page-progress-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-progress.htmx-request {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+.button:disabled,
+button:disabled,
+input[type="submit"]:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
 .top {
   position: sticky;
   top: 0;

@@ -1,5 +1,5 @@
 {% from "partials/group_icon.html" import group_icon %}
-<div id="archive-panel">
+<div id="archive-panel" hx-indicator="#page-progress">
   {% set current_group = group %}
   {% set current_platform = platform %}
   {% set group_query = ('&group=' ~ (current_group | urlencode)) if current_group else '' %}
@@ -209,6 +209,7 @@
                     hx-post="/archive/usb"
                     hx-target="#archive-panel"
                     hx-swap="outerHTML"
+                    hx-disabled-elt="find button"
                   >
                     <input type="hidden" name="path" value="{{ entry.path }}">
                     <input type="hidden" name="location" value="{{ entry.location }}">
@@ -217,7 +218,7 @@
                     <input type="hidden" name="return_to" value="{{ return_to }}">
                     <button type="submit" class="button secondary small">{{ "Include in USB" if entry.no_usb else "Exclude from USB" }}</button>
                   </form>
-                  <a class="button secondary small" href="/archive/edit?path={{ entry.path | urlencode }}{{ entry_location_query }}">Edit metadata</a>
+                  <a class="button secondary small" href="/archive/edit?path={{ entry.path | urlencode }}{{ entry_location_query }}{{ return_param }}">Edit metadata</a>
                 </div>
                 {% if platform_logo %}<img class="entity-logo entry-platform-logo" src="{{ platform_logo }}" alt="" aria-hidden="true">{% endif %}
               </div>

@@ -35,6 +35,7 @@
           hx-post="/archive/usb"
           hx-target="#search-results"
           hx-swap="innerHTML"
+          hx-disabled-elt="find button"
         >
           <input type="hidden" name="path" value="{{ entry.path }}">
           <input type="hidden" name="location" value="{{ entry.location }}">
@@ -43,6 +44,7 @@
           <input type="hidden" name="return_to" value="{{ return_to }}">
           <button type="submit" class="button secondary small">{{ "Include in USB" if entry.no_usb else "Exclude from USB" }}</button>
         </form>
+        <a class="button secondary small" href="/archive/edit?path={{ entry.path | urlencode }}{{ entry_location_query }}{{ return_param }}">Edit metadata</a>
       </div>
     </div>
   </li>
