@@ -621,6 +621,14 @@ All launchers use the same review flow below. The older `usb-mirror.cmd`,
   `System Volume Information` and `$RECYCLE.BIN` remain excluded by full path (harmless
   outside the target folder). The marker is protected with `/XF`; symlinks and junctions
   are not copied.
+- **Special filenames:** relative paths are built directly from directory-enumeration
+  items without passing child names through `Path.GetFullPath`; individual unreadable
+  files increment a scan-warning counter instead of aborting the whole directory.
+  Unsafe-control-character names from macOS (for example custom-icon markers named
+  `Icon` + carriage return inside `.boxer` bundles) therefore no longer break analysis;
+  target deletion retries with extended-length `\\?\` paths, and the summary shows
+  `Scan warnings: N` when any item could not be inspected. Such metadata files can be
+  removed manually from the source archive; game content does not depend on them.
 - **Robocopy:** changed entries are copied with `/E`, `/FFT`, `/XJ`, `/R:1`, `/W:1`,
   `/DCOPY:T`, `/COPY:DT`, `/NP`, `/XD` and `/XF <marker>`; `/COPY:DT` copies data and
   timestamps without source attributes (avoids exFAT error 87 on SMB flags). Exit codes

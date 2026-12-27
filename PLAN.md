@@ -145,8 +145,8 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   stale unselected entries, and `-Overlay all` handles loose files/folders. Interactive
   `usb-mirror-tool*.cmd` launchers sync to `_tools/`, scan Local/Cloud/target with
   entry/file progress and current-entry path, show copy/delete totals and paged entry
-  lists, apply deletes before copies after one confirmation, and remove obsolete old
-  launchers.
+  lists, apply deletes before copies after one confirmation, handle macOS
+  control-character metadata names safely, and remove obsolete old launchers.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -278,6 +278,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **USB mirror analysis uses directory-enumeration metadata and file-level progress.** Reason: PowerShell `GetFiles` plus per-file `FileInfo` caused extra SMB metadata calls for huge entries, and progress only per entry looked like a hang while scanning a large collection. `DirectoryInfo.EnumerateFiles`/`EnumerateDirectories` reuse enumeration metadata, progress updates at least every 250 files inside an entry with the current entry path, and periodic `Write-Host` milestones are replaced by live `Write-Progress` plus phase start/end lines so console output stays ordered.
 - **Retro-hardware 3D-print projects get their own top-level group `86_3D_Print` and kind `model`.** Reason: STL/SCAD/STEP models with documentation and photos are neither software, games, documentation nor media, so they need a dedicated non-game 8x category. Entries live directly under the group with `platform` as metadata (for example `MiSTer`) and no platform folder; the shared direct-group layout also keeps `83_Tools_PC_Games` and `85_PC_Mods` categorization consistent with their documented layout.
 
+- **USB mirror directory scans build relative paths from enumeration data, not `Path.GetFullPath` on child names.** Reason: macOS custom-icon marker files named `Icon` plus carriage return (inside `.boxer` bundles) made `Path.GetFullPath` throw and aborted the whole directory scan, producing false warnings and incomplete target maps. Relative paths are now composed from parent/child names with per-item error counting and sanitized warnings, and deletion uses extended-length `\\?\` fallbacks for such existing target files.
 ## Open points
 
 1. Deferred special backlog (later): audit existing `02_Games/DOS_WIN` entries for modern Windows content (for example `Transformers Devastation`, `Fan Games`); canonical naming is documented in SPEC section 4 (`DOS_WIN` retro through Windows 98, `Windows` modern, `Atari ST`, `GameCube_Wii`) and no platform-folder rename is planned.

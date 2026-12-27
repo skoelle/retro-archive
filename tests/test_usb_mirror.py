@@ -524,7 +524,7 @@ def test_loose_files_are_planned_copied_and_removed_before_copies():
     assert "Invoke-LooseCopyPlan -Plan $loosePlan -TargetRootValue $TargetRoot" in PS1
     assert "function Invoke-LooseCopyPlan" in PS1
     assert "function Invoke-LooseDeletePlan" in PS1
-    assert "Cannot remove stale loose file" in PS1
+    assert "Removed stale loose file" in PS1
 
 
 def test_no_usb_is_excluded_and_include_flag_restores_it():
@@ -535,3 +535,28 @@ def test_no_usb_is_excluded_and_include_flag_restores_it():
     assert "no_usb excluded" in PS1
     assert "-IncludeNoUsb" in PS1
     assert "$_.NoUsb -ne $true" in PS1
+
+def test_special_filenames_do_not_abort_directory_scan_and_delete_robustly():
+    assert "function Format-PathForDisplay" in PS1
+    assert '$script:ScanWarnings = 0' in PS1
+    assert "Scan warnings: {0}" in PS1
+    for name in ("Get-ArchiveEntries", "Get-DirectoryMap", "Get-LooseTree"):
+        start = PS1.index(f"function {name} {{")
+        block = PS1[start:]
+        end = block.find("\n}\n", 1)
+        if end != -1:
+            block = block[: end + 2]
+        assert "Get-RelativePath" not in block, name
+        assert "RelativePath = $relative" in block or "RelativePath = ''" in block, name
+    assert "$currentItem.RelativePath + '\\' + $fileInfo.Name" in PS1
+    assert "$currentItem.RelativePath + '\\' + $dirInfo.Name" in PS1
+    assert "Cannot inspect file " in PS1
+    assert "function Remove-FileRobust" in PS1
+    assert "function Remove-DirectoryRobust" in PS1
+    assert "class RetroArchiveNative" in PS1
+    assert "DeleteFileW" in PS1
+    assert "RemoveDirectoryW" in PS1
+    assert r"$extended = '\\?\' + $extended" in PS1
+    assert "Remove-FileRobust -Path $file.FullName" in PS1
+    assert "Remove-FileRobust -Path $filePath" in PS1
+    assert "Remove-DirectoryRobust -Path $entry.FullName" in PS1

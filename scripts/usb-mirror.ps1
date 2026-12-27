@@ -33,6 +33,86 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+$script:ScanWarnings = 0
+
+function Format-PathForDisplay {
+    param([string]$Value)
+    if ($null -eq $Value) {
+        return ''
+    }
+    return $Value.Replace("`r", '\r').Replace("`n", '\n').Replace("`t", '\t')
+}
+
+function Remove-FileRobust {
+    param([string]$Path)
+    try {
+        if (Test-Path -LiteralPath $Path -PathType Container) {
+            throw 'target path is a folder'
+        }
+        if (Test-Path -LiteralPath $Path -PathType Leaf) {
+            Remove-Item -LiteralPath $Path -Force
+        }
+        return $true
+    } catch {
+        $firstMessage = $_.Exception.Message
+    }
+    $extended = $Path
+    if (-not $extended.StartsWith('\\?\')) {
+        $extended = '\\?\' + $extended
+    }
+    try {
+        if (-not ('RetroArchiveNative' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class RetroArchiveNative {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern bool DeleteFileW(string lpFileName);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern bool RemoveDirectoryW(string lpPathName);
+}
+'@
+        }
+        if ([RetroArchiveNative]::DeleteFileW($extended)) {
+            return $true
+        }
+        $code = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+        if ($code -eq 2 -or $code -eq 3) {
+            return $true
+        }
+        Write-Warning ("Cannot remove file " + (Format-PathForDisplay $Path) +
+            " (Win32 error " + $code + "): " + $firstMessage)
+        return $false
+    } catch {
+        Write-Warning ("Cannot remove file " + (Format-PathForDisplay $Path) +
+            ": " + $_.Exception.Message)
+        return $false
+    }
+}
+
+function Remove-DirectoryRobust {
+    param([string]$Path)
+    try {
+        if (Test-Path -LiteralPath $Path -PathType Container) {
+            Remove-Item -LiteralPath $Path -Recurse -Force
+        }
+        return $true
+    } catch {
+        $firstMessage = $_.Exception.Message
+    }
+    $extended = $Path
+    if (-not $extended.StartsWith('\\?\')) {
+        $extended = '\\?\' + $extended
+    }
+    try {
+        [System.IO.Directory]::Delete($extended, $true)
+        return $true
+    } catch {
+        Write-Warning ("Cannot remove folder " + (Format-PathForDisplay $Path) +
+            ": " + $_.Exception.Message + " (initial: " + $firstMessage + ")")
+        return $false
+    }
+}
 
 function Test-IgnoredName {
     param([string]$Name)
@@ -81,39 +161,49 @@ function Test-MetaNoUsbTrue {
 function Get-ArchiveEntries {
     param([string]$RootPath, [string]$Location = 'local')
     $results = New-Object System.Collections.Generic.List[object]
-    $pending = New-Object System.Collections.Generic.Stack[string]
-    $pending.Push($RootPath)
+    $pending = New-Object System.Collections.Generic.Stack[object]
+    $pending.Push([pscustomobject]@{ FullName = $RootPath; RelativePath = '' })
     while ($pending.Count -gt 0) {
-        $current = $pending.Pop()
+        $currentItem = $pending.Pop()
+        $currentInfo = New-Object System.IO.DirectoryInfo($currentItem.FullName)
         $children = @()
         try {
-            $children = @([System.IO.Directory]::GetDirectories($current))
+            $children = @($currentInfo.GetDirectories())
         } catch {
-            Write-Warning "Cannot scan directory ${current}: $($_.Exception.Message)"
+            $script:ScanWarnings++
+            Write-Warning ("Cannot scan directory " + (Format-PathForDisplay $currentItem.FullName) +
+                ": " + $_.Exception.Message)
             continue
         }
-        foreach ($childPath in ($children | Sort-Object)) {
-            $childInfo = New-Object System.IO.DirectoryInfo($childPath)
+        foreach ($childInfo in ($children | Sort-Object -Property Name)) {
             if (Test-IgnoredName $childInfo.Name) {
                 continue
             }
             if (Test-IsReparsePoint $childInfo) {
                 continue
             }
-            $metaPath = Join-Path $childPath 'meta.yaml'
+            $relative = if ([string]::IsNullOrEmpty($currentItem.RelativePath)) {
+                $childInfo.Name
+            } else {
+                $currentItem.RelativePath + '\' + $childInfo.Name
+            }
+            $metaPath = Join-Path $childInfo.FullName 'meta.yaml'
             $metaItem = Get-Item -LiteralPath $metaPath -ErrorAction SilentlyContinue
             if ($null -ne $metaItem -and -not $metaItem.PSIsContainer) {
                 if (-not (Test-IsReparsePoint $metaItem)) {
                     $results.Add([pscustomobject]@{
-                        FullName = $childPath
-                        RelativePath = Get-RelativePath -RootPath $RootPath -PathValue $childPath
+                        FullName = $childInfo.FullName
+                        RelativePath = $relative
                         Location = $Location
                         NoUsb = Test-MetaNoUsbTrue -MetaPath $metaPath
                     })
                     continue
                 }
             }
-            $pending.Push($childPath)
+            $pending.Push([pscustomobject]@{
+                FullName = $childInfo.FullName
+                RelativePath = $relative
+            })
         }
     }
     return $results.ToArray()
@@ -431,31 +521,43 @@ function Get-DirectoryMap {
     if (-not (Test-Path -LiteralPath $RootPath -PathType Container)) {
         return [pscustomobject]@{ Files = $files; Directories = $directories; FileCount = 0 }
     }
-    $pending = New-Object System.Collections.Generic.Stack[string]
-    $pending.Push($RootPath)
+    $pending = New-Object System.Collections.Generic.Stack[object]
+    $pending.Push([pscustomobject]@{ FullName = $RootPath; RelativePath = '' })
     while ($pending.Count -gt 0) {
-        $current = $pending.Pop()
-        $currentInfo = New-Object System.IO.DirectoryInfo($current)
+        $currentItem = $pending.Pop()
+        $currentInfo = New-Object System.IO.DirectoryInfo($currentItem.FullName)
         try {
             foreach ($fileInfo in $currentInfo.EnumerateFiles()) {
-                if (Test-IsReparsePoint $fileInfo) {
-                    continue
+                $relative = if ([string]::IsNullOrEmpty($currentItem.RelativePath)) {
+                    $fileInfo.Name
+                } else {
+                    $currentItem.RelativePath + '\' + $fileInfo.Name
                 }
-                $relative = Get-RelativePath -RootPath $RootPath -PathValue $fileInfo.FullName
-                $files[$relative.ToLowerInvariant()] = [pscustomobject]@{
-                    FullName = $fileInfo.FullName
-                    RelativePath = $relative
-                    Length = $fileInfo.Length
-                    LastWriteTimeUtc = $fileInfo.LastWriteTimeUtc
-                }
-                $fileCount++
-                if ($Activity -ne '' -and ($fileCount % 250) -eq 0) {
-                    Write-ScanProgress -Activity $Activity -Phase $Phase -Current $EntryIndex `
-                        -Total $EntryTotal -Files ($BaseFiles + $fileCount) -EntryName $EntryName
+                try {
+                    if (Test-IsReparsePoint $fileInfo) {
+                        continue
+                    }
+                    $files[$relative.ToLowerInvariant()] = [pscustomobject]@{
+                        FullName = $fileInfo.FullName
+                        RelativePath = $relative
+                        Length = $fileInfo.Length
+                        LastWriteTimeUtc = $fileInfo.LastWriteTimeUtc
+                    }
+                    $fileCount++
+                    if ($Activity -ne '' -and ($fileCount % 250) -eq 0) {
+                        Write-ScanProgress -Activity $Activity -Phase $Phase -Current $EntryIndex `
+                            -Total $EntryTotal -Files ($BaseFiles + $fileCount) -EntryName $EntryName
+                    }
+                } catch {
+                    $script:ScanWarnings++
+                    Write-Warning ("Cannot inspect file " + (Format-PathForDisplay $relative) +
+                        ": " + $_.Exception.Message)
                 }
             }
         } catch {
-            Write-Warning "Cannot scan directory ${current}: $($_.Exception.Message)"
+            $script:ScanWarnings++
+            Write-Warning ("Cannot scan directory " + (Format-PathForDisplay $currentItem.RelativePath) +
+                ": " + $_.Exception.Message)
         }
         try {
             foreach ($dirInfo in $currentInfo.EnumerateDirectories()) {
@@ -465,16 +567,25 @@ function Get-DirectoryMap {
                 if ($ExcludeEaDir -and $dirInfo.Name -eq '@eaDir') {
                     continue
                 }
-                $relative = Get-RelativePath -RootPath $RootPath -PathValue $dirInfo.FullName
+                $relative = if ([string]::IsNullOrEmpty($currentItem.RelativePath)) {
+                    $dirInfo.Name
+                } else {
+                    $currentItem.RelativePath + '\' + $dirInfo.Name
+                }
                 $directories[$relative.ToLowerInvariant()] = [pscustomobject]@{
                     FullName = $dirInfo.FullName
                     RelativePath = $relative
                     Depth = ($relative -split '\\').Count
                 }
-                $pending.Push($dirInfo.FullName)
+                $pending.Push([pscustomobject]@{
+                    FullName = $dirInfo.FullName
+                    RelativePath = $relative
+                })
             }
         } catch {
-            Write-Warning "Cannot scan directory ${current}: $($_.Exception.Message)"
+            $script:ScanWarnings++
+            Write-Warning ("Cannot scan directory " + (Format-PathForDisplay $currentItem.RelativePath) +
+                ": " + $_.Exception.Message)
             continue
         }
     }
@@ -528,38 +639,50 @@ function Get-LooseTree {
     if (-not (Test-Path -LiteralPath $RootPath -PathType Container)) {
         return [pscustomobject]@{ Files = @(); Directories = @() }
     }
-    $pending = New-Object System.Collections.Generic.Stack[string]
-    $pending.Push($RootPath)
+    $pending = New-Object System.Collections.Generic.Stack[object]
+    $pending.Push([pscustomobject]@{ FullName = $RootPath; RelativePath = '' })
     $fileCount = 0
     $dirCount = 0
     while ($pending.Count -gt 0) {
-        $current = $pending.Pop()
-        $currentInfo = New-Object System.IO.DirectoryInfo($current)
+        $currentItem = $pending.Pop()
+        $currentInfo = New-Object System.IO.DirectoryInfo($currentItem.FullName)
         try {
             foreach ($fileInfo in $currentInfo.EnumerateFiles()) {
                 if (Test-IgnoredName $fileInfo.Name) {
                     continue
                 }
-                if (Test-IsReparsePoint $fileInfo) {
-                    continue
+                $relative = if ([string]::IsNullOrEmpty($currentItem.RelativePath)) {
+                    $fileInfo.Name
+                } else {
+                    $currentItem.RelativePath + '\' + $fileInfo.Name
                 }
-                $relative = Get-RelativePath -RootPath $RootPath -PathValue $fileInfo.FullName
-                $files.Add([pscustomobject]@{
-                    FullName = $fileInfo.FullName
-                    RelativePath = $relative
-                    Depth = ($relative -split '\\').Count
-                    Location = $Location
-                    Length = $fileInfo.Length
-                    LastWriteTimeUtc = $fileInfo.LastWriteTimeUtc
-                })
-                $fileCount++
-                if ($Activity -ne '' -and ($fileCount % 100) -eq 0) {
-                    $status = "{0}: {1} files, {2} folders" -f $Phase, $fileCount, $dirCount
-                    Write-Progress -Activity $Activity -Status $status
+                try {
+                    if (Test-IsReparsePoint $fileInfo) {
+                        continue
+                    }
+                    $files.Add([pscustomobject]@{
+                        FullName = $fileInfo.FullName
+                        RelativePath = $relative
+                        Depth = ($relative -split '\\').Count
+                        Location = $Location
+                        Length = $fileInfo.Length
+                        LastWriteTimeUtc = $fileInfo.LastWriteTimeUtc
+                    })
+                    $fileCount++
+                    if ($Activity -ne '' -and ($fileCount % 100) -eq 0) {
+                        $status = "{0}: {1} files, {2} folders" -f $Phase, $fileCount, $dirCount
+                        Write-Progress -Activity $Activity -Status $status
+                    }
+                } catch {
+                    $script:ScanWarnings++
+                    Write-Warning ("Cannot inspect loose file " + (Format-PathForDisplay $relative) +
+                        ": " + $_.Exception.Message)
                 }
             }
         } catch {
-            Write-Warning "Cannot scan directory ${current}: $($_.Exception.Message)"
+            $script:ScanWarnings++
+            Write-Warning ("Cannot scan directory " + (Format-PathForDisplay $currentItem.RelativePath) +
+                ": " + $_.Exception.Message)
         }
         try {
             foreach ($dirInfo in $currentInfo.EnumerateDirectories()) {
@@ -575,7 +698,11 @@ function Get-LooseTree {
                     -not (Test-IsReparsePoint $metaItem)) {
                     continue
                 }
-                $relative = Get-RelativePath -RootPath $RootPath -PathValue $dirInfo.FullName
+                $relative = if ([string]::IsNullOrEmpty($currentItem.RelativePath)) {
+                    $dirInfo.Name
+                } else {
+                    $currentItem.RelativePath + '\' + $dirInfo.Name
+                }
                 $directories.Add([pscustomobject]@{
                     FullName = $dirInfo.FullName
                     RelativePath = $relative
@@ -587,10 +714,15 @@ function Get-LooseTree {
                     $status = "{0}: {1} files, {2} folders" -f $Phase, $fileCount, $dirCount
                     Write-Progress -Activity $Activity -Status $status
                 }
-                $pending.Push($dirInfo.FullName)
+                $pending.Push([pscustomobject]@{
+                    FullName = $dirInfo.FullName
+                    RelativePath = $relative
+                })
             }
         } catch {
-            Write-Warning "Cannot scan directory ${current}: $($_.Exception.Message)"
+            $script:ScanWarnings++
+            Write-Warning ("Cannot scan directory " + (Format-PathForDisplay $currentItem.RelativePath) +
+                ": " + $_.Exception.Message)
             continue
         }
     }
@@ -756,16 +888,9 @@ function Invoke-LooseDeletePlan {
     }
     $failed = $false
     foreach ($file in @($Plan.StaleFiles)) {
-        try {
-            if (Test-Path -LiteralPath $file.FullName -PathType Container) {
-                throw 'target path is a folder'
-            }
-            if (Test-Path -LiteralPath $file.FullName -PathType Leaf) {
-                Remove-Item -LiteralPath $file.FullName -Force
-                Write-Host ("Removed stale loose file: " + $file.RelativePath)
-            }
-        } catch {
-            Write-Warning ("Cannot remove stale loose file " + $file.RelativePath + ": " + $_.Exception.Message)
+        if (Remove-FileRobust -Path $file.FullName) {
+            Write-Host ("Removed stale loose file: " + (Format-PathForDisplay $file.RelativePath))
+        } else {
             $failed = $true
         }
     }
@@ -795,15 +920,7 @@ function Invoke-EntryDeletePlan {
     )
     $failed = $false
     foreach ($filePath in @($Files)) {
-        try {
-            if (Test-Path -LiteralPath $filePath -PathType Container) {
-                throw 'target path is a folder'
-            }
-            if (Test-Path -LiteralPath $filePath -PathType Leaf) {
-                Remove-Item -LiteralPath $filePath -Force
-            }
-        } catch {
-            Write-Warning ("Cannot remove stale entry file " + $filePath + ": " + $_.Exception.Message)
+        if (-not (Remove-FileRobust -Path $filePath)) {
             $failed = $true
         }
     }
@@ -873,8 +990,10 @@ function Remove-StaleTargetEntries {
             Write-Warning "Skipping reparse point while removing stale entry: $($entry.RelativePath)"
             continue
         }
-        Write-Host ("Removing stale target entry: " + $relative)
-        Remove-Item -LiteralPath $entry.FullName -Recurse -Force
+        Write-Host ("Removing stale target entry: " + (Format-PathForDisplay $relative))
+        if (-not (Remove-DirectoryRobust -Path $entry.FullName)) {
+            throw "Cannot remove stale target entry: $relative"
+        }
     }
 }
 
@@ -1472,6 +1591,9 @@ if ($freeKnown) {
 }
 if (-not $spaceOk) {
     Write-Host 'WARNING: not enough free space even after deletions; Apply is disabled.'
+}
+if ($script:ScanWarnings -gt 0) {
+    Write-Host ("Scan warnings: {0}" -f $script:ScanWarnings)
 }
 
 $nothingToDo = ($copyRows.Count -eq 0 -and $deleteRowsSorted.Count -eq 0)
