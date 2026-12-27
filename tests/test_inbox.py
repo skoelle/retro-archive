@@ -240,7 +240,13 @@ def test_inbox_response_has_job_fields(client):
         "category_status",
         "category_path",
         "category_error",
+        "items",
+        "hidden_at",
     }
+    body = r.json()
+    assert body["hidden_at"] is None
+    assert body["items"][0]["url"] == URL
+    assert body["items"][0]["status"] == "queued"
 
 
 def test_inbox_accepts_optional_target_device_with_category(client):

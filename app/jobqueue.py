@@ -229,12 +229,54 @@ class JobQueue:
                 return row
         return None
 
-    def list_jobs(self, limit: int = 50) -> list[dict[str, Any]]:
+    def list_jobs(
+        self, limit: int = 50, *, include_hidden: bool = False
+    ) -> list[dict[str, Any]]:
+        where_sql = "" if include_hidden else " WHERE hidden_at IS NULL"
         with session_scope() as conn:
             rows = conn.execute(
-                f"{_JOB_SELECT} ORDER BY id DESC LIMIT ?", (limit,)
+                f"{_JOB_SELECT}{where_sql} ORDER BY id DESC LIMIT ?", (limit,)
             ).fetchall()
         return [job_to_dict(row) for row in rows]
+
+    def hide(self, job_id: int) -> bool:
+        """Hide one finished, non-pending job from the default job list."""
+        with session_scope() as conn:
+            cur = conn.execute(
+                "UPDATE jobs SET hidden_at = ? WHERE id = ? AND status = 'done' "
+                "AND hidden_at IS NULL AND (category_status IS NULL OR category_status != 'pending')",
+                (utc_iso(), job_id),
+            )
+            hidden = cur.rowcount > 0
+        if hidden:
+            log.info("hidden job %s", job_id)
+        return hidden
+
+    def hide_finished(self) -> int:
+        """Hide all visible finished jobs whose categorization is not pending."""
+        with session_scope() as conn:
+            cur = conn.execute(
+                "UPDATE jobs SET hidden_at = ? WHERE status = 'done' AND hidden_at IS NULL "
+                "AND (category_status IS NULL OR category_status != 'pending')",
+                (utc_iso(),),
+            )
+            count = cur.rowcount
+        if count:
+            log.info("hidden %d finished job(s)", count)
+        return int(count)
+
+    def unhide(self, job_id: int) -> bool:
+        """Restore one hidden finished job to the visible job list."""
+        with session_scope() as conn:
+            cur = conn.execute(
+                "UPDATE jobs SET hidden_at = NULL WHERE id = ? AND status = 'done' "
+                "AND hidden_at IS NOT NULL",
+                (job_id,),
+            )
+            restored = cur.rowcount > 0
+        if restored:
+            log.info("restored job %s", job_id)
+        return restored
 
     def dismiss(self, job_id: int) -> bool:
         """Delete a failed or cancelled job row; never touches files or other statuses."""

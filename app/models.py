@@ -93,6 +93,7 @@ JOB_COLUMNS = (
     "category_path",
     "category_error",
     "items",
+    "hidden_at",
 )
 
 _JOB_CATEGORY_FIELDS = (
@@ -180,7 +181,9 @@ def job_to_dict(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
     data = {name: row[name] for name in _JOB_DATA_COLUMNS}
     raw = row["files"] if "files" in row.keys() else "[]"
     data["files"] = [item for item in _parse_json_list(raw) if isinstance(item, str)]
-    data["urls"] = [item["url"] for item in decode_job_items(row)]
+    items = decode_job_items(row)
+    data["urls"] = [item["url"] for item in items]
+    data["items"] = items
     keys = row.keys() if hasattr(row, "keys") else ()
     for db_name, output_name in _JOB_CATEGORY_FIELDS:
         data[output_name] = row[db_name] if db_name in keys else None

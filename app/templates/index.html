@@ -151,7 +151,7 @@
       <h2 id="latest-downloads-heading">Latest downloads</h2>
       <div
         id="job-list"
-        hx-get="/partials/jobs"
+        hx-get="/partials/jobs{% if show_hidden %}?show_hidden=1{% endif %}"
         hx-trigger="every 5s"
         hx-swap="innerHTML"
       >

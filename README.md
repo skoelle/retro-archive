@@ -79,8 +79,10 @@ folders (`@eaDir`) are ignored by the scanner.
 
 Jobs are stored in SQLite and processed by one worker through aria2. Each job moves
 through `queued`, `running`, `done`, `failed` or `cancelled`, and the landing page shows
-the latest jobs with status, progress, error text and classification outcome, refreshed
-by local HTMX polling. Downloads use `file-allocation=none`, so NFS/SMB/share mounts
+the latest jobs with status, a progress bar, error text and classification outcome,
+refreshed by local HTMX polling. Multi-URL jobs also show which URL is currently
+downloading (`URL 2 of 5`) and how many URLs are done. Downloads use
+`file-allocation=none`, so NFS/SMB/share mounts
 without `fallocate` support are accepted. aria2 RPC calls time out after 120 seconds;
 progress polling asks only for status and byte fields (the full file list is fetched on
 completion), follows aria2's `followedBy` child GID when a magnet/`.torrent` metadata
@@ -90,9 +92,12 @@ failed without deleting partial files or `.aria2` control files; the aria2 GID i
 removed and a second job is prevented from starting while cleanup is pending. At worker
 startup, active/waiting aria2 downloads that belong to no queued or running job are
 removed so restored aria2 sessions cannot continue untracked or parallel downloads.
-Failed and cancelled jobs can be retried with **Retry** (same URLs, title, note, guide
-URL and classification target; the old row stays) or removed with **Dismiss**; Dismiss
-only deletes the job entry and never files. A completed download whose categorization
+Finished jobs can be cleaned up with **Hide** or **Hide finished**; **Show hidden**
+lists hidden jobs with **Restore**. Hiding only sets a UI timestamp: the job row stays
+for duplicate checks and Inbound source matching, and no files are deleted. Failed and
+cancelled jobs can be retried with **Retry** (same URLs, title, note, guide URL and
+classification target; the old row stays) or removed with **Dismiss**; Dismiss only
+deletes the job entry and never files. A completed download whose categorization
 failed offers **Open inbound** for manual handling. Queued and running jobs offer **Cancel** (running asks for confirmation);
 cancelling stops aria2 cooperatively but never deletes partial files, `.aria2` files
 or `_inbound/` folders. Categorized jobs show **Open entry**, and job times are shown
@@ -192,10 +197,12 @@ Example request body:
 - A valid request queues a job and returns `202` with the job object. Blank lines are
   ignored in multiline `url`; duplicate URLs inside one request return `422`; a
   multi-URL title that already exists as an `_inbound/` folder returns `409`.
-- The job object contains `id`, `url` (first URL), `urls` (all URLs in order), `title`,
-  `note`, `guide_url`, `status`, `gid`, `total_bytes`, `completed_bytes`, `error`,
-  `created_at`, `started_at`, `finished_at`, `files`, `platform`, `kind`, `group`,
-  `target_device`, `category_status`, `category_path` and `category_error`.
+- The job object contains `id`, `url` (first URL), `urls` (all URLs in order), `items`
+  (per-URL state objects with URL, GID, status, byte counters, error and files),
+  `hidden_at`, `title`, `note`, `guide_url`, `status`, `gid`, `total_bytes`,
+  `completed_bytes`, `error`, `created_at`, `started_at`, `finished_at`, `files`,
+  `platform`, `kind`, `group`, `target_device`, `category_status`, `category_path`
+  and `category_error`.
 - `files` is a list of paths relative to `_inbound/`. It is populated when the job
   reaches `done`; it is empty before that and for failed or cancelled jobs. Paths that
   resolve outside `_inbound/` are discarded. Single-URL files land directly in

@@ -540,9 +540,10 @@ def _index_context(
     message: str | None = None,
     error: str | None = None,
     queued: int = 0,
+    show_hidden: bool = False,
 ) -> dict[str, object]:
     cfg = request.app.state.settings
-    jobs = request.app.state.queue.list_jobs()
+    jobs = request.app.state.queue.list_jobs(include_hidden=show_hidden)
     if queued > 0:
         queued_job = next((job for job in jobs if job["id"] == queued), None)
         if queued_job is not None and queued_job["category_status"] == "pending":
@@ -555,6 +556,7 @@ def _index_context(
         "title": "Retro Archive",
         "status": _landing_status(cfg),
         "jobs": jobs,
+        "show_hidden": show_hidden,
         "platforms": search.list_platforms(),
         "kinds": ENTRY_KINDS,
         "kind_options": _KIND_OPTIONS,
@@ -565,6 +567,18 @@ def _index_context(
         "message": message,
         "error": error,
     }
+
+
+def _jobs_context(queue: JobQueue, show_hidden: bool) -> dict[str, object]:
+    return {
+        "title": "Retro Archive",
+        "jobs": queue.list_jobs(include_hidden=show_hidden),
+        "show_hidden": show_hidden,
+    }
+
+
+def _jobs_redirect(show_hidden: bool) -> str:
+    return "/?show_hidden=1#downloads" if show_hidden else "/#downloads"
 
 
 def _inbound_context(
@@ -723,9 +737,11 @@ def create_app(
         return {"status": "ok"}
 
     @app.get("/", response_class=HTMLResponse)
-    async def index(request: Request, queued: int = 0) -> HTMLResponse:
+    async def index(request: Request, queued: int = 0, show_hidden: int = 0) -> HTMLResponse:
         return templates.TemplateResponse(
-            request, "index.html", _index_context(request, queued=queued)
+            request,
+            "index.html",
+            _index_context(request, queued=queued, show_hidden=bool(show_hidden)),
         )
 
     @app.post("/downloads", response_class=HTMLResponse)
@@ -814,14 +830,17 @@ def create_app(
         return RedirectResponse(location, status_code=303)
 
     @app.get("/partials/jobs", response_class=HTMLResponse)
-    async def jobs_partial(request: Request) -> HTMLResponse:
-        jobs = request.app.state.queue.list_jobs()
+    async def jobs_partial(request: Request, show_hidden: int = 0) -> HTMLResponse:
         return templates.TemplateResponse(
-            request, "partials/jobs.html", {"title": "Retro Archive", "jobs": jobs}
+            request,
+            "partials/jobs.html",
+            _jobs_context(request.app.state.queue, bool(show_hidden)),
         )
 
     @app.post("/jobs/{job_id}/cancel")
-    async def cancel_job(request: Request, job_id: int):
+    async def cancel_job(
+        request: Request, job_id: int, show_hidden: str = Form("")
+    ):
         queue = request.app.state.queue
         outcome = await queue.cancel(job_id)
         if outcome == "not_found":
@@ -836,15 +855,17 @@ def create_app(
                 status_code=502,
                 detail="Could not stop aria2 download; job is still running.",
             )
+        hidden = _form_bool(show_hidden)
         if request.headers.get("HX-Request") == "true":
-            jobs = queue.list_jobs()
             return templates.TemplateResponse(
-                request, "partials/jobs.html", {"title": "Retro Archive", "jobs": jobs}
+                request, "partials/jobs.html", _jobs_context(queue, hidden)
             )
-        return RedirectResponse("/#downloads", status_code=303)
+        return RedirectResponse(_jobs_redirect(hidden), status_code=303)
 
     @app.post("/jobs/{job_id}/retry")
-    async def retry_job(request: Request, job_id: int):
+    async def retry_job(
+        request: Request, job_id: int, show_hidden: str = Form("")
+    ):
         queue = request.app.state.queue
         try:
             queue.retry(job_id)
@@ -859,27 +880,76 @@ def create_app(
         except Exception as exc:  # noqa: BLE001
             log.exception("job retry failed: %s", exc)
             raise HTTPException(status_code=500, detail="Job retry failed.") from exc
+        hidden = _form_bool(show_hidden)
         if request.headers.get("HX-Request") == "true":
-            jobs = queue.list_jobs()
             return templates.TemplateResponse(
-                request, "partials/jobs.html", {"title": "Retro Archive", "jobs": jobs}
+                request, "partials/jobs.html", _jobs_context(queue, hidden)
             )
-        return RedirectResponse("/#downloads", status_code=303)
+        return RedirectResponse(_jobs_redirect(hidden), status_code=303)
 
     @app.post("/jobs/{job_id}/dismiss")
-    async def dismiss_job(request: Request, job_id: int):
+    async def dismiss_job(
+        request: Request, job_id: int, show_hidden: str = Form("")
+    ):
         queue = request.app.state.queue
         if not queue.dismiss(job_id):
             raise HTTPException(
                 status_code=409,
                 detail="Only failed or cancelled jobs can be dismissed.",
             )
+        hidden = _form_bool(show_hidden)
         if request.headers.get("HX-Request") == "true":
-            jobs = queue.list_jobs()
             return templates.TemplateResponse(
-                request, "partials/jobs.html", {"title": "Retro Archive", "jobs": jobs}
+                request, "partials/jobs.html", _jobs_context(queue, hidden)
             )
-        return RedirectResponse("/#downloads", status_code=303)
+        return RedirectResponse(_jobs_redirect(hidden), status_code=303)
+
+    @app.post("/jobs/{job_id}/hide")
+    async def hide_job(
+        request: Request, job_id: int, show_hidden: str = Form("")
+    ):
+        queue = request.app.state.queue
+        if not queue.hide(job_id):
+            raise HTTPException(
+                status_code=409,
+                detail="Only visible finished jobs can be hidden.",
+            )
+        hidden = _form_bool(show_hidden)
+        if request.headers.get("HX-Request") == "true":
+            return templates.TemplateResponse(
+                request, "partials/jobs.html", _jobs_context(queue, hidden)
+            )
+        return RedirectResponse(_jobs_redirect(hidden), status_code=303)
+
+    @app.post("/jobs/{job_id}/unhide")
+    async def unhide_job(
+        request: Request, job_id: int, show_hidden: str = Form("")
+    ):
+        queue = request.app.state.queue
+        if not queue.unhide(job_id):
+            raise HTTPException(
+                status_code=409,
+                detail="Only hidden finished jobs can be restored.",
+            )
+        hidden = _form_bool(show_hidden)
+        if request.headers.get("HX-Request") == "true":
+            return templates.TemplateResponse(
+                request, "partials/jobs.html", _jobs_context(queue, hidden)
+            )
+        return RedirectResponse(_jobs_redirect(hidden), status_code=303)
+
+    @app.post("/jobs/hide-finished")
+    async def hide_finished_jobs(
+        request: Request, show_hidden: str = Form("")
+    ):
+        queue = request.app.state.queue
+        queue.hide_finished()
+        hidden = _form_bool(show_hidden)
+        if request.headers.get("HX-Request") == "true":
+            return templates.TemplateResponse(
+                request, "partials/jobs.html", _jobs_context(queue, hidden)
+            )
+        return RedirectResponse(_jobs_redirect(hidden), status_code=303)
 
     @app.get("/inbound", response_class=HTMLResponse)
     async def inbound_page(request: Request) -> HTMLResponse:

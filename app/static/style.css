@@ -217,6 +217,64 @@ main {
   overflow-wrap: anywhere;
 }
 
+.job-current-url {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+  margin: 0.35rem 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.job-current-label {
+  color: var(--fg);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.job-current-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.job-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.35rem 0 0;
+}
+
+.job-progress {
+  flex: 1;
+  min-width: 0;
+  height: 0.5rem;
+  accent-color: var(--accent);
+}
+
+.job-progress-text {
+  color: var(--muted);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.jobs-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.55rem;
+}
+
+.jobs-toolbar form {
+  margin: 0;
+}
+
+.badge.job-hidden {
+  background: var(--neutral-bg);
+  color: var(--neutral-fg);
+}
+
 .job-actions {
   display: flex;
   flex-wrap: wrap;
@@ -351,9 +409,24 @@ main {
 .jobs-panel .job-url,
 .jobs-panel .job-meta,
 .jobs-panel .job-category,
-.jobs-panel .job-error {
+.jobs-panel .job-error,
+.jobs-panel .job-current-url,
+.jobs-panel .job-progress-row {
   margin-top: 0.25rem;
   font-size: 0.76rem;
+}
+
+.jobs-panel .job-progress-text {
+  font-size: 0.7rem;
+}
+
+.jobs-panel .jobs-toolbar {
+  margin-bottom: 0.45rem;
+}
+
+.jobs-panel .jobs-toolbar .button {
+  padding: 0.15rem 0.4rem;
+  font-size: 0.72rem;
 }
 
 .jobs-panel .job-meta,

@@ -1980,3 +1980,98 @@ def test_multi_url_recovery_skips_completed_items_and_resumes(
     assert done["total_bytes"] == 103 and done["completed_bytes"] == 103
     add_calls = [c for c in fake_aria2.calls if c["method"] == "aria2.addUri"]
     assert [call["params"][0] for call in add_calls] == [[second]]
+
+
+def test_hide_unhide_and_hide_finished_keep_job_rows(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    client = fake_aria2.client()
+    queue = JobQueue(cfg, client)
+    try:
+        done, _ = queue.enqueue("https://example.org/done.zip", title="Done")
+        pending, _ = queue.enqueue(
+            "https://example.org/pending.zip",
+            title="Pending",
+            platform="Amiga",
+            kind="collection",
+            group="01_Collections",
+        )
+        failed, _ = queue.enqueue("https://example.org/failed.zip", title="Failed")
+        with db.session_scope() as conn:
+            conn.execute(
+                "UPDATE jobs SET status = 'done', total_bytes = 100, completed_bytes = 100, "
+                "files = '[\"done.zip\"]', items = ? WHERE id = ?",
+                (
+                    json.dumps(
+                        [
+                            {
+                                "url": "https://example.org/done.zip",
+                                "gid": "g1",
+                                "status": "done",
+                                "total_bytes": 100,
+                                "completed_bytes": 100,
+                                "error": None,
+                                "files": ["done.zip"],
+                            }
+                        ]
+                    ),
+                    done["id"],
+                ),
+            )
+            conn.execute(
+                "UPDATE jobs SET status = 'done', category_status = 'pending' WHERE id = ?",
+                (pending["id"],),
+            )
+            conn.execute(
+                "UPDATE jobs SET status = 'failed' WHERE id = ?", (failed["id"],)
+            )
+
+        visible = queue.list_jobs()
+        assert {job["title"] for job in visible} == {"Done", "Pending", "Failed"}
+        assert next(job for job in visible if job["title"] == "Done")["hidden_at"] is None
+        assert next(job for job in visible if job["title"] == "Done")["items"][0]["url"] == (
+            "https://example.org/done.zip"
+        )
+
+        assert queue.hide(pending["id"]) is False
+        assert queue.hide(failed["id"]) is False
+        assert queue.hide(done["id"]) is True
+        assert queue.hide(done["id"]) is False
+        from app.inbound import _load_done_sources
+
+        assert "done.zip" in _load_done_sources()
+        hidden = queue.list_jobs(include_hidden=True)
+        assert len(hidden) == 3
+        hidden_done = next(job for job in hidden if job["id"] == done["id"])
+        assert hidden_done["hidden_at"] is not None
+        assert done["id"] not in {job["id"] for job in queue.list_jobs()}
+        with db.session_scope() as conn:
+            row = conn.execute(
+                "SELECT status, hidden_at FROM jobs WHERE id = ?", (done["id"],)
+            ).fetchone()
+        assert row["status"] == "done" and row["hidden_at"] is not None
+
+        assert queue.unhide(done["id"]) is True
+        assert queue.unhide(done["id"]) is False
+        assert done["id"] in {job["id"] for job in queue.list_jobs()}
+
+        with db.session_scope() as conn:
+            conn.execute(
+                "UPDATE jobs SET category_status = 'done' WHERE id = ?", (pending["id"],)
+            )
+        assert queue.hide_finished() == 2
+        remaining = queue.list_jobs()
+        assert [job["id"] for job in remaining] == [failed["id"]]
+        assert queue.hide_finished() == 0
+
+        duplicate, created = queue.enqueue("https://example.org/done.zip")
+        assert created is False and duplicate["id"] == done["id"]
+        forced, created_forced = queue.enqueue(
+            "https://example.org/done.zip", force=True
+        )
+        assert created_forced is True and forced["id"] != done["id"]
+        assert len(queue.list_jobs(include_hidden=True)) == 4
+    finally:
+        asyncio.run(client.aclose())

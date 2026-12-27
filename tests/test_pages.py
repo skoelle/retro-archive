@@ -2,6 +2,7 @@
 # Licensed under the MIT License. See LICENSE file in project root for details.
 from __future__ import annotations
 
+import json
 import time
 from urllib.parse import urlencode
 
@@ -1755,3 +1756,157 @@ def test_usb_filter_is_preserved_in_pagination(sample_client):
     search_second = client.get("/search", params={"usb": "on", "offset": 50})
     assert "&amp;usb=on" in search_second.text
     assert "Previous" in search_second.text
+
+
+def test_job_progress_bar_and_current_multi_url(sample_client):
+    client, _cfg, _fake = sample_client
+    queue = client.app.state.queue
+    multi, _ = queue.enqueue(
+        "https://example.org/a.zip",
+        title="Multi",
+        urls=[
+            "https://example.org/a.zip",
+            "https://example.org/b.zip",
+            "https://example.org/c.zip",
+        ],
+    )
+    waiting, _ = queue.enqueue("https://example.org/wait.zip", title="Waiting")
+    items = [
+        {
+            "url": "https://example.org/a.zip",
+            "gid": "g1",
+            "status": "done",
+            "total_bytes": 100,
+            "completed_bytes": 100,
+            "error": None,
+            "files": ["Multi/a.zip"],
+        },
+        {
+            "url": "https://example.org/b.zip",
+            "gid": "g2",
+            "status": "running",
+            "total_bytes": 100,
+            "completed_bytes": 50,
+            "error": None,
+            "files": [],
+        },
+        {
+            "url": "https://example.org/c.zip",
+            "gid": None,
+            "status": "queued",
+            "total_bytes": 0,
+            "completed_bytes": 0,
+            "error": None,
+            "files": [],
+        },
+    ]
+    with db.session_scope() as conn:
+        conn.execute(
+            "UPDATE jobs SET status = 'running', gid = 'g2', total_bytes = 200, "
+            "completed_bytes = 50, items = ? WHERE id = ?",
+            (json.dumps(items), multi["id"]),
+        )
+        conn.execute(
+            "UPDATE jobs SET status = 'running', gid = 'g3', total_bytes = 0, "
+            "completed_bytes = 0 WHERE id = ?",
+            (waiting["id"],),
+        )
+
+    page = client.get("/partials/jobs")
+    assert page.status_code == 200
+    assert '<progress class="job-progress" max="200" value="50"' in page.text
+    assert "50 B / 200 B (25%)" in page.text
+    assert "URL 2 of 3" in page.text
+    assert "https://example.org/b.zip" in page.text
+    assert "1 of 3 URLs done" in page.text
+    assert '<progress class="job-progress" aria-label="Download progress"></progress>' in page.text
+    assert "Waiting for download size" in page.text
+
+
+def test_hide_finished_and_restore_jobs_ui(sample_client):
+    client, cfg, _fake = sample_client
+    queue = client.app.state.queue
+    done, _ = queue.enqueue("https://example.org/done.zip", title="Done Job")
+    pending, _ = queue.enqueue(
+        "https://example.org/pending.zip",
+        title="Pending Job",
+        platform="Amiga",
+        kind="collection",
+        group="01_Collections",
+    )
+    failed, _ = queue.enqueue("https://example.org/failed.zip", title="Failed Job")
+    cfg.inbound_dir.mkdir(parents=True, exist_ok=True)
+    (cfg.inbound_dir / "done.zip").write_bytes(b"keep-done")
+    with db.session_scope() as conn:
+        conn.execute(
+            "UPDATE jobs SET status = 'done', files = '[\"done.zip\"]' WHERE id = ?",
+            (done["id"],),
+        )
+        conn.execute(
+            "UPDATE jobs SET status = 'done', category_status = 'pending' WHERE id = ?",
+            (pending["id"],),
+        )
+        conn.execute(
+            "UPDATE jobs SET status = 'failed', error = 'boom' WHERE id = ?",
+            (failed["id"],),
+        )
+
+    page = client.get("/")
+    assert "Hide finished" in page.text
+    assert "Show hidden" in page.text
+    assert f'action="/jobs/{done["id"]}/hide"' in page.text
+    assert "Pending Job" in page.text and "Failed Job" in page.text
+
+    hidden = client.post(
+        f"/jobs/{done['id']}/hide",
+        data={"show_hidden": ""},
+        headers={"HX-Request": "true"},
+    )
+    assert hidden.status_code == 200
+    assert "Done Job" not in hidden.text
+    assert "Pending Job" in hidden.text
+    assert (cfg.inbound_dir / "done.zip").read_bytes() == b"keep-done"
+    visible_ids = {job["id"] for job in queue.list_jobs()}
+    assert done["id"] not in visible_ids
+
+    shown = client.get("/partials/jobs", params={"show_hidden": 1})
+    assert shown.status_code == 200
+    assert "Done Job" in shown.text
+    assert "hidden" in shown.text
+    assert "Restore" in shown.text
+    assert "Back to visible jobs" in shown.text
+
+    restored = client.post(
+        f"/jobs/{done['id']}/unhide",
+        data={"show_hidden": "1"},
+        headers={"HX-Request": "true"},
+    )
+    assert restored.status_code == 200
+    assert "Done Job" in restored.text
+    assert "Restore" not in restored.text
+    assert "Done Job" in client.get("/").text
+
+    cleared = client.post(
+        "/jobs/hide-finished",
+        data={"show_hidden": ""},
+        headers={"HX-Request": "true"},
+    )
+    assert cleared.status_code == 200
+    assert "Done Job" not in cleared.text
+    assert "Pending Job" in cleared.text and "Failed Job" in cleared.text
+    assert "Pending Job" in client.get("/").text
+    assert "Done Job" in client.get("/partials/jobs", params={"show_hidden": 1}).text
+
+    redirect = client.post(
+        f"/jobs/{failed['id']}/hide", follow_redirects=False
+    )
+    assert redirect.status_code == 409
+    fallback = client.post("/jobs/hide-finished", follow_redirects=False)
+    assert fallback.status_code == 303
+    assert fallback.headers["location"] == "/#downloads"
+    hidden_view = client.post(
+        "/jobs/hide-finished",
+        data={"show_hidden": "1"},
+        follow_redirects=False,
+    )
+    assert hidden_view.headers["location"] == "/?show_hidden=1#downloads"
