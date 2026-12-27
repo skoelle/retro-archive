@@ -487,3 +487,265 @@ def test_entry_page_shows_pending_then_cached_contents(client, cfg, monkeypatch)
             break
         assert "Contents listing is being prepared" in page.text
     assert "track.mp3" in page.text and "1 item in this folder" in page.text
+
+
+def test_list_folder_filters_and_sorts_names_without_rescanning(tmp_path):
+    root = tmp_path / "archive"
+    folder = _entry(root)
+    for name in ("Alpha.zip", "beta.txt", "Gamma.adf", "delta.track"):
+        (folder / name).write_bytes(b"x")
+    (folder / "TrackFolder").mkdir()
+    (folder / "AnotherFolder").mkdir()
+    result = contents.list_folder(root, "01_Collections/Amiga/MediaDemo", q=" track ")
+    assert result["q"] == "track"
+    assert result["sort"] == "name"
+    assert result["folder_total"] == 6
+    assert result["total"] == 2
+    assert [item["name"] for item in result["items"]] == [
+        "TrackFolder",
+        "delta.track",
+    ]
+
+    descending = contents.list_folder(
+        root, "01_Collections/Amiga/MediaDemo", sort="name_desc"
+    )
+    assert descending["sort"] == "name_desc"
+    assert [item["name"] for item in descending["items"]] == [
+        "TrackFolder",
+        "AnotherFolder",
+        "Gamma.adf",
+        "delta.track",
+        "beta.txt",
+        "Alpha.zip",
+    ]
+    assert [item["name"] for item in descending["items"][:2]] == [
+        "TrackFolder",
+        "AnotherFolder",
+    ]
+
+    filtered_desc = contents.list_folder(
+        root, "01_Collections/Amiga/MediaDemo", q="A", sort="name_desc"
+    )
+    assert [item["name"] for item in filtered_desc["items"]] == [
+        "TrackFolder",
+        "AnotherFolder",
+        "Gamma.adf",
+        "delta.track",
+        "beta.txt",
+        "Alpha.zip",
+    ]
+
+    fallback = contents.list_folder(
+        root, "01_Collections/Amiga/MediaDemo", q="missing", sort="size"
+    )
+    assert fallback["sort"] == "name"
+    assert fallback["total"] == 0 and fallback["folder_total"] == 6
+    assert fallback["items"] == []
+
+    long_query = contents.list_folder(
+        root, "01_Collections/Amiga/MediaDemo", q="x" * 250
+    )
+    assert len(long_query["q"]) == contents.CONTENTS_QUERY_MAX_LENGTH
+
+
+def test_folder_cache_reuses_scan_for_filters_and_sorts(tmp_path, monkeypatch):
+    root = tmp_path / "archive"
+    folder = _entry(root)
+    (folder / "alpha.zip").write_bytes(b"a")
+    (folder / "beta.zip").write_bytes(b"b")
+    calls: list[Path] = []
+    original = contents._scan_entries
+
+    def counted(path: Path):
+        calls.append(path)
+        return original(path)
+
+    monkeypatch.setattr(contents, "_scan_entries", counted)
+    cache = contents.FolderContentsCache(scan_timeout=1.0)
+
+    async def scenario():
+        try:
+            first = await cache.list_folder(
+                root, "01_Collections/Amiga/MediaDemo", q="alpha"
+            )
+            second = await cache.list_folder(
+                root, "01_Collections/Amiga/MediaDemo", sort="name_desc"
+            )
+            assert [item["name"] for item in first["items"]] == ["alpha.zip"]
+            assert [item["name"] for item in second["items"]] == [
+                "beta.zip",
+                "alpha.zip",
+            ]
+            assert len(calls) == 1
+        finally:
+            await cache.aclose()
+
+    asyncio.run(scenario())
+
+
+def test_resolve_file_allows_regular_files_and_rejects_hidden(tmp_path):
+    root = tmp_path / "archive"
+    folder = _entry(root)
+    _populate(folder)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("outside", encoding="utf-8")
+    (folder / "linked.txt").symlink_to(outside)
+
+    path, mime, kind, relative = contents.resolve_file(
+        root, "01_Collections/Amiga/MediaDemo", "readme.txt"
+    )
+    assert path == folder / "readme.txt"
+    assert mime == "" and kind == "" and relative == "readme.txt"
+    _, mime, kind, _ = contents.resolve_file(
+        root, "01_Collections/Amiga/MediaDemo", "track.mp3"
+    )
+    assert mime == "audio/mpeg" and kind == "audio"
+
+    with pytest.raises(contents.ContentsValidationError):
+        contents.resolve_file(root, "01_Collections/Amiga/MediaDemo", "../meta.yaml")
+    with pytest.raises(contents.ContentsValidationError):
+        contents.resolve_file(root, "01_Collections/Amiga/MediaDemo", "linked.txt")
+    with pytest.raises(contents.ContentsValidationError):
+        contents.resolve_file(root, "01_Collections/Amiga/MediaDemo", "meta.yaml")
+    with pytest.raises(contents.ContentsValidationError):
+        contents.resolve_file(root, "01_Collections/Amiga/MediaDemo", "@eaDir/ignored.mp3")
+    with pytest.raises(contents.ContentsNotFound):
+        contents.resolve_file(root, "01_Collections/Amiga/MediaDemo", "missing.txt")
+    with pytest.raises(contents.ContentsNotFound):
+        contents.resolve_file(root, "01_Collections/Amiga/MediaDemo", "Disc")
+
+
+def test_archive_download_serves_any_safe_file_as_attachment(client, cfg):
+    rel = "01_Collections/Amiga/MediaDemo"
+    folder = _entry(cfg.archive_root, rel)
+    _populate(folder)
+    outside = cfg.archive_root.parent / "outside.txt"
+    outside.write_text("outside", encoding="utf-8")
+    (folder / "linked.txt").symlink_to(outside)
+
+    download = client.get(
+        "/archive/download", params={"path": rel, "file": "readme.txt"}
+    )
+    assert download.status_code == 200
+    assert download.content == b"notes"
+    assert download.headers["content-type"] == "application/octet-stream"
+    assert download.headers["content-disposition"].startswith("attachment;")
+    assert download.headers["x-content-type-options"] == "nosniff"
+    assert download.headers["cache-control"] == "private, max-age=3600"
+
+    head = client.head(
+        "/archive/download", params={"path": rel, "file": "readme.txt"}
+    )
+    assert head.status_code == 200
+
+    nested = client.get(
+        "/archive/download", params={"path": rel, "file": "Disc/nested.ogg"}
+    )
+    assert nested.status_code == 200
+    assert nested.content == b"OggS"
+
+    assert (
+        client.get(
+            "/archive/download", params={"path": rel, "file": "../meta.yaml"}
+        ).status_code
+        == 400
+    )
+    assert (
+        client.get(
+            "/archive/download", params={"path": rel, "file": "linked.txt"}
+        ).status_code
+        == 400
+    )
+    assert (
+        client.get(
+            "/archive/download", params={"path": rel, "file": "@eaDir/ignored.mp3"}
+        ).status_code
+        == 400
+    )
+    assert (
+        client.get(
+            "/archive/download", params={"path": rel, "file": "missing.txt"}
+        ).status_code
+        == 404
+    )
+    assert (
+        client.get(
+            "/archive/download", params={"path": rel, "file": "Disc"}
+        ).status_code
+        == 404
+    )
+
+
+def test_entry_contents_filter_sort_toolbar_and_partial(client, cfg):
+    rel = "01_Collections/Amiga/MediaDemo"
+    folder = _entry(cfg.archive_root, rel)
+    _populate(folder)
+
+    page = client.get(
+        "/archive/entry",
+        params={
+            "path": rel,
+            "contents_q": "track",
+            "contents_sort": "name_desc",
+            "return_to": "/search?q=media",
+        },
+    )
+    assert page.status_code == 200
+    assert "Filter this folder" in page.text
+    assert "track.mp3" in page.text
+    assert "readme.txt" not in page.text
+    assert 'value="name_desc" selected' in page.text
+    assert "Clear" in page.text
+    assert "/archive/download?path=01_Collections/Amiga/MediaDemo&amp;file=track.mp3" in page.text
+
+    partial = client.get(
+        "/partials/archive/contents",
+        params={
+            "path": rel,
+            "contents_q": "track",
+            "contents_sort": "name_desc",
+            "return_to": "/search?q=media",
+        },
+    )
+    assert partial.status_code == 200
+    assert "track.mp3" in partial.text
+    assert "readme.txt" not in partial.text
+    assert "<html" not in partial.text
+    replace_url = partial.headers["hx-replace-url"]
+    assert replace_url.startswith("/archive/entry?path=")
+    assert "contents_q=track" in replace_url
+    assert "contents_sort=name_desc" in replace_url
+    assert "return_to=" in replace_url
+
+    pushed = client.get(
+        "/partials/archive/contents",
+        params={"path": rel, "contents_offset": 1, "history": "push"},
+    )
+    assert pushed.status_code == 200
+    assert "contents_offset=1" in pushed.headers["hx-push-url"]
+
+    empty = client.get(
+        "/partials/archive/contents", params={"path": rel, "contents_q": "missing"}
+    )
+    assert empty.status_code == 200
+    assert "No files or folders match" in empty.text
+    assert "0 of 4 items" in empty.text
+
+
+def test_entry_contents_pager_keeps_filter_and_sort(client, cfg):
+    rel = "01_Collections/Amiga/MediaDemo"
+    folder = _entry(cfg.archive_root, rel)
+    for index in range(105):
+        (folder / f"demo-{index:03d}.adf").write_bytes(b"x")
+    (folder / "other.txt").write_bytes(b"x")
+
+    page = client.get(
+        "/archive/entry",
+        params={"path": rel, "contents_q": "demo", "contents_sort": "name_desc"},
+    )
+    assert page.status_code == 200
+    assert "105 of 106 items" in page.text
+    assert "contents_offset=100" in page.text
+    assert "contents_q=demo" in page.text
+    assert "contents_sort=name_desc" in page.text
+    assert "history=push" in page.text

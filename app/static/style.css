@@ -1789,6 +1789,64 @@ footer .build-info {
   overflow-wrap: anywhere;
 }
 
+.contents-toolbar {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.55rem 0.75rem;
+  align-items: end;
+  margin: 0 0 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--bg);
+}
+
+@media (min-width: 640px) {
+  .contents-toolbar {
+    grid-template-columns: minmax(0, 1fr) minmax(12rem, auto) auto;
+  }
+}
+
+.contents-toolbar label {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.contents-toolbar input[type="search"],
+.contents-toolbar select {
+  width: 100%;
+  min-width: 0;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+  background: var(--card);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 400;
+}
+
+.contents-toolbar input[type="search"]:focus-visible,
+.contents-toolbar select:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.contents-clear {
+  justify-self: start;
+  white-space: nowrap;
+}
+
+.content-download {
+  flex: none;
+  white-space: nowrap;
+}
+
 .media-panel {
   margin: 0 0 1rem;
   padding: 0.75rem;

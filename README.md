@@ -404,9 +404,14 @@ The entry **Contents** section is a read-only browser of the entry folder: direc
 are navigable with breadcrumbs, files show sizes, and only `.DS_Store`, `@eaDir`,
 `#recycle`, `meta.yaml` and symlinks are hidden. Names starting with `_` or `.` (for
 example `_Soundtrack/_bonus.mp3`) remain browsable and playable when allowlisted.
-Listings scan names/types without per-file `stat` and fetch sizes only for the visible
-page. A disposable in-memory cache keyed by directory identity/mtime/size makes repeat
-views fast; large folders are scanned in a background thread with a short wait, showing
+Use **Filter this folder** for live case-insensitive name filtering and **Sort** for
+folders-first A–Z or Z–A order; filter, sort and page stay in the URL, and the filter
+works on the cached folder scan without re-reading the disk. Every file has a
+**Download** action (served as an attachment); allowlisted audio/video files open an
+inline player when you click their name. Listings scan names/types without per-file
+`stat` and fetch sizes only for the visible page. A disposable in-memory cache keyed by
+directory identity/mtime/size makes repeat views fast; large folders are scanned in a
+background thread with a short wait, showing
 `Contents listing is being prepared for this large folder; try again shortly.` until the
 next attempt uses the cached listing. Browsers without a plugin cannot play every media
 codec (for example some `.mkv` files); use the **Open media** or **Download** links in

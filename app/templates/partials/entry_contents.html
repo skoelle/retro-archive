@@ -1,0 +1,72 @@
+{% set return_param = ('&return_to=' ~ (return_to | urlencode)) if return_to else '' %}
+{% set q_param = ('&contents_q=' ~ (contents_q | urlencode)) if contents_q else '' %}
+{% set sort_param = ('&contents_sort=' ~ (contents_sort | urlencode)) if contents_sort and contents_sort != 'name' else '' %}
+{% set state_query = q_param ~ sort_param %}
+{% set offset_param = ('&contents_offset=' ~ contents_offset) if contents_offset else '' %}
+{% if contents_pending %}
+<p class="flash success" role="status">{{ contents_error }}</p>
+{% elif contents_error %}
+<p class="flash error" role="alert">{{ contents_error }}</p>
+{% endif %}
+{% if contents %}
+{% if contents["items"] %}
+<ul class="entry-content-list">
+  {% for item in contents["items"] %}
+  <li>
+    {% if item.is_dir %}
+    <span class="badge content-folder">folder</span>
+    <a href="/archive/entry?path={{ entry.path | urlencode }}&amp;subdir={{ item.relative_path | urlencode }}{{ state_query }}{{ return_param }}#contents">{{ item.name }}</a>
+    {% elif item.media_kind %}
+    <span class="badge content-media">{{ item.media_kind }}</span>
+    <a href="/archive/entry?path={{ entry.path | urlencode }}{% if contents.subdir %}&amp;subdir={{ contents.subdir | urlencode }}{% endif %}&amp;file={{ item.relative_path | urlencode }}{{ offset_param }}{{ state_query }}{{ return_param }}#contents">{{ item.name }}</a>
+    <span class="content-size">{{ item.size_bytes | human_bytes }}</span>
+    <a class="button secondary small content-download" href="/archive/download?path={{ entry.path | urlencode }}&amp;file={{ item.relative_path | urlencode }}" download="{{ item.name }}">Download</a>
+    {% else %}
+    <span class="badge content-file">file</span>
+    <a class="content-name" href="/archive/download?path={{ entry.path | urlencode }}&amp;file={{ item.relative_path | urlencode }}" download="{{ item.name }}">{{ item.name }}</a>
+    <span class="content-size">{{ item.size_bytes | human_bytes }}</span>
+    <a class="button secondary small content-download" href="/archive/download?path={{ entry.path | urlencode }}&amp;file={{ item.relative_path | urlencode }}" download="{{ item.name }}">Download</a>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="empty">
+  {% if contents_q %}No files or folders match &ldquo;{{ contents_q }}&rdquo;.
+  {% else %}This folder is empty.{% endif %}
+</p>
+{% endif %}
+{% set prev_offset = [contents.offset - contents.limit, 0]|max %}
+{% set next_offset = contents.offset + contents.limit %}
+{% if contents.offset > 0 or contents.offset + contents["items"]|length < contents.total %}
+<nav class="pager" aria-label="Entry contents pages">
+  {% if contents.offset > 0 %}
+  {% set prev_url = "/archive/entry?path=" ~ (entry.path | urlencode) ~ ("&subdir=" ~ (contents.subdir | urlencode) if contents.subdir else "") ~ "&contents_offset=" ~ prev_offset ~ state_query ~ return_param ~ "#contents" %}
+  {% set prev_partial = "/partials/archive/contents?path=" ~ (entry.path | urlencode) ~ ("&subdir=" ~ (contents.subdir | urlencode) if contents.subdir else "") ~ "&contents_offset=" ~ prev_offset ~ state_query ~ return_param ~ "&history=push" %}
+  <a
+    class="button secondary"
+    href="{{ prev_url }}"
+    hx-get="{{ prev_partial }}"
+    hx-target="#contents-results"
+    hx-swap="innerHTML"
+  >Previous</a>
+  {% endif %}
+  {% if contents.offset + contents["items"]|length < contents.total %}
+  {% set next_url = "/archive/entry?path=" ~ (entry.path | urlencode) ~ ("&subdir=" ~ (contents.subdir | urlencode) if contents.subdir else "") ~ "&contents_offset=" ~ next_offset ~ state_query ~ return_param ~ "#contents" %}
+  {% set next_partial = "/partials/archive/contents?path=" ~ (entry.path | urlencode) ~ ("&subdir=" ~ (contents.subdir | urlencode) if contents.subdir else "") ~ "&contents_offset=" ~ next_offset ~ state_query ~ return_param ~ "&history=push" %}
+  <a
+    class="button secondary"
+    href="{{ next_url }}"
+    hx-get="{{ next_partial }}"
+    hx-target="#contents-results"
+    hx-swap="innerHTML"
+  >Next</a>
+  {% endif %}
+</nav>
+{% endif %}
+<p class="muted">
+  {% if contents_q %}{{ contents.total }} of {{ contents.folder_total }} item{{ '' if contents.folder_total == 1 else 's' }} matching &ldquo;{{ contents_q }}&rdquo;
+  {% else %}{{ contents.total }} item{{ '' if contents.total == 1 else 's' }} in this folder{% endif %}
+  ({{ contents.limit }} per page).
+</p>
+{% endif %}

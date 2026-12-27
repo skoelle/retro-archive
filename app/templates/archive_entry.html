@@ -2,6 +2,9 @@
 
 {% block content %}
 {% set return_query = ('&return_to=' ~ (return_to | urlencode)) if return_to else '' %}
+{% set contents_q_param = ('&contents_q=' ~ (contents_q | urlencode)) if contents_q else '' %}
+{% set contents_sort_param = ('&contents_sort=' ~ (contents_sort | urlencode)) if contents_sort and contents_sort != 'name' else '' %}
+{% set contents_state_query = contents_q_param ~ contents_sort_param %}
 <section class="intro">
   <p class="back-link"><a href="{{ back_url }}">&larr; {{ back_label }}</a></p>
   {% if entry %}
@@ -69,24 +72,67 @@
 </section>
 
 <section class="entry-contents card" id="contents" aria-labelledby="contents-heading">
-  {% if contents_pending %}
-  <p class="flash success" role="status">{{ contents_error }}</p>
-  {% elif contents_error %}
-  <p class="flash error" role="alert">{{ contents_error }}</p>
-  {% endif %}
-  {% if contents %}
   <div class="section-head">
     <div>
       <h2 id="contents-heading">Contents</h2>
-      <p class="backfill-note">Read-only listing of files in this entry folder. Media files can be played in the browser.</p>
+      <p class="backfill-note">Read-only listing of files in this entry folder. Media files can be played in the browser; other files can be downloaded.</p>
     </div>
   </div>
+  {% if contents %}
   <p class="content-breadcrumb">
-    <a href="/archive/entry?path={{ entry.path | urlencode }}{{ return_query }}#contents">{{ contents.folder_name }}</a>
+    <a href="/archive/entry?path={{ entry.path | urlencode }}{{ contents_state_query }}{{ return_query }}#contents">{{ contents.folder_name }}</a>
     {% for crumb in contents.breadcrumbs %}
-    / <a href="/archive/entry?path={{ entry.path | urlencode }}&amp;subdir={{ crumb.path | urlencode }}{{ return_query }}#contents">{{ crumb.name }}</a>
+    / <a href="/archive/entry?path={{ entry.path | urlencode }}&amp;subdir={{ crumb.path | urlencode }}{{ contents_state_query }}{{ return_query }}#contents">{{ crumb.name }}</a>
     {% endfor %}
   </p>
+  {% if contents.folder_total > 0 %}
+  <form
+    class="contents-toolbar"
+    id="contents-toolbar"
+    method="get"
+    action="/archive/entry"
+    hx-get="/partials/archive/contents"
+    hx-target="#contents-results"
+    hx-swap="innerHTML"
+  >
+    <input type="hidden" name="path" value="{{ entry.path }}">
+    {% if contents.subdir %}<input type="hidden" name="subdir" value="{{ contents.subdir }}">{% endif %}
+    {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
+    <label class="contents-filter">
+      <span>Filter this folder</span>
+      <input
+        type="search"
+        name="contents_q"
+        value="{{ contents_q }}"
+        maxlength="200"
+        placeholder="Filename..."
+        autocomplete="off"
+        hx-get="/partials/archive/contents"
+        hx-trigger="input changed delay:250ms, search"
+        hx-target="#contents-results"
+        hx-swap="innerHTML"
+        hx-include="#contents-toolbar"
+      >
+    </label>
+    <label class="contents-sort">
+      <span>Sort</span>
+      <select
+        name="contents_sort"
+        hx-get="/partials/archive/contents"
+        hx-trigger="change"
+        hx-target="#contents-results"
+        hx-swap="innerHTML"
+        hx-include="#contents-toolbar"
+      >
+        <option value="name" {% if contents_sort == "name" %}selected{% endif %}>Folders first, A&ndash;Z</option>
+        <option value="name_desc" {% if contents_sort == "name_desc" %}selected{% endif %}>Folders first, Z&ndash;A</option>
+      </select>
+    </label>
+    {% if contents_q or contents_sort != "name" %}
+    <a class="button secondary small contents-clear" href="/archive/entry?path={{ entry.path | urlencode }}{% if contents.subdir %}&amp;subdir={{ contents.subdir | urlencode }}{% endif %}{{ return_query }}#contents">Clear</a>
+    {% endif %}
+  </form>
+  {% endif %}
   {% if media_preview %}
   <div class="media-panel" aria-label="Media preview">
     <p class="media-name">{{ media_preview.name }}</p>
@@ -97,55 +143,17 @@
     {% endif %}
     <p class="media-actions">
       <a href="/archive/file?path={{ entry.path | urlencode }}&amp;file={{ media_preview.relative_path | urlencode }}" target="_blank" rel="noopener">Open media</a>
-      <a href="/archive/file?path={{ entry.path | urlencode }}&amp;file={{ media_preview.relative_path | urlencode }}" download="{{ media_preview.name }}">Download</a>
+      <a href="/archive/download?path={{ entry.path | urlencode }}&amp;file={{ media_preview.relative_path | urlencode }}" download="{{ media_preview.name }}">Download</a>
     </p>
     {% if media_preview.media_kind == "video" %}
     <p class="muted">Video playback depends on your browser's codec support; use Open media or Download if it does not play.</p>
     {% endif %}
   </div>
   {% endif %}
-  {% if contents["items"] %}
-  <ul class="entry-content-list">
-    {% for item in contents["items"] %}
-    <li>
-      {% if item.is_dir %}
-      <span class="badge content-folder">folder</span>
-      <a href="/archive/entry?path={{ entry.path | urlencode }}&amp;subdir={{ item.relative_path | urlencode }}{{ return_query }}#contents">{{ item.name }}</a>
-      {% elif item.media_kind %}
-      <span class="badge content-media">{{ item.media_kind }}</span>
-      <a href="/archive/entry?path={{ entry.path | urlencode }}{% if contents.subdir %}&amp;subdir={{ contents.subdir | urlencode }}{% endif %}&amp;file={{ item.relative_path | urlencode }}{{ return_query }}#contents">{{ item.name }}</a>
-      <span class="content-size">{{ item.size_bytes | human_bytes }}</span>
-      {% else %}
-      <span class="badge content-file">file</span>
-      <span class="content-name">{{ item.name }}</span>
-      <span class="content-size">{{ item.size_bytes | human_bytes }}</span>
-      {% endif %}
-    </li>
-    {% endfor %}
-  </ul>
-  {% else %}
-  <p class="empty">This folder is empty.</p>
   {% endif %}
-  {% set prev_offset = [contents.offset - contents.limit, 0]|max %}
-  {% set next_offset = contents.offset + contents.limit %}
-  {% if contents.offset > 0 or contents.offset + contents["items"]|length < contents.total %}
-  <nav class="pager" aria-label="Entry contents pages">
-    {% if contents.offset > 0 %}
-    <a
-      class="button secondary"
-      href="/archive/entry?path={{ entry.path | urlencode }}{% if contents.subdir %}&amp;subdir={{ contents.subdir | urlencode }}{% endif %}&amp;contents_offset={{ prev_offset }}{{ return_query }}#contents"
-    >Previous</a>
-    {% endif %}
-    {% if contents.offset + contents["items"]|length < contents.total %}
-    <a
-      class="button secondary"
-      href="/archive/entry?path={{ entry.path | urlencode }}{% if contents.subdir %}&amp;subdir={{ contents.subdir | urlencode }}{% endif %}&amp;contents_offset={{ next_offset }}{{ return_query }}#contents"
-    >Next</a>
-    {% endif %}
-  </nav>
-  {% endif %}
-  <p class="muted">{{ contents.total }} item{{ '' if contents.total == 1 else 's' }} in this folder ({{ contents.limit }} per page).</p>
-  {% endif %}
+  <div id="contents-results">
+    {% include "partials/entry_contents.html" %}
+  </div>
 </section>
 
 <section class="guide-panel card" id="guide" aria-labelledby="guide-heading">

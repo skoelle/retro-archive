@@ -345,10 +345,14 @@ async def _entry_detail_context(
     error: str | None = None,
     subdir: str = "",
     contents_offset: int = 0,
+    contents_q: str = "",
+    contents_sort: str = "name",
     file: str = "",
     return_to: str = "",
 ) -> tuple[dict[str, object], int]:
     clean_return = _clean_return_to(return_to)
+    clean_contents_q = contents.normalize_query(contents_q)
+    clean_contents_sort = contents.normalize_sort(contents_sort)
     entry: dict[str, Any] | None = None
     guide: dict[str, Any] | None = None
     error_message = error
@@ -369,7 +373,12 @@ async def _entry_detail_context(
     if entry is not None:
         try:
             contents_data = await cache.list_folder(
-                cfg.archive_root, path, subdir=subdir, offset=contents_offset
+                cfg.archive_root,
+                path,
+                subdir=subdir,
+                offset=contents_offset,
+                q=clean_contents_q,
+                sort=clean_contents_sort,
             )
         except contents.ContentsPending as exc:
             contents_error = str(exc)
@@ -400,6 +409,8 @@ async def _entry_detail_context(
         "contents_offset": (
             contents_data["offset"] if contents_data is not None else max(contents_offset, 0)
         ),
+        "contents_q": clean_contents_q,
+        "contents_sort": clean_contents_sort,
         "media_preview": media_preview,
         "guide": guide,
         "guide_preview": preview,
@@ -414,6 +425,32 @@ async def _entry_detail_context(
         "logo_catalog": _logo_catalog(cfg),
     }
     return context, status
+
+
+def _entry_contents_url(
+    *,
+    path: str,
+    subdir: str = "",
+    contents_q: str = "",
+    contents_sort: str = "name",
+    contents_offset: int = 0,
+    return_to: str = "",
+) -> str:
+    params: list[tuple[str, str]] = [("path", path)]
+    if subdir:
+        params.append(("subdir", subdir))
+    clean_q = contents.normalize_query(contents_q)
+    if clean_q:
+        params.append(("contents_q", clean_q))
+    clean_sort = contents.normalize_sort(contents_sort)
+    if clean_sort != "name":
+        params.append(("contents_sort", clean_sort))
+    if contents_offset > 0:
+        params.append(("contents_offset", str(contents_offset)))
+    clean_return = _clean_return_to(return_to)
+    if clean_return:
+        params.append(("return_to", clean_return))
+    return "/archive/entry?" + urlencode(params) + "#contents"
 
 
 def _form_bool(value: str) -> bool:
@@ -926,6 +963,8 @@ def create_app(
         subdir: str = "",
         file: str = "",
         contents_offset: int = 0,
+        contents_q: str = "",
+        contents_sort: str = "name",
         return_to: str = "",
     ) -> HTMLResponse:
         cfg = request.app.state.settings
@@ -937,11 +976,52 @@ def create_app(
             updated=bool(updated),
             subdir=subdir,
             contents_offset=contents_offset,
+            contents_q=contents_q,
+            contents_sort=contents_sort,
             file=file,
             return_to=return_to,
         )
         return templates.TemplateResponse(
             request, "archive_entry.html", context, status_code=status
+        )
+
+    @app.get("/partials/archive/contents", response_class=HTMLResponse)
+    async def archive_contents_partial(
+        request: Request,
+        path: str = "",
+        subdir: str = "",
+        contents_offset: int = 0,
+        contents_q: str = "",
+        contents_sort: str = "name",
+        return_to: str = "",
+        history: str = "",
+    ) -> HTMLResponse:
+        cfg = request.app.state.settings
+        context, status = await _entry_detail_context(
+            cfg,
+            path,
+            cache=request.app.state.contents_cache,
+            subdir=subdir,
+            contents_offset=contents_offset,
+            contents_q=contents_q,
+            contents_sort=contents_sort,
+            return_to=return_to,
+        )
+        canonical = _entry_contents_url(
+            path=path,
+            subdir=subdir,
+            contents_q=str(context["contents_q"]),
+            contents_sort=str(context["contents_sort"]),
+            contents_offset=int(context["contents_offset"]),
+            return_to=return_to,
+        )
+        header = "HX-Push-Url" if history == "push" else "HX-Replace-Url"
+        return templates.TemplateResponse(
+            request,
+            "partials/entry_contents.html",
+            context,
+            status_code=status,
+            headers={header: canonical},
         )
 
     @app.api_route("/archive/file", methods=["GET", "HEAD"])
@@ -967,6 +1047,33 @@ def create_app(
             media_type=mime,
             filename=target.name,
             content_disposition_type="inline",
+            headers={
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "private, max-age=3600",
+            },
+        )
+
+    @app.api_route("/archive/download", methods=["GET", "HEAD"])
+    async def archive_download_file(
+        request: Request, path: str = "", file: str = ""
+    ) -> FileResponse:
+        cfg = request.app.state.settings
+        try:
+            target, _mime, _kind, _relative = contents.resolve_file(
+                cfg.archive_root, path, file
+            )
+        except contents.ContentsNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except contents.ContentsValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except contents.ContentsError as exc:
+            log.warning("could not resolve download file %s: %s", file, exc)
+            raise HTTPException(status_code=500, detail="file unavailable") from exc
+        return FileResponse(
+            target,
+            media_type="application/octet-stream",
+            filename=target.name,
+            content_disposition_type="attachment",
             headers={
                 "X-Content-Type-Options": "nosniff",
                 "Cache-Control": "private, max-age=3600",

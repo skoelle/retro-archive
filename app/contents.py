@@ -18,6 +18,8 @@ CONTENTS_LIMIT = 100
 MAX_CONTENTS_LIMIT = 200
 CONTENTS_SCAN_TIMEOUT = 2.0
 CONTENTS_CACHE_MAX_FOLDERS = 32
+CONTENTS_QUERY_MAX_LENGTH = 200
+CONTENTS_SORTS = ("name", "name_desc")
 HIDDEN_CONTENT_NAMES = frozenset({"meta.yaml", ".DS_Store", "@eaDir", "#recycle"})
 
 MEDIA_TYPES: dict[str, tuple[str, str]] = {
@@ -56,6 +58,18 @@ class ContentsUnsupported(ContentsError):
 
 class ContentsPending(ContentsError):
     """A large folder listing is still being scanned in the background."""
+
+
+def normalize_query(value: object) -> str:
+    """Normalize the folder-name filter to a bounded stripped string."""
+    text = value.strip() if isinstance(value, str) else ""
+    return text[:CONTENTS_QUERY_MAX_LENGTH]
+
+
+def normalize_sort(value: object) -> str:
+    """Return a supported contents sort mode, falling back to name ascending."""
+    text = value.strip().lower() if isinstance(value, str) else ""
+    return text if text in CONTENTS_SORTS else "name"
 
 
 def _bounded_int(
@@ -139,17 +153,48 @@ def _scan_entries(folder: Path) -> tuple[tuple[str, bool], ...]:
     return tuple(entries)
 
 
+def _filter_and_sort_entries(
+    entries: tuple[tuple[str, bool], ...],
+    query: str,
+    sort: str,
+) -> tuple[tuple[str, bool], ...]:
+    if query:
+        needle = query.casefold()
+        selected = tuple(item for item in entries if needle in item[0].casefold())
+    else:
+        selected = entries
+    if sort != "name_desc":
+        return selected
+    directories = sorted(
+        (item for item in selected if item[1]),
+        key=lambda item: (item[0].casefold(), item[0]),
+        reverse=True,
+    )
+    files = sorted(
+        (item for item in selected if not item[1]),
+        key=lambda item: (item[0].casefold(), item[0]),
+        reverse=True,
+    )
+    return tuple((*directories, *files))
+
+
 def _build_page(
     folder: Path,
     current: Path,
     entries: tuple[tuple[str, bool], ...],
     limit: int,
     offset: int,
+    *,
+    query: str = "",
+    sort: str = "name",
 ) -> dict[str, Any]:
     """Build one page; only selected page entries are stat-ed for sizes."""
+    query = normalize_query(query)
+    sort = normalize_sort(sort)
+    filtered = _filter_and_sort_entries(entries, query, sort)
     items: list[dict[str, Any]] = []
     relative_parts = current.relative_to(folder).parts
-    for name, is_dir in entries[offset : offset + limit]:
+    for name, is_dir in filtered[offset : offset + limit]:
         if is_dir:
             size = 0
             mime = ""
@@ -187,7 +232,10 @@ def _build_page(
         "subdir": "/".join(relative_parts),
         "breadcrumbs": breadcrumbs,
         "items": items,
-        "total": len(entries),
+        "total": len(filtered),
+        "folder_total": len(entries),
+        "q": query,
+        "sort": sort,
         "limit": limit,
         "offset": offset,
     }
@@ -210,6 +258,8 @@ def list_folder(
     subdir: str = "",
     limit: int = CONTENTS_LIMIT,
     offset: int = 0,
+    q: str = "",
+    sort: str = "name",
 ) -> dict[str, Any]:
     """List direct children of one entry folder (or a subfolder inside it)."""
     limit = _bounded_int(limit, CONTENTS_LIMIT, 1, MAX_CONTENTS_LIMIT)
@@ -217,7 +267,9 @@ def list_folder(
     folder = _entry_folder(archive_root, entry_path)
     current = _resolve_subdir(folder, subdir)
     entries = _scan_entries(current)
-    return _build_page(folder, current, entries, limit, offset)
+    return _build_page(
+        folder, current, entries, limit, offset, query=q, sort=sort
+    )
 
 
 class FolderContentsCache:
@@ -286,6 +338,8 @@ class FolderContentsCache:
         subdir: str = "",
         limit: int = CONTENTS_LIMIT,
         offset: int = 0,
+        q: str = "",
+        sort: str = "name",
     ) -> dict[str, Any]:
         limit = _bounded_int(limit, CONTENTS_LIMIT, 1, MAX_CONTENTS_LIMIT)
         offset = _bounded_int(offset, 0, 0)
@@ -296,7 +350,9 @@ class FolderContentsCache:
         cached = self._cache.get(key)
         if cached is not None and cached[0] == signature:
             self._cache.move_to_end(key)
-            return _build_page(folder, current, cached[1], limit, offset)
+            return _build_page(
+                folder, current, cached[1], limit, offset, query=q, sort=sort
+            )
         pending = self._pending.get(key)
         if pending is not None and pending[0] == signature:
             task = pending[1]
@@ -318,7 +374,9 @@ class FolderContentsCache:
             raise
         except Exception as exc:  # noqa: BLE001
             raise ContentsError("folder contents could not be read") from exc
-        return _build_page(folder, current, entries, limit, offset)
+        return _build_page(
+            folder, current, entries, limit, offset, query=q, sort=sort
+        )
 
     async def aclose(self) -> None:
         tasks = [task for _, task in self._pending.values() if not task.done()]
@@ -330,10 +388,10 @@ class FolderContentsCache:
         self._cache.clear()
 
 
-def resolve_media_file(
+def resolve_file(
     archive_root: Path, entry_path: str, relative_file: str
 ) -> tuple[Path, str, str, str]:
-    """Resolve one allowlisted media file inside an entry without following symlinks."""
+    """Resolve one regular file inside an entry without following symlinks."""
     folder = _entry_folder(archive_root, entry_path)
     if not isinstance(relative_file, str) or not relative_file:
         raise ContentsValidationError("invalid file path")
@@ -361,7 +419,17 @@ def resolve_media_file(
     if current.name in HIDDEN_CONTENT_NAMES:
         raise ContentsValidationError("invalid file path")
     media = media_info(current.name)
-    if media is None:
-        raise ContentsUnsupported("unsupported media type")
+    mime = media[0] if media else ""
+    kind = media[1] if media else ""
     relative = current.relative_to(folder).as_posix()
-    return current, media[0], media[1], relative
+    return current, mime, kind, relative
+
+
+def resolve_media_file(
+    archive_root: Path, entry_path: str, relative_file: str
+) -> tuple[Path, str, str, str]:
+    """Resolve one allowlisted media file inside an entry without following symlinks."""
+    path, mime, kind, relative = resolve_file(archive_root, entry_path, relative_file)
+    if not kind:
+        raise ContentsUnsupported("unsupported media type")
+    return path, mime, kind, relative
