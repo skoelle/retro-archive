@@ -10,7 +10,7 @@ index can be rebuilt from the tree at any time.
 The archive can be presented as one merged tree across a local root (`Local`) and an
 optional cloud root (`Cloud`, for example a Dropbox-synced directory). Entry folders can
 be moved between the two locations with a real filesystem move; both roots must be on the
-same filesystem so the move is an atomic rename.
+same filesystem and inside one parent Docker bind mount so the move is an atomic rename.
 
 Normative behavior lives in `SPEC.md`, project status and decisions in `PLAN.md`.
 
@@ -25,8 +25,8 @@ docker compose up -d
 
 The UI and API listen on port `8049`; `GET /healthz` returns `{"status": "ok"}`.
 `docker-compose.example.yml` is a template only; the real `docker-compose.yml` is not
-part of the repository. The example includes an `aria2` sidecar that shares the
-`/archive` volume with the app. Use a dedicated aria2 instance exclusively for
+part of the repository. The example includes an `aria2` sidecar that mounts the local
+archive root at the same container path as the app (not the cloud root). Use a dedicated aria2 instance exclusively for
 retro-archive: on worker startup, all active/waiting aria2 downloads that do not belong
 to one of its queued or running jobs are forcibly removed. Never point `ARIA2_RPC_URL`
 at an aria2 shared with other clients or downloads.
@@ -61,7 +61,7 @@ addresses and credentials out of the repository.
 | Variable | Default | Meaning |
 |---|---|---|
 | `ARCHIVE_ROOT` | `/archive` | local archive root (may be local disk or NFS) |
-| `ARCHIVE_CLOUD_ROOT` | empty | optional cloud archive root on the same filesystem as `ARCHIVE_ROOT` (merged as `Cloud`; must not equal or nest inside `ARCHIVE_ROOT`) |
+| `ARCHIVE_CLOUD_ROOT` | empty | optional cloud archive root on the same filesystem **and inside the same container mount** as `ARCHIVE_ROOT` (merged as `Cloud`; must not equal or nest inside `ARCHIVE_ROOT`) |
 | `CONFIG_DIR` | `/config` | index DB, logs, backups (local disk only, never NFS) |
 | `ARIA2_RPC_URL` | `http://aria2:6800/jsonrpc` | JSON-RPC endpoint of the dedicated aria2 instance (never shared) |
 | `ARIA2_SECRET` | empty | aria2 RPC secret (shared with the aria2 sidecar) |
@@ -75,9 +75,13 @@ addresses and credentials out of the repository.
 | Container path | Purpose |
 |---|---|
 | `/config` | SQLite index and logs. Local volume, never NFS (SQLite locking). |
-| `/archive` | Local archive root with `_inbound/`, `_tools/`, `_logos/` and the numbered taxonomy groups. Shared with aria2. |
-| `/archive-cloud` | Optional cloud archive root with taxonomy groups only (for example mounted at `ARCHIVE_CLOUD_ROOT=/archive-cloud`). No `_inbound/`, `_tools/` or `_logos/` are required there. |
+| `/work` | Example parent mount containing both archive roots (`/work/RetroArchive` and `/work/Dropbox/RetroArchive`). Keep both roots inside one mount; separate bind mounts make `rename` fail with `EXDEV`. |
+| `/work/RetroArchive` | Example local archive root (`ARCHIVE_ROOT`) with `_inbound/`, `_tools/`, `_logos/` and the taxonomy groups. Shared with aria2 at the same container path. |
+| `/work/Dropbox/RetroArchive` | Example optional cloud archive root (`ARCHIVE_CLOUD_ROOT`) with taxonomy groups only. No `_inbound/`, `_tools/` or `_logos/` are required there. |
 | `/usb` | Optional exFAT USB disk for the on-demand mirror. |
+
+The app defaults remain `/archive` for `ARCHIVE_ROOT`; the example uses `/work/RetroArchive`
+so the local and optional cloud roots share one parent mount.
 
 Folders starting with `_` (for example `_inbound`, `_workbench`) and Synology metadata
 folders (`@eaDir`) are ignored by the scanner.
@@ -413,8 +417,8 @@ both roots, device badge (when set), guide badge, path, size, tags and notes (50
 with Previous/Next controls). The entry list offers an **All / Local / Cloud** location
 filter. Opening an entry shows its location and, when both roots are configured, a
 **Move to Cloud** or **Move to Local** action that atomically moves the entry folder on
-the same filesystem; existing target entries are never overwritten, and conflicts are
-reported without moving anything. Clicking a group card filters the listing to that group with an
+the same filesystem inside the same container mount; existing target entries are never
+overwritten, and conflicts are reported without moving anything. Clicking a group card filters the listing to that group with an
 **All entries** reset link. Opening an entry from a filtered archive keeps that view in
 the entry's **Back to results** link, including the highlighted platform anchor or
 entries-section anchor. Clicking a group name filters to the whole group; clicking a
