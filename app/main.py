@@ -156,9 +156,15 @@ def _filter_url(base_url: str, params: list[tuple[str, str]]) -> str:
 
 
 def _base_filter_params(
-    values: list[tuple[str, str | None]], quick: dict[str, bool]
+    values: list[tuple[str, str | None]],
+    quick: dict[str, bool],
+    keep_empty: frozenset[str] = frozenset(),
 ) -> list[tuple[str, str]]:
-    params = [(key, value) for key, value in values if value is not None]
+    params = [
+        (key, value)
+        for key, value in values
+        if value or (value is not None and key in keep_empty)
+    ]
     for key, _label in _QUICK_FILTERS:
         if quick[key]:
             params.append((key, "1"))
@@ -399,12 +405,13 @@ def _archive_context(
     )
     base_params = _base_filter_params(
         [
-            ("group", group or None),
+            ("group", group),
             ("platform", platform_highlight),
-            ("usb", usb_filter or None),
-            ("location", location_filter or None),
+            ("usb", usb_filter),
+            ("location", location_filter),
         ],
         quick,
+        keep_empty=frozenset({"platform"}),
     )
 
     return_params = list(base_params)
@@ -999,12 +1006,12 @@ def _search_context(
     )
     base_params = _base_filter_params(
         [
-            ("q", q or None),
-            ("platform", platform or None),
-            ("kind", kind or None),
-            ("device", device or None),
-            ("usb", usb_filter or None),
-            ("location", location_filter or None),
+            ("q", q),
+            ("platform", platform),
+            ("kind", kind),
+            ("device", device),
+            ("usb", usb_filter),
+            ("location", location_filter),
         ],
         quick,
     )

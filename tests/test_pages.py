@@ -1971,6 +1971,20 @@ def test_quick_filters_active_chips_and_badges(sample_client):
     assert 'href="/archive?no_guide=1"' in archive_combo.text
     assert 'href="/archive?usb=on"' in archive_combo.text
 
+    archive_group_platform = client.get(
+        "/archive", params={"group": "01_Collections", "platform": "Amiga"}
+    )
+    assert re.search(
+        r'class="filter-chip-remove"\s+href="/archive"\s+'
+        r'aria-label="Remove Group filter"',
+        archive_group_platform.text,
+    )
+    assert re.search(
+        r'class="filter-chip-remove"\s+href="/archive\?group=01_Collections"\s+'
+        r'aria-label="Remove Highlighted platform filter"',
+        archive_group_platform.text,
+    )
+
 
 def test_usb_toggle_redirect_fallback_and_errors(sample_client):
     client, cfg, _fake = sample_client

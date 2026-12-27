@@ -13,7 +13,7 @@ from .models import ENTRY_COLUMNS, entry_to_dict
 
 log = logging.getLogger(__name__)
 _TOKEN_RE = re.compile(r"\w+", re.UNICODE)
-_CONFLICT_PATH_SQL = "SELECT path FROM entries GROUP BY path HAVING COUNT(DISTINCT location) > 1"
+_CONFLICT_PATHS_SUBQUERY = "SELECT path FROM entries GROUP BY path HAVING COUNT(DISTINCT location) > 1"
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 
@@ -44,7 +44,7 @@ def _normalize_location(value: object) -> str:
 
 def _conflict_keys(conn: sqlite3.Connection) -> set[tuple[str, str]]:
     rows = conn.execute(
-        f"SELECT location, path FROM entries WHERE path IN ({_CONFLICT_PATH_SQL})"
+        f"SELECT location, path FROM entries WHERE path IN ({_CONFLICT_PATHS_SUBQUERY})"
     ).fetchall()
     return {(str(row["location"]), str(row["path"])) for row in rows}
 
@@ -60,7 +60,7 @@ def _quick_filter_conditions(
     if no_guide:
         conditions.append("entries.has_guide = 0")
     if conflict:
-        conditions.append(f"entries.path IN ({_CONFLICT_PATH_SQL})")
+        conditions.append(f"entries.path IN ({_CONFLICT_PATHS_SUBQUERY})")
     if needs_extract:
         conditions.append("entries.needs_extract = 1")
     if missing_device:
@@ -233,7 +233,7 @@ def conflict_paths() -> list[dict[str, Any]]:
     try:
         with session_scope() as conn:
             rows = conn.execute(
-                f"SELECT location, path FROM entries WHERE path IN ({_CONFLICT_PATH_SQL}) "
+                f"SELECT location, path FROM entries WHERE path IN ({_CONFLICT_PATHS_SUBQUERY}) "
                 "ORDER BY path, location"
             ).fetchall()
     except sqlite3.Error as exc:
