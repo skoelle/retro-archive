@@ -96,6 +96,14 @@
         <p class="muted">Set all three fields to move the downloaded item automatically after completion. Leave all three empty to categorize it later under Inbound. Target device is optional and only allowed with the three classification fields.</p>
         <div class="download-category-fields">
           <label>
+            Destination
+            <select name="location">
+              {% for item in locations %}
+              <option value="{{ item.id }}" {% if form.location == item.id %}selected{% endif %}>{{ item.label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>
             Platform
             <input
               type="text"

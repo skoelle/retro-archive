@@ -13,7 +13,9 @@ from pathlib import Path
 from typing import Any
 
 from . import guides
+from .config import Settings
 from .db import session_scope
+from .locations import LOCAL, configured_locations
 from .paths import is_ignored
 from .sidecar import META_NAME, SidecarError, read_meta
 
@@ -81,6 +83,7 @@ def parse_entry(
     archive_root: Path,
     entry_dir: Path,
     issues: list[dict[str, str]] | None = None,
+    location: str = LOCAL,
 ) -> dict[str, Any] | None:
     """Build an index row from one entry folder, or None when its meta.yaml is unusable."""
     relative: Path | None = None
@@ -110,6 +113,7 @@ def parse_entry(
     tags = [tag for tag in raw_tags if isinstance(tag, str)] if isinstance(raw_tags, list) else []
     source = meta.get("source") if isinstance(meta.get("source"), dict) else {}
     return {
+        "location": location,
         "path": relative.as_posix(),
         "folder_name": folder_name,
         "title": title,
@@ -131,10 +135,12 @@ def parse_entry(
 
 def _insert_entry(conn: sqlite3.Connection, row: dict[str, Any]) -> int:
     cur = conn.execute(
-        "INSERT INTO entries (path, folder_name, title, kind, platform, target_device, "
+        "INSERT INTO entries (location, path, folder_name, title, kind, platform, target_device, "
         "packaging, needs_extract, size_bytes, source_url, source_added, tags, usb, "
-        "has_guide, duplicate_of, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "has_guide, duplicate_of, notes) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
+            row.get("location", LOCAL),
             row["path"],
             row["folder_name"],
             row["title"],
@@ -184,25 +190,55 @@ def _archive_root_available(archive_root: Path) -> bool:
     return True
 
 
-def rebuild_index(
-    archive_root: Path, issues: list[dict[str, str]] | None = None
-) -> int | None:
-    """Rebuild the index from meta.yaml files; None when the archive root is unavailable."""
-    if not _archive_root_available(archive_root):
-        return None
+def _scan_roots(
+    source: Path | Settings, issues: list[dict[str, str]] | None
+) -> tuple[list[tuple[str, Path]], list[dict[str, Any]]] | None:
+    if isinstance(source, Settings):
+        roots = [(item.id, item.root) for item in configured_locations(source)]
+    else:
+        roots = [(LOCAL, source)]
+    available: list[tuple[str, Path]] = []
     rows: list[dict[str, Any]] = []
-    try:
-        for entry_dir in iter_entry_dirs(archive_root):
-            row = parse_entry(archive_root, entry_dir, issues=issues)
+    for location, root in roots:
+        if not _archive_root_available(root):
+            if issues is not None and isinstance(source, Settings):
+                issues.append(
+                    {"path": f"{location}:{root}", "error": "archive location unavailable"}
+                )
+            continue
+        available.append((location, root))
+        for entry_dir in iter_entry_dirs(root):
+            row = parse_entry(root, entry_dir, issues=issues, location=location)
             if row is not None:
                 rows.append(row)
+    if not available:
+        return None
+    return available, rows
+
+
+def rebuild_index(
+    archive_root: Path | Settings, issues: list[dict[str, str]] | None = None
+) -> int | None:
+    """Rebuild indexed locations from meta.yaml files; None when no root is available."""
+    try:
+        scanned = _scan_roots(archive_root, issues)
     except Exception as exc:  # noqa: BLE001
         log.exception("archive scan failed: %s", exc)
         return 0
+    if scanned is None:
+        return None
+    available, rows = scanned
     try:
         with session_scope() as conn:
-            conn.execute("DELETE FROM entries_fts")
-            conn.execute("DELETE FROM entries")
+            for location, _root in available:
+                existing = conn.execute(
+                    "SELECT id FROM entries WHERE location = ?", (location,)
+                ).fetchall()
+                for entry in existing:
+                    conn.execute(
+                        "DELETE FROM entries_fts WHERE rowid = ?", (entry["id"],)
+                    )
+                conn.execute("DELETE FROM entries WHERE location = ?", (location,))
             for row in rows:
                 _insert_entry(conn, row)
     except Exception as exc:  # noqa: BLE001
@@ -212,32 +248,38 @@ def rebuild_index(
     return len(rows)
 
 
-def remove_entry(relative_path: str) -> bool:
-    """Remove one entry and its FTS row by relative path. Never raises."""
+def remove_entry(relative_path: str, location: str = LOCAL) -> bool:
+    """Remove one entry and its FTS row by location and relative path. Never raises."""
     try:
         with session_scope() as conn:
             existing = conn.execute(
-                "SELECT id FROM entries WHERE path = ?", (relative_path,)
+                "SELECT id FROM entries WHERE location = ? AND path = ?",
+                (location, relative_path),
             ).fetchone()
             if existing is None:
                 return True
             conn.execute("DELETE FROM entries_fts WHERE rowid = ?", (existing["id"],))
             conn.execute("DELETE FROM entries WHERE id = ?", (existing["id"],))
     except Exception as exc:  # noqa: BLE001
-        log.exception("could not remove %s from index: %s", relative_path, exc)
+        log.exception(
+            "could not remove %s/%s from index: %s", location, relative_path, exc
+        )
         return False
     return True
 
 
-def index_entry(archive_root: Path, entry_dir: Path) -> bool:
+def index_entry(
+    archive_root: Path, entry_dir: Path, location: str = LOCAL
+) -> bool:
     """Insert or update a single entry in the index. Never raises."""
-    row = parse_entry(archive_root, entry_dir)
+    row = parse_entry(archive_root, entry_dir, location=location)
     if row is None:
         return False
     try:
         with session_scope() as conn:
             existing = conn.execute(
-                "SELECT id FROM entries WHERE path = ?", (row["path"],)
+                "SELECT id FROM entries WHERE location = ? AND path = ?",
+                (location, row["path"]),
             ).fetchone()
             if existing is not None:
                 conn.execute("DELETE FROM entries_fts WHERE rowid = ?", (existing["id"],))

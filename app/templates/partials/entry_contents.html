@@ -3,6 +3,7 @@
 {% set sort_param = ('&contents_sort=' ~ (contents_sort | urlencode)) if contents_sort and contents_sort != 'name' else '' %}
 {% set state_query = q_param ~ sort_param %}
 {% set offset_param = ('&contents_offset=' ~ contents_offset) if contents_offset else '' %}
+{% set entry_location_param = ('&location=' ~ (entry.location | urlencode)) if entry and entry.location != 'local' else '' %}
 {% if contents_pending %}
 <p class="flash success" role="status">{{ contents_error }}</p>
 {% elif contents_error %}
@@ -15,17 +16,17 @@
   <li>
     {% if item.is_dir %}
     <span class="badge content-folder">folder</span>
-    <a href="/archive/entry?path={{ entry.path | urlencode }}&amp;subdir={{ item.relative_path | urlencode }}{{ state_query }}{{ return_param }}#contents">{{ item.name }}</a>
+    <a href="/archive/entry?path={{ entry.path | urlencode }}{{ entry_location_param }}&amp;subdir={{ item.relative_path | urlencode }}{{ state_query }}{{ return_param }}#contents">{{ item.name }}</a>
     {% elif item.media_kind %}
     <span class="badge content-media">{{ item.media_kind }}</span>
-    <a href="/archive/entry?path={{ entry.path | urlencode }}{% if contents.subdir %}&amp;subdir={{ contents.subdir | urlencode }}{% endif %}&amp;file={{ item.relative_path | urlencode }}{{ offset_param }}{{ state_query }}{{ return_param }}#contents">{{ item.name }}</a>
+    <a href="/archive/entry?path={{ entry.path | urlencode }}{{ entry_location_param }}{% if contents.subdir %}&amp;subdir={{ contents.subdir | urlencode }}{% endif %}&amp;file={{ item.relative_path | urlencode }}{{ offset_param }}{{ state_query }}{{ return_param }}#contents">{{ item.name }}</a>
     <span class="content-size">{{ item.size_bytes | human_bytes }}</span>
-    <a class="button secondary small content-download" href="/archive/download?path={{ entry.path | urlencode }}&amp;file={{ item.relative_path | urlencode }}" download="{{ item.name }}">Download</a>
+    <a class="button secondary small content-download" href="/archive/download?path={{ entry.path | urlencode }}{{ entry_location_param }}&amp;file={{ item.relative_path | urlencode }}" download="{{ item.name }}">Download</a>
     {% else %}
     <span class="badge content-file">file</span>
-    <a class="content-name" href="/archive/download?path={{ entry.path | urlencode }}&amp;file={{ item.relative_path | urlencode }}" download="{{ item.name }}">{{ item.name }}</a>
+    <a class="content-name" href="/archive/download?path={{ entry.path | urlencode }}{{ entry_location_param }}&amp;file={{ item.relative_path | urlencode }}" download="{{ item.name }}">{{ item.name }}</a>
     <span class="content-size">{{ item.size_bytes | human_bytes }}</span>
-    <a class="button secondary small content-download" href="/archive/download?path={{ entry.path | urlencode }}&amp;file={{ item.relative_path | urlencode }}" download="{{ item.name }}">Download</a>
+    <a class="button secondary small content-download" href="/archive/download?path={{ entry.path | urlencode }}{{ entry_location_param }}&amp;file={{ item.relative_path | urlencode }}" download="{{ item.name }}">Download</a>
     {% endif %}
   </li>
   {% endfor %}
@@ -41,8 +42,8 @@
 {% if contents.offset > 0 or contents.offset + contents["items"]|length < contents.total %}
 <nav class="pager" aria-label="Entry contents pages">
   {% if contents.offset > 0 %}
-  {% set prev_url = "/archive/entry?path=" ~ (entry.path | urlencode) ~ ("&subdir=" ~ (contents.subdir | urlencode) if contents.subdir else "") ~ "&contents_offset=" ~ prev_offset ~ state_query ~ return_param ~ "#contents" %}
-  {% set prev_partial = "/partials/archive/contents?path=" ~ (entry.path | urlencode) ~ ("&subdir=" ~ (contents.subdir | urlencode) if contents.subdir else "") ~ "&contents_offset=" ~ prev_offset ~ state_query ~ return_param ~ "&history=push" %}
+  {% set prev_url = "/archive/entry?path=" ~ (entry.path | urlencode) ~ entry_location_param ~ ("&subdir=" ~ (contents.subdir | urlencode) if contents.subdir else "") ~ "&contents_offset=" ~ prev_offset ~ state_query ~ return_param ~ "#contents" %}
+  {% set prev_partial = "/partials/archive/contents?path=" ~ (entry.path | urlencode) ~ entry_location_param ~ ("&subdir=" ~ (contents.subdir | urlencode) if contents.subdir else "") ~ "&contents_offset=" ~ prev_offset ~ state_query ~ return_param ~ "&history=push" %}
   <a
     class="button secondary"
     href="{{ prev_url }}"
@@ -52,8 +53,8 @@
   >Previous</a>
   {% endif %}
   {% if contents.offset + contents["items"]|length < contents.total %}
-  {% set next_url = "/archive/entry?path=" ~ (entry.path | urlencode) ~ ("&subdir=" ~ (contents.subdir | urlencode) if contents.subdir else "") ~ "&contents_offset=" ~ next_offset ~ state_query ~ return_param ~ "#contents" %}
-  {% set next_partial = "/partials/archive/contents?path=" ~ (entry.path | urlencode) ~ ("&subdir=" ~ (contents.subdir | urlencode) if contents.subdir else "") ~ "&contents_offset=" ~ next_offset ~ state_query ~ return_param ~ "&history=push" %}
+  {% set next_url = "/archive/entry?path=" ~ (entry.path | urlencode) ~ entry_location_param ~ ("&subdir=" ~ (contents.subdir | urlencode) if contents.subdir else "") ~ "&contents_offset=" ~ next_offset ~ state_query ~ return_param ~ "#contents" %}
+  {% set next_partial = "/partials/archive/contents?path=" ~ (entry.path | urlencode) ~ entry_location_param ~ ("&subdir=" ~ (contents.subdir | urlencode) if contents.subdir else "") ~ "&contents_offset=" ~ next_offset ~ state_query ~ return_param ~ "&history=push" %}
   <a
     class="button secondary"
     href="{{ next_url }}"

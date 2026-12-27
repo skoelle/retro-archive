@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 MIGRATIONS: dict[int, tuple[str, ...]] = {
     2: (
@@ -126,6 +126,53 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
     ),
     10: (
         "ALTER TABLE jobs ADD COLUMN hidden_at TEXT",
+    ),
+    11: (
+        "ALTER TABLE jobs ADD COLUMN category_location TEXT NOT NULL DEFAULT 'local'",
+        """
+        CREATE TABLE entries_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            location TEXT NOT NULL DEFAULT 'local',
+            path TEXT NOT NULL,
+            folder_name TEXT NOT NULL,
+            title TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT '',
+            platform TEXT NOT NULL DEFAULT '',
+            target_device TEXT,
+            packaging TEXT NOT NULL DEFAULT '',
+            needs_extract INTEGER NOT NULL DEFAULT 0
+                CHECK (needs_extract IN (0, 1)),
+            size_bytes INTEGER NOT NULL DEFAULT 0,
+            source_url TEXT,
+            source_added TEXT,
+            tags TEXT NOT NULL DEFAULT '[]',
+            usb INTEGER NOT NULL DEFAULT 0
+                CHECK (usb IN (0, 1)),
+            has_guide INTEGER NOT NULL DEFAULT 0
+                CHECK (has_guide IN (0, 1)),
+            duplicate_of TEXT,
+            notes TEXT NOT NULL DEFAULT '',
+            UNIQUE(location, path)
+        )
+        """,
+        """
+        INSERT INTO entries_new (
+            id, location, path, folder_name, title, kind, platform, target_device,
+            packaging, needs_extract, size_bytes, source_url, source_added, tags, usb,
+            has_guide, duplicate_of, notes
+        )
+        SELECT
+            id, 'local', path, folder_name, title, kind, platform, target_device,
+            packaging, needs_extract, size_bytes, source_url, source_added, tags, usb,
+            has_guide, duplicate_of, notes
+        FROM entries
+        """,
+        "DROP TABLE entries",
+        "ALTER TABLE entries_new RENAME TO entries",
+        "CREATE INDEX idx_entries_platform ON entries(platform)",
+        "CREATE INDEX idx_entries_kind ON entries(kind)",
+        "CREATE INDEX idx_entries_target_device ON entries(target_device)",
+        "CREATE INDEX idx_entries_location ON entries(location)",
     ),
 }
 

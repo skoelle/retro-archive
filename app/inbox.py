@@ -14,6 +14,7 @@ from .inbound import (
     normalize_category,
     normalize_target_device,
 )
+from .locations import LOCAL, LocationError, parse_location
 from .paths import validate_segment
 
 ALLOWED_SCHEMES = frozenset({"http", "https", "ftp"})
@@ -128,6 +129,7 @@ class InboxRequest(BaseModel):
     kind: str = Field(default="", max_length=100)
     group: str = Field(default="", max_length=100)
     target_device: str = Field(default="")
+    location: str = Field(default="", max_length=20)
 
     @field_validator("guide_url")
     @classmethod
@@ -159,12 +161,20 @@ class InboxRequest(BaseModel):
             category = normalize_category(self.platform, self.kind, self.group)
         except InboundValidationError as exc:
             raise ValueError(str(exc)) from exc
+        try:
+            parsed_location = parse_location(self.location)
+        except LocationError as exc:
+            raise ValueError(str(exc)) from exc
         if category is None:
             if self.target_device:
                 raise ValueError("target_device requires platform, kind and group")
+            if parsed_location != LOCAL:
+                raise ValueError("location requires platform, kind and group")
             self.platform = self.kind = self.group = ""
+            self.location = LOCAL
         else:
             self.platform, self.kind, self.group = category
+            self.location = parsed_location
             try:
                 self.target_device = normalize_target_device(self.target_device) or ""
             except InboundValidationError as exc:

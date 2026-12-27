@@ -2,6 +2,7 @@
 
 {% block content %}
 {% set return_query = ('&return_to=' ~ (return_to | urlencode)) if return_to else '' %}
+{% set location_query_param = ('&location=' ~ (entry.location | urlencode)) if entry and entry.location != 'local' else '' %}
 {% set contents_q_param = ('&contents_q=' ~ (contents_q | urlencode)) if contents_q else '' %}
 {% set contents_sort_param = ('&contents_sort=' ~ (contents_sort | urlencode)) if contents_sort and contents_sort != 'name' else '' %}
 {% set contents_state_query = contents_q_param ~ contents_sort_param %}
@@ -9,7 +10,7 @@
   <p class="back-link"><a href="{{ back_url }}">&larr; {{ back_label }}</a></p>
   {% if entry %}
   <h1>{{ entry.title }}</h1>
-  <p>{{ entry.folder_name }} &middot; {{ entry.path }}</p>
+  <p>{{ entry.folder_name }} &middot; {{ entry.path }} &middot; {{ entry.location | location_label }}</p>
   {% else %}
   <h1>Entry</h1>
   {% endif %}
@@ -31,6 +32,10 @@
 <p class="flash success" role="status">USB mirror status updated.</p>
 {% endif %}
 
+{% if moved %}
+<p class="flash success" role="status">Entry moved to {{ moved_to | location_label }}.</p>
+{% endif %}
+
 {% if entry %}
 <section class="entry-detail card" aria-labelledby="entry-details-heading">
   <div class="section-head">
@@ -38,17 +43,29 @@
     <div class="entry-actions">
       <form class="usb-toggle-form" method="post" action="/archive/usb">
         <input type="hidden" name="path" value="{{ entry.path }}">
+        <input type="hidden" name="location" value="{{ entry.location }}">
         <input type="hidden" name="usb" value="{{ 'false' if entry.usb else 'true' }}">
         <input type="hidden" name="origin" value="entry">
         {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
         <button type="submit" class="button secondary small">{{ "Remove from USB" if entry.usb else "Add to USB" }}</button>
       </form>
-      <a class="button secondary small" href="/archive/edit?path={{ entry.path | urlencode }}{{ return_query }}">Edit metadata</a>
+      {% if move_target %}
+      <form class="move-entry-form" method="post" action="/archive/move">
+        <input type="hidden" name="path" value="{{ entry.path }}">
+        <input type="hidden" name="location" value="{{ entry.location }}">
+        <input type="hidden" name="target_location" value="{{ move_target.id }}">
+        {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
+        <button type="submit" class="button secondary small">Move to {{ move_target.label }}</button>
+      </form>
+      {% endif %}
+      <a class="button secondary small" href="/archive/edit?path={{ entry.path | urlencode }}{{ location_query_param }}{{ return_query }}">Edit metadata</a>
     </div>
   </div>
   <div class="entry-head">
     <span class="badge entry-kind">{{ entry.kind or "entry" }}</span>
     {% if entry.target_device %}{% set device_logo = logo_catalog.device_url(entry.target_device) %}<span class="badge entry-device">{% if device_logo %}<img class="entity-logo" src="{{ device_logo }}" alt="" width="16" height="16">{% endif %}{{ entry.target_device }}</span>{% endif %}
+    <span class="badge entry-location">{{ entry.location | location_label }}</span>
+    {% if entry.conflict %}<span class="badge conflict-flag">Conflict</span>{% endif %}
     {% if entry.usb %}<span class="badge usb-flag">USB</span>{% endif %}
     {% if entry.has_guide %}<span class="badge guide-flag">Guide</span>{% else %}<span class="badge guide-missing">No guide</span>{% endif %}
   </div>
@@ -81,6 +98,8 @@
     <dt>Notes</dt>
     <dd>{{ entry.notes }}</dd>
     {% endif %}
+    <dt>Location</dt>
+    <dd>{{ entry.location | location_label }}{% if entry.conflict %} &middot; <span class="conflict-note">Conflict: the same path exists in both Local and Cloud.</span>{% endif %}</dd>
   </dl>
 </section>
 
@@ -93,9 +112,9 @@
   </div>
   {% if contents %}
   <p class="content-breadcrumb">
-    <a href="/archive/entry?path={{ entry.path | urlencode }}{{ contents_state_query }}{{ return_query }}#contents">{{ contents.folder_name }}</a>
+    <a href="/archive/entry?path={{ entry.path | urlencode }}{{ location_query_param }}{{ contents_state_query }}{{ return_query }}#contents">{{ contents.folder_name }}</a>
     {% for crumb in contents.breadcrumbs %}
-    / <a href="/archive/entry?path={{ entry.path | urlencode }}&amp;subdir={{ crumb.path | urlencode }}{{ contents_state_query }}{{ return_query }}#contents">{{ crumb.name }}</a>
+    / <a href="/archive/entry?path={{ entry.path | urlencode }}{{ location_query_param }}&amp;subdir={{ crumb.path | urlencode }}{{ contents_state_query }}{{ return_query }}#contents">{{ crumb.name }}</a>
     {% endfor %}
   </p>
   {% if contents.folder_total > 0 %}
@@ -109,6 +128,7 @@
     hx-swap="innerHTML"
   >
     <input type="hidden" name="path" value="{{ entry.path }}">
+    <input type="hidden" name="location" value="{{ entry.location }}">
     {% if contents.subdir %}<input type="hidden" name="subdir" value="{{ contents.subdir }}">{% endif %}
     {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
     <label class="contents-filter">
@@ -142,7 +162,7 @@
       </select>
     </label>
     {% if contents_q or contents_sort != "name" %}
-    <a class="button secondary small contents-clear" href="/archive/entry?path={{ entry.path | urlencode }}{% if contents.subdir %}&amp;subdir={{ contents.subdir | urlencode }}{% endif %}{{ return_query }}#contents">Clear</a>
+    <a class="button secondary small contents-clear" href="/archive/entry?path={{ entry.path | urlencode }}{{ location_query_param }}{% if contents.subdir %}&amp;subdir={{ contents.subdir | urlencode }}{% endif %}{{ return_query }}#contents">Clear</a>
     {% endif %}
   </form>
   {% endif %}
@@ -150,13 +170,13 @@
   <div class="media-panel" aria-label="Media preview">
     <p class="media-name">{{ media_preview.name }}</p>
     {% if media_preview.media_kind == "audio" %}
-    <audio controls preload="metadata" src="/archive/file?path={{ entry.path | urlencode }}&amp;file={{ media_preview.relative_path | urlencode }}"></audio>
+    <audio controls preload="metadata" src="/archive/file?path={{ entry.path | urlencode }}{{ location_query_param }}&amp;file={{ media_preview.relative_path | urlencode }}"></audio>
     {% else %}
-    <video controls preload="metadata" playsinline src="/archive/file?path={{ entry.path | urlencode }}&amp;file={{ media_preview.relative_path | urlencode }}"></video>
+    <video controls preload="metadata" playsinline src="/archive/file?path={{ entry.path | urlencode }}{{ location_query_param }}&amp;file={{ media_preview.relative_path | urlencode }}"></video>
     {% endif %}
     <p class="media-actions">
-      <a href="/archive/file?path={{ entry.path | urlencode }}&amp;file={{ media_preview.relative_path | urlencode }}" target="_blank" rel="noopener">Open media</a>
-      <a href="/archive/download?path={{ entry.path | urlencode }}&amp;file={{ media_preview.relative_path | urlencode }}" download="{{ media_preview.name }}">Download</a>
+      <a href="/archive/file?path={{ entry.path | urlencode }}{{ location_query_param }}&amp;file={{ media_preview.relative_path | urlencode }}" target="_blank" rel="noopener">Open media</a>
+      <a href="/archive/download?path={{ entry.path | urlencode }}{{ location_query_param }}&amp;file={{ media_preview.relative_path | urlencode }}" download="{{ media_preview.name }}">Download</a>
     </p>
     {% if media_preview.media_kind == "video" %}
     <p class="muted">Video playback depends on your browser's codec support; use Open media or Download if it does not play.</p>
@@ -195,6 +215,7 @@
   {% if guide_preview %}
   <form class="edit-form guide-form" method="post" action="/archive/guide">
     <input type="hidden" name="path" value="{{ entry.path }}">
+    <input type="hidden" name="location" value="{{ entry.location }}">
     <input type="hidden" name="return_to" value="{{ return_to }}">
     <p class="flash" role="status">Review the extracted text, edit it if needed, then save it to this entry.</p>
     <label>
@@ -208,7 +229,7 @@
     <p class="muted">Saving creates a new text file and never overwrites an existing guide file.</p>
     <div class="form-actions">
       <button type="submit" class="button">Save guide</button>
-      <a class="button secondary" href="/archive/entry?path={{ entry.path | urlencode }}{{ return_query }}#guide">Cancel</a>
+      <a class="button secondary" href="/archive/entry?path={{ entry.path | urlencode }}{{ location_query_param }}{{ return_query }}#guide">Cancel</a>
     </div>
   </form>
   {% endif %}
@@ -238,6 +259,7 @@
   {% endif %}
   <form class="guide-fetch-form" method="post" action="/archive/guide/fetch">
     <input type="hidden" name="path" value="{{ entry.path }}">
+    <input type="hidden" name="location" value="{{ entry.location }}">
     <input type="hidden" name="return_to" value="{{ return_to }}">
     <label>
       Getting started URL
@@ -261,6 +283,7 @@
     <summary>Paste guide text manually</summary>
     <form class="edit-form guide-form" method="post" action="/archive/guide">
       <input type="hidden" name="path" value="{{ entry.path }}">
+      <input type="hidden" name="location" value="{{ entry.location }}">
       <input type="hidden" name="return_to" value="{{ return_to }}">
       <label>
         Source URL

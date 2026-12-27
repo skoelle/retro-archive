@@ -10,6 +10,7 @@ from typing import Any
 
 from . import entries, paths, scanner, search
 from .config import Settings
+from .locations import LOCAL, LocationError, configured_locations, require_location
 from .sidecar import SidecarError, read_meta, update_meta
 
 log = logging.getLogger(__name__)
@@ -26,28 +27,43 @@ def preview_device_backfill(settings: Settings) -> dict[str, Any]:
         "items": [],
         "errors": [],
     }
-    if not settings.archive_root.is_dir():
+    roots = [
+        (item.id, item.root)
+        for item in configured_locations(settings)
+        if item.root.is_dir()
+    ]
+    if not roots:
         result["available"] = False
         return result
-    for entry_dir in scanner.iter_entry_dirs(settings.archive_root):
-        try:
-            relative = entry_dir.relative_to(settings.archive_root).as_posix()
-        except ValueError as exc:
-            result["errors"].append({"path": str(entry_dir), "error": str(exc)})
-            continue
-        try:
-            meta = read_meta(entry_dir)
-        except SidecarError as exc:
-            result["errors"].append({"path": relative, "error": str(exc)})
-            continue
-        if meta is None or _text(meta.get("kind")) != "device_image":
-            continue
-        if _text(meta.get("target_device")).strip():
-            continue
-        title = _text(meta.get("title")).strip() or entry_dir.name
-        result["items"].append(
-            {"path": relative, "title": title, "entry_name": entry_dir.name}
-        )
+    for location, root in roots:
+        for entry_dir in scanner.iter_entry_dirs(root):
+            try:
+                relative = entry_dir.relative_to(root).as_posix()
+            except ValueError as exc:
+                result["errors"].append(
+                    {"location": location, "path": str(entry_dir), "error": str(exc)}
+                )
+                continue
+            try:
+                meta = read_meta(entry_dir)
+            except SidecarError as exc:
+                result["errors"].append(
+                    {"location": location, "path": relative, "error": str(exc)}
+                )
+                continue
+            if meta is None or _text(meta.get("kind")) != "device_image":
+                continue
+            if _text(meta.get("target_device")).strip():
+                continue
+            title = _text(meta.get("title")).strip() or entry_dir.name
+            result["items"].append(
+                {
+                    "location": location,
+                    "path": relative,
+                    "title": title,
+                    "entry_name": entry_dir.name,
+                }
+            )
     return result
 
 
@@ -93,7 +109,10 @@ def apply_device_backfill(
         "skipped": [],
         "failed": [],
     }
-    if not settings.archive_root.is_dir():
+    available_roots = [
+        item for item in configured_locations(settings) if item.root.is_dir()
+    ]
+    if not available_roots:
         result["available"] = False
         return result
     with entries.ENTRY_LOCK:
@@ -105,12 +124,24 @@ def apply_device_backfill(
             if not raw_device.strip():
                 continue
             try:
+                location = require_location(settings, _text(assignment.get("location")) or LOCAL)
+            except LocationError as exc:
+                result["failed"].append({"path": relative, "error": str(exc)})
+                continue
+            root = settings.cloud_root if location == "cloud" else settings.archive_root
+            assert root is not None
+            if not root.is_dir():
+                result["failed"].append(
+                    {"path": relative, "error": "archive location is not available"}
+                )
+                continue
+            try:
                 device = _clean_device(raw_device)
             except ValueError as exc:
                 result["failed"].append({"path": relative, "error": str(exc)})
                 continue
             try:
-                folder = _entry_folder(settings.archive_root, relative)
+                folder = _entry_folder(root, relative)
                 meta = read_meta(folder)
             except (ValueError, SidecarError) as exc:
                 result["failed"].append({"path": relative, "error": str(exc)})
@@ -128,7 +159,9 @@ def apply_device_backfill(
                 log.warning("could not assign device for %s: %s", relative, exc)
                 result["failed"].append({"path": relative, "error": str(exc)})
                 continue
-            result["applied"].append({"path": relative, "device": device})
-            if not scanner.index_entry(settings.archive_root, folder):
+            result["applied"].append(
+                {"path": relative, "location": location, "device": device}
+            )
+            if not scanner.index_entry(root, folder, location):
                 log.warning("assigned %s but index update failed", relative)
     return result

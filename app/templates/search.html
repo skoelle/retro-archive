@@ -81,6 +81,22 @@
     </select>
   </label>
   <label>
+    Location
+    <select
+      name="location"
+      hx-get="/search"
+      hx-trigger="change"
+      hx-target="#search-results"
+      hx-replace-url="true"
+      hx-include="#search-form"
+    >
+      <option value="" {% if not location %}selected{% endif %}>All locations</option>
+      {% for item in locations %}
+      <option value="{{ item.id }}" {% if location == item.id %}selected{% endif %}>{{ item.label }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>
     USB mirror
     <select
       name="usb"

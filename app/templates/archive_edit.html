@@ -4,7 +4,7 @@
 <section class="intro">
   <h1>Edit metadata</h1>
   {% if entry %}
-  <p>{{ entry.folder_name }} &middot; {{ entry.path }}</p>
+  <p>{{ entry.folder_name }} &middot; {{ entry.path }} &middot; {{ entry.location | location_label }}</p>
   {% endif %}
 </section>
 
@@ -17,12 +17,13 @@
 {% set packaging_values_list = packaging_options|map(attribute="value")|list %}
 <form class="edit-form" method="post" action="/archive/edit">
   <input type="hidden" name="path" value="{{ form.path }}">
+  <input type="hidden" name="location" value="{{ form.location }}">
   <input type="hidden" name="return_to" value="{{ return_to }}">
 
   {% if entry %}
   <dl class="entry-facts edit-facts">
     <dt>Path</dt>
-    <dd>{{ entry.path }}</dd>
+    <dd>{{ entry.path }} &middot; {{ entry.location | location_label }}</dd>
     <dt>Size</dt>
     <dd>{{ entry.size_bytes | human_bytes }}</dd>
     {% if entry.source_url %}

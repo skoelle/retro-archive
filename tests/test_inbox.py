@@ -237,6 +237,7 @@ def test_inbox_response_has_job_fields(client):
         "kind",
         "group",
         "target_device",
+        "category_location",
         "category_status",
         "category_path",
         "category_error",

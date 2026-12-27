@@ -64,6 +64,15 @@
         <input type="hidden" name="item" value="{{ item.name }}">
         <div class="inbound-form-fields">
           <label>
+            Destination
+            <select name="location">
+              {% set selected_location = form.get("location", "local") if is_failed else "local" %}
+              {% for item in locations %}
+              <option value="{{ item.id }}" {% if selected_location == item.id %}selected{% endif %}>{{ item.label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>
             Platform
             <input
               type="text"

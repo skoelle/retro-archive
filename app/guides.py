@@ -268,7 +268,11 @@ def _write_new_guide_file(folder: Path, text: str) -> str:
 
 
 def save_guide(
-    archive_root: Path, relative_path: str, url: str, text: str
+    archive_root: Path,
+    relative_path: str,
+    url: str,
+    text: str,
+    location: str = "local",
 ) -> dict[str, Any]:
     """Store guide text in a new file, point meta.yaml at it and refresh the index."""
     from . import scanner
@@ -300,7 +304,7 @@ def save_guide(
             except OSError:
                 log.warning("could not remove orphan guide file %s", folder / filename)
             raise GuideValidationError(f"could not write meta.yaml: {exc}") from exc
-        if not scanner.index_entry(archive_root, folder):
+        if not scanner.index_entry(archive_root, folder, location):
             log.warning("saved guide for %s but index update failed", folder)
         return {
             "url": clean_url,
@@ -669,11 +673,12 @@ async def fetch_and_store(
     url: str,
     *,
     transport: httpx.AsyncBaseTransport | None = None,
+    location: str = "local",
 ) -> dict[str, Any]:
     """Fetch guide text and store it for an entry."""
     clean_url = normalize_guide_url(url)
     text = await fetch_guide_text(clean_url, transport=transport)
-    return save_guide(archive_root, relative_path, clean_url, text)
+    return save_guide(archive_root, relative_path, clean_url, text, location)
 
 
 async def fetch_and_store_quiet(
@@ -682,10 +687,17 @@ async def fetch_and_store_quiet(
     url: str,
     *,
     transport: httpx.AsyncBaseTransport | None = None,
+    location: str = "local",
 ) -> bool:
     """Best-effort guide fetch for background categorization; never raises."""
     try:
-        await fetch_and_store(archive_root, relative_path, url, transport=transport)
+        await fetch_and_store(
+            archive_root,
+            relative_path,
+            url,
+            transport=transport,
+            location=location,
+        )
     except Exception as exc:  # noqa: BLE001
         log.warning("could not fetch guide for %s from %s: %s", relative_path, url, exc)
         return False

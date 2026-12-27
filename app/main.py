@@ -18,19 +18,28 @@ from pydantic import ValidationError
 
 from . import api, archive_view, backfill, contents, guides, logos, scanner, search, tools
 from .aria2 import Aria2Client
-from .config import Settings, ensure_dirs, get_settings
+from .config import Settings, ensure_dirs, get_settings, root_writable
 from .db import init_db, session_scope, utc_iso
 from .entries import (
     EntryNotFound,
     EntryValidationError,
     load_entry,
     merge_target_device_spellings,
+    move_entry,
     set_entry_usb,
     update_entry,
 )
 from .inbound import InboundConflict, InboundError, categorize_item, human_age, list_inbound
 from .inbox import InboxRequest
 from .jobqueue import JobNotFound, JobNotRetryable, JobQueue
+from .locations import (
+    LOCAL,
+    LocationError,
+    configured_locations,
+    label_for,
+    require_location,
+    root_for,
+)
 from .models import ENTRY_KINDS, PACKAGING_VALUES, TAXONOMY_GROUPS
 
 log = logging.getLogger("retro-archive")
@@ -90,6 +99,7 @@ def human_bytes(value: object) -> str:
 
 templates.env.filters["human_bytes"] = human_bytes
 templates.env.filters["human_age"] = human_age
+templates.env.filters["location_label"] = label_for
 
 SEARCH_LIMIT = 50
 ARCHIVE_LIMIT = 50
@@ -156,6 +166,25 @@ def _usb_filter_bool(value: str) -> bool | None:
     return None
 
 
+def _location_filter(cfg: Settings, value: object) -> str:
+    text = value.strip().lower() if isinstance(value, str) else ""
+    if text in ("local", "cloud"):
+        return text
+    return ""
+
+
+def _location_or_400(cfg: Settings, value: object) -> tuple[str, Path]:
+    try:
+        location = require_location(cfg, value if isinstance(value, str) else "")
+    except LocationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return location, root_for(cfg, location)
+
+
+def _entry_location_params(location: str) -> dict[str, str]:
+    return {"location": location} if location and location != LOCAL else {}
+
+
 def _query_offset(params: dict[str, str]) -> int:
     try:
         return max(int(params.get("offset", "0")), 0)
@@ -180,7 +209,7 @@ def _run_rescan(app_state: Any) -> None:
     rescan = app_state.rescan
     issues: list[dict[str, str]] = []
     try:
-        count = scanner.rebuild_index(app_state.settings.archive_root, issues)
+        count = scanner.rebuild_index(app_state.settings, issues)
     except Exception as exc:  # noqa: BLE001
         log.exception("archive rescan failed: %s", exc)
         rescan["error"] = True
@@ -205,20 +234,24 @@ def _archive_context(
     group: str = "",
     platform: str | None = None,
     usb: str = "",
+    location: str = "",
 ) -> dict[str, object]:
+    cfg = request.app.state.settings
     offset = max(offset, 0)
     group = group.strip() if isinstance(group, str) else ""
     platform_highlight = platform.strip() if isinstance(platform, str) else None
     if not group:
         platform_highlight = None
     usb_filter = _usb_filter(usb)
+    location_filter = _location_filter(cfg, location)
     result = search.archive_entries(
         limit=ARCHIVE_LIMIT,
         offset=offset,
         group=group,
         usb=_usb_filter_bool(usb_filter),
+        location=location_filter,
     )
-    groups = search.archive_groups()
+    groups = search.archive_groups(location=location_filter)
     return_params: list[tuple[str, str]] = []
     if group:
         return_params.append(("group", group))
@@ -226,6 +259,8 @@ def _archive_context(
         return_params.append(("platform", platform_highlight))
     if usb_filter:
         return_params.append(("usb", usb_filter))
+    if location_filter:
+        return_params.append(("location", location_filter))
     if offset > 0:
         return_params.append(("offset", str(offset)))
     anchor = "#archive-entries"
@@ -246,11 +281,13 @@ def _archive_context(
         "group": group,
         "platform": platform_highlight,
         "usb": usb_filter,
+        "location": location_filter,
+        "locations": configured_locations(cfg),
         "offset": offset,
         "limit": ARCHIVE_LIMIT,
         "return_to": return_to,
         "updated": updated,
-        "logo_catalog": _logo_catalog(request.app.state.settings),
+        "logo_catalog": _logo_catalog(cfg),
     }
 
 
@@ -269,22 +306,40 @@ def _system_checks(cfg: Settings) -> dict[str, object]:
     database_ready = _database_ready()
     if not database_ready:
         problems.append("index database unavailable")
-    archive_exists = cfg.archive_root.is_dir()
-    archive_writable = False
-    if not archive_exists:
-        problems.append("archive folder missing")
-    else:
-        archive_writable = cfg.archive_writable()
-        if not archive_writable:
-            problems.append("archive folder not writable")
+    roots: list[dict[str, object]] = []
+    for item in configured_locations(cfg):
+        exists = item.root.is_dir()
+        writable = False
+        if not exists:
+            problems.append(f"{item.label.lower()} archive folder missing")
+        else:
+            writable = (
+                cfg.archive_writable()
+                if item.id == LOCAL
+                else root_writable(item.root, create=False)
+            )
+            if not writable:
+                problems.append(f"{item.label.lower()} archive folder not writable")
+        roots.append(
+            {
+                "id": item.id,
+                "label": item.label,
+                "root": str(item.root),
+                "exists": exists,
+                "writable": writable,
+            }
+        )
+    local_root = roots[0]
     status = {
         "state": "degraded" if problems else "ok",
         "reason": "; ".join(problems),
     }
     return {
         "status": status,
-        "archive_exists": archive_exists,
-        "archive_writable": archive_writable,
+        "roots": roots,
+        "archive_root": local_root["root"],
+        "archive_exists": local_root["exists"],
+        "archive_writable": local_root["writable"],
         "database_ready": database_ready,
     }
 
@@ -308,9 +363,14 @@ async def _admin_context(
     checks = _system_checks(cfg)
     indexed_devices = search.list_device_counts()
     device_variants = search.list_device_variants()
+    roots = []
+    for item in checks["roots"]:
+        entry_count = search.count_entries(str(item["id"]))
+        roots.append({**item, "entry_count": entry_count})
     system = {
         "status": checks["status"],
-        "archive_root": str(cfg.archive_root),
+        "roots": roots,
+        "archive_root": checks["archive_root"],
         "archive_exists": checks["archive_exists"],
         "archive_writable": checks["archive_writable"],
         "config_dir": str(cfg.config_dir),
@@ -326,6 +386,7 @@ async def _admin_context(
         "devices": search.list_devices(),
         "indexed_devices": indexed_devices,
         "system": system,
+        "conflicts": search.conflict_paths(),
         "aria2_status": await _aria2_status(request.app.state.aria2),
         "rescan": request.app.state.rescan,
     }
@@ -334,6 +395,7 @@ async def _admin_context(
 def _edit_form_values(entry: dict[str, Any]) -> dict[str, Any]:
     return {
         "path": entry["path"],
+        "location": entry.get("location", LOCAL),
         "title": entry["title"],
         "kind": entry["kind"],
         "platform": entry["platform"],
@@ -354,12 +416,18 @@ def _edit_context(
     device_options: list[str] | None = None,
     return_to: str = "",
     path: str = "",
+    location: str = LOCAL,
 ) -> dict[str, object]:
     clean_return = _clean_return_to(return_to)
+    clean_location = (form or {}).get("location") or (
+        entry.get("location") if entry else None
+    ) or location or LOCAL
     target_path = entry["path"] if entry else (form or {}).get("path", "") or path
     cancel_params: dict[str, str] = {}
     if target_path:
         cancel_params["path"] = target_path
+    if clean_location != LOCAL:
+        cancel_params["location"] = clean_location
     if target_path and clean_return:
         cancel_params["return_to"] = clean_return
     cancel_url = f"/archive/entry?{urlencode(cancel_params)}" if cancel_params else "/archive"
@@ -377,13 +445,22 @@ def _edit_context(
         "target_device_required": target_path.startswith("12_Device_Installations/"),
         "return_to": clean_return,
         "cancel_url": cancel_url,
+        "location": clean_location,
     }
+
+
+def _move_target_for(cfg: Settings, location: str) -> dict[str, str] | None:
+    if cfg.cloud_root is None:
+        return None
+    target = "cloud" if location == LOCAL else LOCAL
+    return {"id": target, "label": label_for(target)}
 
 
 async def _entry_detail_context(
     cfg: Settings,
     path: str,
     *,
+    location: str = LOCAL,
     cache: contents.FolderContentsCache,
     preview: dict[str, str] | None = None,
     guide_error: str | None = None,
@@ -391,6 +468,8 @@ async def _entry_detail_context(
     saved: bool = False,
     updated: bool = False,
     usb_saved: bool = False,
+    moved: bool = False,
+    moved_to: str = "",
     error: str | None = None,
     subdir: str = "",
     contents_offset: int = 0,
@@ -407,14 +486,25 @@ async def _entry_detail_context(
     error_message = error
     status = 200
     try:
-        entry = load_entry(cfg.archive_root, path)
-        guide = guides.load_guide(cfg.archive_root, path)
-    except EntryNotFound as exc:
-        error_message = str(exc)
-        status = 404
-    except (EntryValidationError, guides.GuideError) as exc:
-        error_message = str(exc)
+        clean_location = require_location(cfg, location)
+        root = root_for(cfg, clean_location)
+    except LocationError as exc:
+        error_message = error_message or str(exc)
         status = 400
+        clean_location = LOCAL
+        root = cfg.archive_root
+    else:
+        try:
+            entry = load_entry(root, path, clean_location)
+            guide = guides.load_guide(root, path)
+        except EntryNotFound as exc:
+            error_message = error_message or str(exc)
+            status = 404
+        except (EntryValidationError, guides.GuideError) as exc:
+            error_message = error_message or str(exc)
+            status = 400
+    if entry is not None:
+        entry["conflict"] = search.has_conflict(clean_location, path)
     contents_data: dict[str, Any] | None = None
     contents_error: str | None = None
     contents_pending = False
@@ -422,7 +512,7 @@ async def _entry_detail_context(
     if entry is not None:
         try:
             contents_data = await cache.list_folder(
-                cfg.archive_root,
+                root,
                 path,
                 subdir=subdir,
                 offset=contents_offset,
@@ -437,7 +527,7 @@ async def _entry_detail_context(
         if file:
             try:
                 target, mime, kind, relative = contents.resolve_media_file(
-                    cfg.archive_root, path, file
+                    root, path, file
                 )
             except contents.ContentsError as exc:
                 contents_error = contents_error or str(exc)
@@ -452,6 +542,8 @@ async def _entry_detail_context(
     context: dict[str, object] = {
         "title": entry["title"] if entry else "Entry",
         "entry": entry,
+        "location": clean_location,
+        "move_target": _move_target_for(cfg, clean_location),
         "contents": contents_data,
         "contents_error": contents_error,
         "contents_pending": contents_pending,
@@ -468,6 +560,8 @@ async def _entry_detail_context(
         "saved": saved,
         "updated": updated,
         "usb_saved": usb_saved,
+        "moved": moved,
+        "moved_to": moved_to,
         "error": error_message,
         "return_to": clean_return,
         "back_url": clean_return or "/archive",
@@ -480,6 +574,7 @@ async def _entry_detail_context(
 def _entry_contents_url(
     *,
     path: str,
+    location: str = LOCAL,
     subdir: str = "",
     contents_q: str = "",
     contents_sort: str = "name",
@@ -487,6 +582,8 @@ def _entry_contents_url(
     return_to: str = "",
 ) -> str:
     params: list[tuple[str, str]] = [("path", path)]
+    if location and location != LOCAL:
+        params.append(("location", location))
     if subdir:
         params.append(("subdir", subdir))
     clean_q = contents.normalize_query(contents_q)
@@ -518,6 +615,7 @@ def _download_form() -> dict[str, object]:
         "kind": "",
         "group": "",
         "target_device": "",
+        "location": LOCAL,
     }
 
 
@@ -563,6 +661,7 @@ def _index_context(
         "groups": TAXONOMY_GROUPS,
         "group_families": archive_view.build_group_choices(list(TAXONOMY_GROUPS)),
         "devices": search.list_devices(),
+        "locations": configured_locations(cfg),
         "form": form or _download_form(),
         "message": message,
         "error": error,
@@ -587,6 +686,7 @@ def _inbound_context(
     error: str | None = None,
     device_options: list[str] | None = None,
     form: dict[str, str] | None = None,
+    locations: list[Any] | None = None,
 ) -> dict[str, object]:
     return {
         "title": "Retro Archive",
@@ -597,6 +697,7 @@ def _inbound_context(
         "group_families": archive_view.build_group_choices(list(TAXONOMY_GROUPS)),
         "platforms": search.list_platforms(),
         "devices": device_options if device_options is not None else search.list_devices(),
+        "locations": locations or [],
         "form": form or {},
         "message": message,
         "error": error,
@@ -620,9 +721,11 @@ def _search_context(
     device: str,
     usb: str,
     offset: int,
+    location: str = "",
 ) -> dict[str, object]:
     offset = max(offset, 0)
     usb_filter = _usb_filter(usb)
+    location_filter = _location_filter(cfg, location)
     result = search.search_entries(
         q,
         platform,
@@ -631,6 +734,7 @@ def _search_context(
         usb=_usb_filter_bool(usb_filter),
         limit=SEARCH_LIMIT,
         offset=offset,
+        location=location_filter,
     )
     return_params: list[tuple[str, str]] = []
     for key, value in (
@@ -639,6 +743,7 @@ def _search_context(
         ("kind", kind),
         ("device", device),
         ("usb", usb_filter),
+        ("location", location_filter),
     ):
         if value:
             return_params.append((key, value))
@@ -652,6 +757,8 @@ def _search_context(
         "kind": kind,
         "device": device,
         "usb": usb_filter,
+        "location": location_filter,
+        "locations": configured_locations(cfg),
         "result": result,
         "platforms": search.list_platforms(),
         "kinds": search.list_kinds(),
@@ -695,7 +802,7 @@ def create_app(
         }
         scan_issues: list[dict[str, str]] = []
         try:
-            count = scanner.rebuild_index(cfg.archive_root, scan_issues)
+            count = scanner.rebuild_index(cfg, scan_issues)
         except Exception:  # noqa: BLE001
             log.exception("archive index rebuild failed")
         else:
@@ -704,6 +811,8 @@ def create_app(
             rescan_state["finished_at"] = utc_iso()
         if not cfg.archive_writable():
             log.error("ARCHIVE_ROOT %s is not writable, downloads and moves will fail", cfg.archive_root)
+        if cfg.cloud_root is not None and not cfg.cloud_root.is_dir():
+            log.warning("ARCHIVE_CLOUD_ROOT %s is not available", cfg.cloud_root)
         client = aria2 or Aria2Client(cfg.aria2_rpc_url, cfg.aria2_secret)
         queue = JobQueue(cfg, client)
         app.state.settings = cfg
@@ -756,6 +865,7 @@ def create_app(
         kind: str = Form(""),
         group: str = Form(""),
         target_device: str = Form(""),
+        location: str = Form(LOCAL),
     ):
         form = {
             "url": url,
@@ -767,6 +877,7 @@ def create_app(
             "kind": kind,
             "group": group,
             "target_device": target_device,
+            "location": location,
         }
         try:
             payload = InboxRequest(
@@ -779,6 +890,7 @@ def create_app(
                 kind=kind,
                 group=group,
                 target_device=target_device,
+                location=location,
             )
         except ValidationError as exc:
             return templates.TemplateResponse(
@@ -800,6 +912,7 @@ def create_app(
                 guide_url=payload.guide_url,
                 target_device=payload.target_device,
                 urls=payload.urls,
+                location=payload.location,
             )
         except InboundConflict as exc:
             return templates.TemplateResponse(
@@ -959,7 +1072,9 @@ def create_app(
             request,
             "inbound.html",
             _inbound_context(
-                items, device_options=search.list_devices()
+                items,
+                device_options=search.list_devices(),
+                locations=configured_locations(st.settings),
             ),
         )
 
@@ -971,7 +1086,9 @@ def create_app(
             request,
             "partials/inbound.html",
             _inbound_context(
-                items, device_options=search.list_devices()
+                items,
+                device_options=search.list_devices(),
+                locations=configured_locations(st.settings),
             ),
         )
 
@@ -984,6 +1101,7 @@ def create_app(
         kind: str = Form(""),
         group: str = Form(""),
         target_device: str = Form(""),
+        location: str = Form(LOCAL),
     ) -> HTMLResponse:
         st = request.app.state
         message: str | None = None
@@ -994,10 +1112,18 @@ def create_app(
             "kind": kind,
             "group": group,
             "target_device": target_device,
+            "location": location,
         }
         try:
             result = await categorize_item(
-                st.settings, st.aria2, item, platform, kind, group, target_device
+                st.settings,
+                st.aria2,
+                item,
+                platform,
+                kind,
+                group,
+                target_device,
+                location=location,
             )
         except InboundError as exc:
             error = str(exc)
@@ -1007,11 +1133,15 @@ def create_app(
         else:
             message = f"Categorized {result['entry_name']} into {result['path']}."
             if result.get("guide_url"):
+                target_root = root_for(
+                    st.settings, result.get("location") or LOCAL
+                )
                 background_tasks.add_task(
                     guides.fetch_and_store_quiet,
-                    st.settings.archive_root,
+                    target_root,
                     result["path"],
                     result["guide_url"],
+                    location=result.get("location") or LOCAL,
                 )
         items = await list_inbound(st.settings, st.aria2)
         return templates.TemplateResponse(
@@ -1023,6 +1153,7 @@ def create_app(
                 error,
                 device_options=search.list_devices(),
                 form=form if error else None,
+                locations=configured_locations(st.settings),
             ),
         )
 
@@ -1034,6 +1165,7 @@ def create_app(
         kind: str = "",
         device: str = "",
         usb: str = "",
+        location: str = "",
         offset: int = 0,
     ) -> HTMLResponse:
         template = (
@@ -1045,7 +1177,14 @@ def create_app(
             request,
             template,
             _search_context(
-                request.app.state.settings, q, platform, kind, device, usb, offset
+                request.app.state.settings,
+                q,
+                platform,
+                kind,
+                device,
+                usb,
+                offset,
+                location,
             ),
         )
 
@@ -1057,13 +1196,21 @@ def create_app(
         kind: str = "",
         device: str = "",
         usb: str = "",
+        location: str = "",
         offset: int = 0,
     ) -> HTMLResponse:
         return templates.TemplateResponse(
             request,
             "partials/search.html",
             _search_context(
-                request.app.state.settings, q, platform, kind, device, usb, offset
+                request.app.state.settings,
+                q,
+                platform,
+                kind,
+                device,
+                usb,
+                offset,
+                location,
             ),
         )
 
@@ -1075,6 +1222,7 @@ def create_app(
         group: str = "",
         platform: str | None = None,
         usb: str = "",
+        location: str = "",
     ) -> HTMLResponse:
         template = (
             "partials/archive.html"
@@ -1085,7 +1233,13 @@ def create_app(
             request,
             template,
             _archive_context(
-                request, offset, updated, group=group, platform=platform, usb=usb
+                request,
+                offset,
+                updated,
+                group=group,
+                platform=platform,
+                usb=usb,
+                location=location,
             ),
         )
 
@@ -1105,9 +1259,12 @@ def create_app(
     async def archive_entry_page(
         request: Request,
         path: str = "",
+        location: str = LOCAL,
         saved: int = 0,
         updated: int = 0,
         usb_saved: int = 0,
+        moved: int = 0,
+        moved_to: str = "",
         subdir: str = "",
         file: str = "",
         contents_offset: int = 0,
@@ -1119,10 +1276,13 @@ def create_app(
         context, status = await _entry_detail_context(
             cfg,
             path,
+            location=location,
             cache=request.app.state.contents_cache,
             saved=bool(saved),
             updated=bool(updated),
             usb_saved=bool(usb_saved),
+            moved=bool(moved),
+            moved_to=moved_to,
             subdir=subdir,
             contents_offset=contents_offset,
             contents_q=contents_q,
@@ -1138,6 +1298,7 @@ def create_app(
     async def archive_contents_partial(
         request: Request,
         path: str = "",
+        location: str = LOCAL,
         subdir: str = "",
         contents_offset: int = 0,
         contents_q: str = "",
@@ -1149,6 +1310,7 @@ def create_app(
         context, status = await _entry_detail_context(
             cfg,
             path,
+            location=location,
             cache=request.app.state.contents_cache,
             subdir=subdir,
             contents_offset=contents_offset,
@@ -1158,6 +1320,7 @@ def create_app(
         )
         canonical = _entry_contents_url(
             path=path,
+            location=str(context["location"]),
             subdir=subdir,
             contents_q=str(context["contents_q"]),
             contents_sort=str(context["contents_sort"]),
@@ -1178,13 +1341,19 @@ def create_app(
         request: Request,
         path: str = Form(""),
         usb: str = Form(""),
+        location: str = Form(LOCAL),
         origin: str = Form("entry"),
         return_to: str = Form(""),
     ) -> Response:
         cfg = request.app.state.settings
         clean_return = _clean_return_to(return_to)
         try:
-            updated = set_entry_usb(cfg.archive_root, path, _form_bool(usb))
+            clean_location = require_location(cfg, location)
+            root = root_for(cfg, clean_location)
+        except LocationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        try:
+            updated = set_entry_usb(root, path, _form_bool(usb), clean_location)
         except EntryNotFound as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except EntryValidationError as exc:
@@ -1208,6 +1377,7 @@ def create_app(
                         group=params.get("group", ""),
                         platform=platform,
                         usb=params.get("usb", ""),
+                        location=params.get("location", ""),
                     ),
                 )
             if origin == "search" and context_path == "/search":
@@ -1222,6 +1392,7 @@ def create_app(
                         params.get("device", ""),
                         params.get("usb", ""),
                         _query_offset(params),
+                        params.get("location", ""),
                     ),
                 )
         if origin in ("archive", "search") and clean_return:
@@ -1230,19 +1401,79 @@ def create_app(
             ("path", str(updated["path"])),
             ("usb_saved", "1"),
         ]
+        if clean_location != LOCAL:
+            redirect_params.append(("location", clean_location))
         if clean_return:
             redirect_params.append(("return_to", clean_return))
-        location = f"/archive/entry?{urlencode(redirect_params)}"
-        return RedirectResponse(location, status_code=303)
+        redirect_url = f"/archive/entry?{urlencode(redirect_params)}"
+        return RedirectResponse(redirect_url, status_code=303)
+
+    @app.post("/archive/move")
+    async def archive_move_entry(
+        request: Request,
+        path: str = Form(""),
+        location: str = Form(LOCAL),
+        target_location: str = Form(""),
+        return_to: str = Form(""),
+    ):
+        cfg = request.app.state.settings
+        clean_return = _clean_return_to(return_to)
+        try:
+            source_location = require_location(cfg, location)
+        except LocationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        try:
+            moved_entry = move_entry(cfg, source_location, path, target_location)
+        except EntryNotFound as exc:
+            context, status = await _entry_detail_context(
+                cfg,
+                path,
+                location=source_location,
+                cache=request.app.state.contents_cache,
+                error=str(exc),
+                return_to=clean_return,
+            )
+            return templates.TemplateResponse(
+                request, "archive_entry.html", context, status_code=status
+            )
+        except EntryValidationError as exc:
+            context, status = await _entry_detail_context(
+                cfg,
+                path,
+                location=source_location,
+                cache=request.app.state.contents_cache,
+                error=str(exc),
+                return_to=clean_return,
+            )
+            return templates.TemplateResponse(
+                request,
+                "archive_entry.html",
+                context,
+                status_code=status if status != 200 else 400,
+            )
+        redirect_params: list[tuple[str, str]] = [
+            ("path", str(moved_entry["path"])),
+            ("location", str(moved_entry["location"])),
+            ("moved", "1"),
+            ("moved_to", str(moved_entry["location"])),
+        ]
+        if clean_return:
+            redirect_params.append(("return_to", clean_return))
+        redirect_url = f"/archive/entry?{urlencode(redirect_params)}"
+        return RedirectResponse(redirect_url, status_code=303)
 
     @app.api_route("/archive/file", methods=["GET", "HEAD"])
     async def archive_media_file(
-        request: Request, path: str = "", file: str = ""
+        request: Request,
+        path: str = "",
+        file: str = "",
+        location: str = LOCAL,
     ) -> FileResponse:
         cfg = request.app.state.settings
+        _location, root = _location_or_400(cfg, location)
         try:
             target, mime, _kind, _relative = contents.resolve_media_file(
-                cfg.archive_root, path, file
+                root, path, file
             )
         except contents.ContentsNotFound as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -1266,12 +1497,16 @@ def create_app(
 
     @app.api_route("/archive/download", methods=["GET", "HEAD"])
     async def archive_download_file(
-        request: Request, path: str = "", file: str = ""
+        request: Request,
+        path: str = "",
+        file: str = "",
+        location: str = LOCAL,
     ) -> FileResponse:
         cfg = request.app.state.settings
+        _location, root = _location_or_400(cfg, location)
         try:
             target, _mime, _kind, _relative = contents.resolve_file(
-                cfg.archive_root, path, file
+                root, path, file
             )
         except contents.ContentsNotFound as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -1295,6 +1530,7 @@ def create_app(
     async def archive_guide_fetch(
         request: Request,
         path: str = Form(""),
+        location: str = Form(LOCAL),
         url: str = Form(""),
         return_to: str = Form(""),
     ) -> HTMLResponse:
@@ -1307,6 +1543,7 @@ def create_app(
             context, status = await _entry_detail_context(
                 cfg,
                 path,
+                location=location,
                 cache=request.app.state.contents_cache,
                 guide_error=str(exc),
                 fetch_url=url,
@@ -1322,6 +1559,7 @@ def create_app(
             context, status = await _entry_detail_context(
                 cfg,
                 path,
+                location=location,
                 cache=request.app.state.contents_cache,
                 guide_error=str(exc),
                 fetch_url=url,
@@ -1338,6 +1576,7 @@ def create_app(
             context, status = await _entry_detail_context(
                 cfg,
                 path,
+                location=location,
                 cache=request.app.state.contents_cache,
                 guide_error="Could not fetch guide page; see logs.",
                 fetch_url=url,
@@ -1352,6 +1591,7 @@ def create_app(
         context, status = await _entry_detail_context(
             cfg,
             path,
+            location=location,
             cache=request.app.state.contents_cache,
             preview={"url": clean_url, "text": text},
             fetch_url=clean_url,
@@ -1365,6 +1605,7 @@ def create_app(
     async def archive_guide_save(
         request: Request,
         path: str = Form(""),
+        location: str = Form(LOCAL),
         url: str = Form(""),
         text: str = Form(""),
         return_to: str = Form(""),
@@ -1372,11 +1613,28 @@ def create_app(
         cfg = request.app.state.settings
         clean_return = _clean_return_to(return_to)
         try:
-            guides.save_guide(cfg.archive_root, path, url, text)
+            clean_location = require_location(cfg, location)
+            root = root_for(cfg, clean_location)
+        except LocationError as exc:
+            context, status = await _entry_detail_context(
+                cfg,
+                path,
+                location=LOCAL,
+                cache=request.app.state.contents_cache,
+                preview={"url": url, "text": text},
+                error=str(exc),
+                return_to=clean_return,
+            )
+            return templates.TemplateResponse(
+                request, "archive_entry.html", context, status_code=400
+            )
+        try:
+            guides.save_guide(root, path, url, text, clean_location)
         except guides.GuideNotFound as exc:
             context, _status = await _entry_detail_context(
                 cfg,
                 path,
+                location=clean_location,
                 cache=request.app.state.contents_cache,
                 preview={"url": url, "text": text},
                 error=str(exc),
@@ -1389,6 +1647,7 @@ def create_app(
             context, status = await _entry_detail_context(
                 cfg,
                 path,
+                location=clean_location,
                 cache=request.app.state.contents_cache,
                 preview={"url": url, "text": text},
                 error=str(exc),
@@ -1401,19 +1660,42 @@ def create_app(
                 status_code=status if status != 200 else 400,
             )
         redirect_params = {"path": path, "saved": "1"}
+        if clean_location != LOCAL:
+            redirect_params["location"] = clean_location
         if clean_return:
             redirect_params["return_to"] = clean_return
-        location = f"/archive/entry?{urlencode(redirect_params)}#guide"
-        return RedirectResponse(location, status_code=303)
+        redirect_url = f"/archive/entry?{urlencode(redirect_params)}#guide"
+        return RedirectResponse(redirect_url, status_code=303)
 
     @app.get("/archive/edit", response_class=HTMLResponse)
     async def archive_edit_page(
-        request: Request, path: str = "", return_to: str = ""
+        request: Request,
+        path: str = "",
+        location: str = LOCAL,
+        return_to: str = "",
     ) -> HTMLResponse:
         cfg = request.app.state.settings
         clean_return = _clean_return_to(return_to)
         try:
-            entry = load_entry(cfg.archive_root, path)
+            clean_location = require_location(cfg, location)
+            root = root_for(cfg, clean_location)
+        except LocationError as exc:
+            return templates.TemplateResponse(
+                request,
+                "archive_edit.html",
+                _edit_context(
+                    None,
+                    None,
+                    str(exc),
+                    device_options=search.list_devices(),
+                    return_to=clean_return,
+                    path=path,
+                    location=location,
+                ),
+                status_code=400,
+            )
+        try:
+            entry = load_entry(root, path, clean_location)
         except EntryNotFound as exc:
             return templates.TemplateResponse(
                 request,
@@ -1425,6 +1707,7 @@ def create_app(
                     device_options=search.list_devices(),
                     return_to=clean_return,
                     path=path,
+                    location=clean_location,
                 ),
                 status_code=404,
             )
@@ -1439,6 +1722,7 @@ def create_app(
                     device_options=search.list_devices(),
                     return_to=clean_return,
                     path=path,
+                    location=clean_location,
                 ),
                 status_code=400,
             )
@@ -1450,6 +1734,7 @@ def create_app(
                 _edit_form_values(entry),
                 device_options=search.list_devices(),
                 return_to=clean_return,
+                location=clean_location,
             ),
         )
 
@@ -1457,6 +1742,7 @@ def create_app(
     async def archive_edit_save(
         request: Request,
         path: str = Form(""),
+        location: str = Form(LOCAL),
         title: str = Form(""),
         kind: str = Form(""),
         platform: str = Form(""),
@@ -1473,6 +1759,7 @@ def create_app(
         clean_return = _clean_return_to(return_to)
         form = {
             "path": path,
+            "location": location,
             "title": title,
             "kind": kind,
             "platform": platform,
@@ -1485,8 +1772,25 @@ def create_app(
             "needs_extract": _form_bool(needs_extract),
         }
         try:
+            clean_location = require_location(cfg, location)
+            root = root_for(cfg, clean_location)
+        except LocationError as exc:
+            return templates.TemplateResponse(
+                request,
+                "archive_edit.html",
+                _edit_context(
+                    None,
+                    form,
+                    str(exc),
+                    device_options=search.list_devices(),
+                    return_to=clean_return,
+                    location=location,
+                ),
+                status_code=400,
+            )
+        try:
             updated = update_entry(
-                cfg.archive_root,
+                root,
                 path,
                 title=title,
                 kind=kind,
@@ -1498,11 +1802,12 @@ def create_app(
                 duplicate_of=duplicate_of,
                 usb=form["usb"],
                 needs_extract=form["needs_extract"],
+                location=clean_location,
             )
         except EntryNotFound as exc:
             entry = None
             try:
-                entry = load_entry(cfg.archive_root, path)
+                entry = load_entry(root, path, clean_location)
             except (EntryNotFound, EntryValidationError):
                 entry = None
             return templates.TemplateResponse(
@@ -1514,13 +1819,14 @@ def create_app(
                     str(exc),
                     device_options=search.list_devices(),
                     return_to=clean_return,
+                    location=clean_location,
                 ),
                 status_code=404,
             )
         except EntryValidationError as exc:
             entry = None
             try:
-                entry = load_entry(cfg.archive_root, path)
+                entry = load_entry(root, path, clean_location)
             except (EntryNotFound, EntryValidationError):
                 entry = None
             return templates.TemplateResponse(
@@ -1532,14 +1838,17 @@ def create_app(
                     str(exc),
                     device_options=search.list_devices(),
                     return_to=clean_return,
+                    location=clean_location,
                 ),
                 status_code=400,
             )
         redirect_params = {"path": updated["path"], "updated": "1"}
+        if updated.get("location", LOCAL) != LOCAL:
+            redirect_params["location"] = str(updated["location"])
         if clean_return:
             redirect_params["return_to"] = clean_return
-        location = f"/archive/entry?{urlencode(redirect_params)}"
-        return RedirectResponse(location, status_code=303)
+        redirect_url = f"/archive/entry?{urlencode(redirect_params)}"
+        return RedirectResponse(redirect_url, status_code=303)
 
     @app.get("/partials/archive", response_class=HTMLResponse)
     async def archive_partial(
@@ -1548,12 +1857,18 @@ def create_app(
         group: str = "",
         platform: str | None = None,
         usb: str = "",
+        location: str = "",
     ) -> HTMLResponse:
         return templates.TemplateResponse(
             request,
             "partials/archive.html",
             _archive_context(
-                request, offset, group=group, platform=platform, usb=usb
+                request,
+                offset,
+                group=group,
+                platform=platform,
+                usb=usb,
+                location=location,
             ),
         )
 
@@ -1601,16 +1916,21 @@ def create_app(
         form = await request.form()
         path_values = [str(value) for value in form.getlist("path")]
         device_values = [str(value) for value in form.getlist("device")]
+        location_values = [str(value) for value in form.getlist("location")]
+        if not location_values:
+            location_values = [LOCAL] * len(path_values)
         result: dict[str, Any]
-        if len(path_values) != len(device_values):
+        if not (len(path_values) == len(device_values) == len(location_values)):
             result = {
                 "mode": "apply",
                 "error": "Invalid assignment form.",
             }
         else:
             assignments = [
-                {"path": path, "device": device}
-                for path, device in zip(path_values, device_values)
+                {"path": path, "device": device, "location": location}
+                for path, device, location in zip(
+                    path_values, device_values, location_values
+                )
             ]
             try:
                 applied = backfill.apply_device_backfill(cfg, assignments)
@@ -1661,7 +1981,7 @@ def create_app(
             }
         else:
             try:
-                result = merge_target_device_spellings(cfg.archive_root, target)
+                result = merge_target_device_spellings(cfg, target)
             except Exception as exc:  # noqa: BLE001
                 log.exception("device spelling merge failed: %s", exc)
                 result = {

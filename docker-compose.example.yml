@@ -12,13 +12,15 @@ services:
       PUID: "1000"
       PGID: "1000"
       ARCHIVE_ROOT: /archive
+      ARCHIVE_CLOUD_ROOT: "${ARCHIVE_CLOUD_ROOT:-}"
       CONFIG_DIR: /config
       ARIA2_RPC_URL: "${ARIA2_RPC_URL:-http://aria2:6800/jsonrpc}"
       ARIA2_SECRET: "${ARIA2_SECRET:?set ARIA2_SECRET in .env}"
       HEALTHCHECK_URL: "${HEALTHCHECK_URL:-}"
     volumes:
       - /srv/docker/retro-archive/config:/config   # local disk, NOT NFS (SQLite index)
-      - /mnt/share/retro-archive:/archive         # archive root (local or NFS, never the DB)
+      - /mnt/share/retro-archive:/archive         # local archive root (never the DB)
+      # - /mnt/share/dropbox/RetroArchive:/archive-cloud  # optional cloud overlay (same filesystem as /archive)
       # - /mnt/usb:/usb                           # optional USB disk for the exFAT mirror
     ports:
       - "8049:8049"

@@ -22,6 +22,7 @@ from .inbound import (
     normalize_category,
     normalize_target_device,
 )
+from .locations import LOCAL, LocationError, require_location, root_for
 from .models import (
     ACTIVE_JOB_STATUSES,
     DUPLICATE_JOB_STATUSES,
@@ -126,12 +127,19 @@ class JobQueue:
         group: str | None = None,
         guide_url: str = "",
         target_device: str = "",
+        location: str = LOCAL,
     ) -> tuple[dict[str, Any], bool]:
         """Add a job, or return the existing duplicate unless force allows a finished URL."""
         category = normalize_category(platform, kind, group)
         clean_device = normalize_target_device(target_device)
-        if category is None and clean_device:
-            raise InboundValidationError("target_device requires platform, kind and group")
+        try:
+            clean_location = require_location(self.settings, location)
+        except LocationError as exc:
+            raise InboundValidationError(str(exc)) from exc
+        if category is None and (clean_device or clean_location != LOCAL):
+            raise InboundValidationError(
+                "location and target_device require platform, kind and group"
+            )
         if category and category[2] == "12_Device_Installations" and not clean_device:
             raise InboundValidationError("target_device is required for device installations")
         url_list = list(urls) if urls is not None else ([url] if url else [])
@@ -180,8 +188,8 @@ class JobQueue:
                     cur = conn.execute(
                         "INSERT INTO jobs (url, title, note, guide_url, status, created_at, "
                         "items, category_group, category_platform, category_kind, "
-                        "category_target_device, category_status) "
-                        "VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?)",
+                        "category_target_device, category_location, category_status) "
+                        "VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?)",
                         (
                             url,
                             title,
@@ -193,6 +201,7 @@ class JobQueue:
                             category_platform,
                             category_kind,
                             category_device,
+                            clean_location,
                             category_status,
                         ),
                     )
@@ -315,6 +324,7 @@ class JobQueue:
             group=job.get("group"),
             guide_url=job.get("guide_url") or "",
             target_device=job.get("target_device") or "",
+            location=job.get("category_location") or LOCAL,
         )
         if not created:
             raise InboundConflict(f"URL is already active as job #{retried['id']}.")
@@ -766,6 +776,7 @@ class JobQueue:
             )
             self._finish_category(job_id, status="failed", error=error)
             return True
+        location = job.get("category_location") or LOCAL
         try:
             result = await categorize_item(
                 self.settings,
@@ -775,6 +786,7 @@ class JobQueue:
                 kind,
                 group,
                 job["target_device"] or "",
+                location=location,
             )
         except asyncio.CancelledError:
             raise
@@ -791,8 +803,14 @@ class JobQueue:
             self._finish_category(job_id, status="done", path=result["path"])
             guide_url = result.get("guide_url") or ""
             if guide_url:
+                target_root = root_for(
+                    self.settings, result.get("location") or location
+                )
                 await guides.fetch_and_store_quiet(
-                    self.settings.archive_root, result["path"], guide_url
+                    target_root,
+                    result["path"],
+                    guide_url,
+                    location=result.get("location") or location,
                 )
         return True
 

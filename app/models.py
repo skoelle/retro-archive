@@ -52,6 +52,7 @@ PACKAGING_VALUES = ("folder", "archive", "image", "file")
 
 ENTRY_COLUMNS = (
     "id",
+    "location",
     "path",
     "folder_name",
     "title",
@@ -89,6 +90,7 @@ JOB_COLUMNS = (
     "category_platform",
     "category_kind",
     "category_target_device",
+    "category_location",
     "category_status",
     "category_path",
     "category_error",
@@ -101,6 +103,7 @@ _JOB_CATEGORY_FIELDS = (
     ("category_platform", "platform"),
     ("category_kind", "kind"),
     ("category_target_device", "target_device"),
+    ("category_location", "category_location"),
     ("category_status", "category_status"),
     ("category_path", "category_path"),
     ("category_error", "category_error"),

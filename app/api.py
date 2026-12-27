@@ -29,6 +29,7 @@ async def post_inbox(payload: InboxRequest, request: Request) -> JSONResponse:
             guide_url=payload.guide_url,
             target_device=payload.target_device,
             urls=payload.urls,
+            location=payload.location,
         )
     except InboundConflict as exc:
         return JSONResponse(status_code=409, content={"detail": str(exc)})

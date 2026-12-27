@@ -9,16 +9,21 @@ from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import field_validator, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 log = logging.getLogger(__name__)
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(extra="ignore", case_sensitive=False)
+    model_config = SettingsConfigDict(
+        extra="ignore", case_sensitive=False, populate_by_name=True
+    )
 
     archive_root: Path = Path("/archive")
+    cloud_root: Path | None = Field(
+        default=None, validation_alias=AliasChoices("ARCHIVE_CLOUD_ROOT", "cloud_root")
+    )
     config_dir: Path = Path("/config")
     aria2_rpc_url: str = "http://aria2:6800/jsonrpc"
     aria2_secret: str = ""
@@ -29,6 +34,15 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     app_commit: str = "dev"
     app_build_time: str = ""
+
+    @field_validator("cloud_root", mode="before")
+    @classmethod
+    def _check_cloud_root(cls, value: object) -> object:
+        if value is None:
+            return None
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @field_validator("tz")
     @classmethod
@@ -45,6 +59,13 @@ class Settings(BaseSettings):
             raise ValueError("PUID and PGID must be >= 0")
         if not str(self.archive_root).strip() or not str(self.config_dir).strip():
             raise ValueError("ARCHIVE_ROOT and CONFIG_DIR must not be empty")
+        if self.cloud_root is not None:
+            archive = self.archive_root.resolve()
+            cloud = self.cloud_root.resolve()
+            if archive == cloud:
+                raise ValueError("ARCHIVE_CLOUD_ROOT must differ from ARCHIVE_ROOT")
+            if archive.is_relative_to(cloud) or cloud.is_relative_to(archive):
+                raise ValueError("ARCHIVE_CLOUD_ROOT must not be nested inside ARCHIVE_ROOT")
         return self
 
     @property
@@ -64,14 +85,20 @@ class Settings(BaseSettings):
         return ZoneInfo(self.tz)
 
     def archive_writable(self) -> bool:
-        probe = self.archive_root / ".retro-archive-write-test"
-        try:
-            self.archive_root.mkdir(parents=True, exist_ok=True)
-            probe.write_text("ok", encoding="utf-8")
-            probe.unlink()
-            return True
-        except OSError:
-            return False
+        return root_writable(self.archive_root)
+
+
+def root_writable(root: Path, *, create: bool = True) -> bool:
+    """Return True when a probe file can be written under root."""
+    probe = root / ".retro-archive-write-test"
+    try:
+        if create:
+            root.mkdir(parents=True, exist_ok=True)
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+        return True
+    except OSError:
+        return False
 
 
 @lru_cache

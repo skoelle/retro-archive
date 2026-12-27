@@ -3,6 +3,7 @@
 """Loads and updates meta.yaml entries and refreshes their index rows."""
 from __future__ import annotations
 
+import errno
 import logging
 import os
 import re
@@ -12,6 +13,9 @@ from pathlib import Path
 from typing import Any
 
 from . import guides, scanner, search
+from .config import Settings
+from .db import session_scope
+from .locations import LOCAL, LocationError, configured_locations, require_location, root_for
 from .models import ENTRY_KINDS, PACKAGING_VALUES
 from .paths import safe_child, validate_segment
 from .sidecar import SidecarError, read_meta, update_meta
@@ -81,12 +85,18 @@ def _read_existing(folder: Path) -> dict[str, Any]:
     return meta
 
 
-def _load_folder(archive_root: Path, relative_path: str, folder: Path) -> dict[str, Any]:
+def _load_folder(
+    archive_root: Path,
+    relative_path: str,
+    folder: Path,
+    location: str = LOCAL,
+) -> dict[str, Any]:
     meta = _read_existing(folder)
     raw_tags = meta.get("tags")
     tags = [tag for tag in raw_tags if isinstance(tag, str)] if isinstance(raw_tags, list) else []
     source = meta.get("source") if isinstance(meta.get("source"), dict) else {}
     return {
+        "location": location,
         "path": folder.relative_to(archive_root).as_posix(),
         "folder_name": folder.name,
         "title": _text(meta.get("title")).strip() or folder.name,
@@ -107,10 +117,12 @@ def _load_folder(archive_root: Path, relative_path: str, folder: Path) -> dict[s
     }
 
 
-def load_entry(archive_root: Path, relative_path: str) -> dict[str, Any]:
+def load_entry(
+    archive_root: Path, relative_path: str, location: str = LOCAL
+) -> dict[str, Any]:
     """Return normalized editable and read-only metadata for one entry."""
     folder = _entry_folder(archive_root, relative_path)
-    return _load_folder(archive_root, relative_path, folder)
+    return _load_folder(archive_root, relative_path, folder, location)
 
 
 def _validate_title(title: str) -> str:
@@ -169,6 +181,7 @@ def _move_entry(
     relative: Path,
     folder_segment: str,
     fields: dict[str, Any],
+    location: str = LOCAL,
 ) -> tuple[Path, Path]:
     parts = relative.parts
     if len(parts) < 3:
@@ -214,9 +227,9 @@ def _move_entry(
                 except OSError:
                     log.warning("could not remove created target folder %s", segment_dir)
         raise EntryValidationError(f"could not write meta.yaml: {exc}") from exc
-    if not scanner.remove_entry(relative.as_posix()):
+    if not scanner.remove_entry(relative.as_posix(), location):
         log.warning("moved %s but old index row removal failed", folder)
-    if not scanner.index_entry(archive_root, target_dir):
+    if not scanner.index_entry(archive_root, target_dir, location):
         log.warning("moved %s but index update failed", target_dir)
     return target_rel, target_dir
 
@@ -235,6 +248,7 @@ def update_entry(
     duplicate_of: str,
     usb: bool,
     needs_extract: bool,
+    location: str = LOCAL,
 ) -> dict[str, Any]:
     """Validate editable fields, write meta.yaml atomically and refresh the index."""
     clean_title = _validate_title(title)
@@ -304,20 +318,25 @@ def update_entry(
             )
         if move_needed:
             target_rel, target_dir = _move_entry(
-                archive_root, folder, relative, folder_segment, fields
+                archive_root, folder, relative, folder_segment, fields, location
             )
-            return _load_folder(archive_root, target_rel.as_posix(), target_dir)
+            return _load_folder(
+                archive_root, target_rel.as_posix(), target_dir, location
+            )
         try:
             update_meta(folder, fields)
         except SidecarError as exc:
             raise EntryValidationError(f"could not write meta.yaml: {exc}") from exc
-        if not scanner.index_entry(archive_root, folder):
+        if not scanner.index_entry(archive_root, folder, location):
             log.warning("updated %s but index update failed", folder)
-        return _load_folder(archive_root, relative_path, folder)
+        return _load_folder(archive_root, relative_path, folder, location)
 
 
 def set_entry_usb(
-    archive_root: Path, relative_path: str, enabled: bool
+    archive_root: Path,
+    relative_path: str,
+    enabled: bool,
+    location: str = LOCAL,
 ) -> dict[str, Any]:
     """Set only the usb flag in meta.yaml, preserving unknown keys and refreshing the index."""
     with ENTRY_LOCK:
@@ -327,99 +346,224 @@ def set_entry_usb(
             update_meta(folder, {"usb": bool(enabled)})
         except SidecarError as exc:
             raise EntryValidationError(f"could not write meta.yaml: {exc}") from exc
-        if not scanner.index_entry(archive_root, folder):
+        if not scanner.index_entry(archive_root, folder, location):
             log.warning("updated %s usb flag but index update failed", folder)
-        return _load_folder(archive_root, relative_path, folder)
+        return _load_folder(archive_root, relative_path, folder, location)
+
+
+def _ensure_target_parents(target_root: Path, relative_parent: Path) -> list[Path]:
+    if not str(relative_parent) or str(relative_parent) == ".":
+        return []
+    created: list[Path] = []
+    current = target_root
+    for part in relative_parent.parts:
+        current = current / part
+        if os.path.lexists(current):
+            try:
+                info = current.lstat()
+            except OSError as exc:
+                raise EntryValidationError("target folder path is not accessible") from exc
+            if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+                raise EntryValidationError("target folder path is not a folder")
+            continue
+        try:
+            current.mkdir()
+        except OSError as exc:
+            raise EntryValidationError(f"could not create target folder: {exc}") from exc
+        created.append(current)
+    return created
+
+
+def _remove_created_dirs(created: list[Path]) -> None:
+    for folder in reversed(created):
+        try:
+            folder.rmdir()
+        except OSError:
+            pass
+
+
+def move_entry(
+    settings: Settings,
+    location: str,
+    relative_path: str,
+    target_location: str,
+) -> dict[str, Any]:
+    """Move one entry folder between archive locations without overwriting anything."""
+    try:
+        source_location = require_location(settings, location)
+        clean_target = require_location(settings, target_location)
+    except LocationError as exc:
+        raise EntryValidationError(str(exc)) from exc
+    if source_location == clean_target:
+        raise EntryValidationError("source and target location must differ")
+    source_root = root_for(settings, source_location)
+    target_root = root_for(settings, clean_target)
+    if not source_root.is_dir():
+        raise EntryNotFound("source archive location is not available")
+    if not target_root.is_dir():
+        raise EntryValidationError("target archive location is not available")
+    with ENTRY_LOCK:
+        folder = _entry_folder(source_root, relative_path)
+        _read_existing(folder)
+        relative = folder.relative_to(source_root)
+        target_dir = target_root / relative
+        if os.path.lexists(target_dir):
+            raise EntryValidationError(
+                f"target already exists: {relative.as_posix()}"
+            )
+        created = _ensure_target_parents(target_root, relative.parent)
+        try:
+            os.rename(folder, target_dir)
+        except OSError as exc:
+            _remove_created_dirs(created)
+            if exc.errno == errno.EXDEV:
+                raise EntryValidationError(
+                    "could not move entry: source and target locations are on different filesystems"
+                ) from exc
+            raise EntryValidationError(f"could not move entry: {exc}") from exc
+        if not scanner.remove_entry(relative.as_posix(), source_location):
+            log.warning("moved %s but old index row removal failed", folder)
+        if not scanner.index_entry(target_root, target_dir, clean_target):
+            log.warning("moved %s but index update failed", target_dir)
+        try:
+            with session_scope() as conn:
+                conn.execute(
+                    "UPDATE jobs SET category_location = ? "
+                    "WHERE category_location = ? AND category_path = ?",
+                    (clean_target, source_location, relative.as_posix()),
+                )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("could not update job links after moving %s: %s", relative, exc)
+        return _load_folder(
+            target_root, relative.as_posix(), target_dir, clean_target
+        )
+
+
+def _merge_device_spellings_in_root(
+    archive_root: Path,
+    location: str,
+    clean_target: str,
+    target_key: str,
+    result: dict[str, Any],
+    include_location: bool = False,
+) -> None:
+    def location_fields() -> dict[str, str]:
+        return {"location": location} if include_location else {}
+
+    for folder in scanner.iter_entry_dirs(archive_root):
+        try:
+            relative = folder.relative_to(archive_root).as_posix()
+        except ValueError:
+            continue
+        try:
+            meta = read_meta(folder)
+        except SidecarError as exc:
+            result["failed"].append(
+                {"path": relative, **location_fields(), "error": str(exc)}
+            )
+            continue
+        if meta is None:
+            continue
+        current = _text(meta.get("target_device")).strip()
+        if (
+            not current
+            or current == clean_target
+            or search.device_key(current) != target_key
+        ):
+            continue
+        fields = {"target_device": clean_target}
+        try:
+            if (
+                _text(meta.get("kind")) == "device_installation"
+                and relative.startswith("12_Device_Installations/")
+            ):
+                try:
+                    segment = validate_segment(clean_target, "target device")
+                except ValueError as exc:
+                    raise EntryValidationError(str(exc)) from exc
+                parts = Path(relative).parts
+                if len(parts) < 3:
+                    raise EntryValidationError(
+                        "entry move requires a <group>/<folder>/<entry> path"
+                    )
+                if parts[1].casefold() != segment.casefold():
+                    moved_rel, _target_dir = _move_entry(
+                        archive_root,
+                        folder,
+                        Path(relative),
+                        segment,
+                        fields,
+                        location,
+                    )
+                    new_path = moved_rel.as_posix()
+                else:
+                    try:
+                        update_meta(folder, fields)
+                    except SidecarError as exc:
+                        raise EntryValidationError(str(exc)) from exc
+                    if not scanner.index_entry(archive_root, folder, location):
+                        log.warning("updated %s but index update failed", folder)
+                    new_path = relative
+            else:
+                try:
+                    update_meta(folder, fields)
+                except SidecarError as exc:
+                    raise EntryValidationError(str(exc)) from exc
+                if not scanner.index_entry(archive_root, folder, location):
+                    log.warning("updated %s but index update failed", folder)
+                new_path = relative
+        except EntryValidationError as exc:
+            result["failed"].append(
+                {"path": relative, **location_fields(), "error": str(exc)}
+            )
+            continue
+        result["applied"].append(
+            {
+                "path": new_path,
+                "previous_path": relative,
+                **location_fields(),
+                "previous_device": current,
+                "device": clean_target,
+            }
+        )
 
 
 def merge_target_device_spellings(
-    archive_root: Path, target_device: str
+    archive_root: Path | Settings, target_device: str
 ) -> dict[str, Any]:
     """Rewrite entries whose target_device normalizes to target_device to its spelling."""
     clean_target = _validate_optional(target_device, "target device", MAX_DEVICE_LENGTH)
     target_key = search.device_key(clean_target or "")
     if clean_target is None or not target_key:
         raise EntryValidationError("invalid target device")
-    if not archive_root.is_dir():
-        raise EntryValidationError("archive root is not available")
+    include_location = isinstance(archive_root, Settings) and (
+        archive_root.cloud_root is not None
+    )
+    if isinstance(archive_root, Settings):
+        roots = [
+            (item.id, item.root)
+            for item in configured_locations(archive_root)
+            if item.root.is_dir()
+        ]
+        if not roots:
+            raise EntryValidationError("archive root is not available")
+    else:
+        if not archive_root.is_dir():
+            raise EntryValidationError("archive root is not available")
+        roots = [(LOCAL, archive_root)]
     result: dict[str, Any] = {
         "target": clean_target,
         "applied": [],
         "failed": [],
     }
-    candidates: list[tuple[Path, str, str, str]] = []
     with ENTRY_LOCK:
-        for folder in scanner.iter_entry_dirs(archive_root):
-            try:
-                relative = folder.relative_to(archive_root).as_posix()
-            except ValueError:
-                continue
-            try:
-                meta = read_meta(folder)
-            except SidecarError as exc:
-                result["failed"].append({"path": relative, "error": str(exc)})
-                continue
-            if meta is None:
-                continue
-            current = _text(meta.get("target_device")).strip()
-            if (
-                not current
-                or current == clean_target
-                or search.device_key(current) != target_key
-            ):
-                continue
-            candidates.append(
-                (folder, relative, current, _text(meta.get("kind")))
-            )
-        for folder, relative, previous, kind in candidates:
-            fields = {"target_device": clean_target}
-            try:
-                if kind == "device_installation" and relative.startswith(
-                    "12_Device_Installations/"
-                ):
-                    try:
-                        segment = validate_segment(clean_target, "target device")
-                    except ValueError as exc:
-                        raise EntryValidationError(str(exc)) from exc
-                    parts = Path(relative).parts
-                    if len(parts) < 3:
-                        raise EntryValidationError(
-                            "entry move requires a <group>/<folder>/<entry> path"
-                        )
-                    if parts[1].casefold() != segment.casefold():
-                        moved_rel, _target_dir = _move_entry(
-                            archive_root,
-                            folder,
-                            Path(relative),
-                            segment,
-                            fields,
-                        )
-                        new_path = moved_rel.as_posix()
-                    else:
-                        try:
-                            update_meta(folder, fields)
-                        except SidecarError as exc:
-                            raise EntryValidationError(str(exc)) from exc
-                        if not scanner.index_entry(archive_root, folder):
-                            log.warning("updated %s but index update failed", folder)
-                        new_path = relative
-                else:
-                    try:
-                        update_meta(folder, fields)
-                    except SidecarError as exc:
-                        raise EntryValidationError(str(exc)) from exc
-                    if not scanner.index_entry(archive_root, folder):
-                        log.warning("updated %s but index update failed", folder)
-                    new_path = relative
-            except EntryValidationError as exc:
-                result["failed"].append({"path": relative, "error": str(exc)})
-                continue
-            result["applied"].append(
-                {
-                    "path": new_path,
-                    "previous_path": relative,
-                    "previous_device": previous,
-                    "device": clean_target,
-                }
+        for location, root in roots:
+            _merge_device_spellings_in_root(
+                root,
+                location,
+                clean_target,
+                target_key,
+                result,
+                include_location=include_location,
             )
     return result

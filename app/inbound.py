@@ -20,6 +20,7 @@ from . import guides, scanner, search
 from .aria2 import Aria2Client, Aria2Error
 from .config import Settings, ensure_inbound_dir
 from .db import session_scope
+from .locations import LOCAL, LocationError, require_location, root_for
 from .models import ENTRY_KINDS, TAXONOMY_GROUPS, decode_job_items
 from .paths import relative_inbound_path, safe_child, validate_segment
 from .sidecar import SidecarError, read_meta, update_meta
@@ -379,15 +380,15 @@ def _packaging(is_dir: bool, name: str) -> str:
 
 
 def _target_dir(
-    settings: Settings, group: str, folder_segment: str, entry_name: str
+    archive_root: Path, group: str, folder_segment: str, entry_name: str
 ) -> tuple[Path, Path, Path]:
-    group_dir = safe_child(settings.archive_root, group)
+    group_dir = safe_child(archive_root, group)
     segment_dir = safe_child(group_dir, folder_segment)
     entry_dir = safe_child(segment_dir, entry_name)
     for parent in (group_dir, segment_dir):
         if os.path.lexists(parent) and not parent.is_dir():
             raise InboundConflict(f"target parent is not a folder: {parent.name}")
-    relative = entry_dir.relative_to(settings.archive_root).as_posix()
+    relative = entry_dir.relative_to(archive_root).as_posix()
     if os.path.lexists(entry_dir):
         raise InboundConflict(f"target already exists: {relative}")
     return group_dir, segment_dir, entry_dir
@@ -428,7 +429,11 @@ def _categorize_locked(
     kind: str,
     group: str,
     target_device: str = "",
+    location: str = LOCAL,
 ) -> dict[str, Any]:
+    target_root = root_for(settings, location)
+    if not target_root.is_dir():
+        raise InboundError("target archive location is not available")
     source_path = safe_child(settings.inbound_dir, item, allow_hidden=True)
     try:
         info = source_path.lstat()
@@ -459,7 +464,7 @@ def _categorize_locked(
     else:
         folder_segment = platform
     group_dir, segment_dir, target_dir = _target_dir(
-        settings, group, folder_segment, entry_name
+        target_root, group, folder_segment, entry_name
     )
     size_bytes = _path_size(source_path)
     packaging = _packaging(is_dir, item)
@@ -505,7 +510,7 @@ def _categorize_locked(
         group_dir.mkdir(parents=True, exist_ok=True)
         segment_dir.mkdir(parents=True, exist_ok=True)
         if os.path.lexists(target_dir):
-            relative = target_dir.relative_to(settings.archive_root).as_posix()
+            relative = target_dir.relative_to(target_root).as_posix()
             raise InboundConflict(f"target already exists: {relative}")
         if is_dir:
             os.rename(source_path, target_dir)
@@ -531,10 +536,11 @@ def _categorize_locked(
     except SidecarError as exc:
         _rollback_move(source_path, moved_to, target_dir, is_dir)
         raise InboundError(f"could not write meta.yaml: {exc}") from exc
-    if not scanner.index_entry(settings.archive_root, target_dir):
+    if not scanner.index_entry(target_root, target_dir, location):
         log.warning("categorized %s but index update failed", target_dir)
     return {
-        "path": target_dir.relative_to(settings.archive_root).as_posix(),
+        "location": location,
+        "path": target_dir.relative_to(target_root).as_posix(),
         "entry_name": entry_name,
         "title": title,
         "kind": kind,
@@ -556,11 +562,17 @@ async def categorize_item(
     kind: str,
     group: str,
     target_device: str = "",
+    *,
+    location: str = LOCAL,
 ) -> dict[str, Any]:
     """Move one inbound item into the taxonomy, write meta.yaml and update the index."""
     category = normalize_category(platform, kind, group)
     if category is None:
         raise InboundValidationError("platform, kind and group must be set together")
+    try:
+        clean_location = require_location(settings, location)
+    except LocationError as exc:
+        raise InboundValidationError(str(exc)) from exc
     platform_name = search.canonical_platform(_validate_segment(category[0], "platform"))
     item_name = _validate_segment(
         item, "item", strip=False, max_length=255, allow_hidden_prefix=True
@@ -570,5 +582,11 @@ async def categorize_item(
         raise InboundConflict("item is still being downloaded")
     with _CATEGORIZE_LOCK:
         return _categorize_locked(
-            settings, item_name, platform_name, category[1], category[2], target_device
+            settings,
+            item_name,
+            platform_name,
+            category[1],
+            category[2],
+            target_device,
+            clean_location,
         )

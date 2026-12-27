@@ -36,6 +36,19 @@ def _bounded_int(value: object, default: int, minimum: int, maximum: int | None 
     return number
 
 
+def _normalize_location(value: object) -> str:
+    text = value.strip().lower() if isinstance(value, str) else ""
+    return text if text in ("local", "cloud") else ""
+
+
+def _conflict_keys(conn: sqlite3.Connection) -> set[tuple[str, str]]:
+    rows = conn.execute(
+        "SELECT location, path FROM entries WHERE path IN "
+        "(SELECT path FROM entries GROUP BY path HAVING COUNT(DISTINCT location) > 1)"
+    ).fetchall()
+    return {(str(row["location"]), str(row["path"])) for row in rows}
+
+
 def search_entries(
     query: str = "",
     platform: str = "",
@@ -44,6 +57,7 @@ def search_entries(
     usb: bool | None = None,
     limit: int = DEFAULT_LIMIT,
     offset: int = 0,
+    location: str = "",
 ) -> dict[str, Any]:
     """Search indexed entries. Returns {"total": int, "items": [...]}."""
     limit = _bounded_int(limit, DEFAULT_LIMIT, 1, MAX_LIMIT)
@@ -51,6 +65,7 @@ def search_entries(
     platform = platform.strip() if isinstance(platform, str) else ""
     kind = kind.strip() if isinstance(kind, str) else ""
     device = device.strip() if isinstance(device, str) else ""
+    location = _normalize_location(location)
     fts_query = build_fts_query(query if isinstance(query, str) else "")
     where: list[str] = []
     params: list[Any] = []
@@ -72,12 +87,15 @@ def search_entries(
     if usb is not None:
         where.append("entries.usb = ?")
         params.append(1 if usb else 0)
+    if location:
+        where.append("entries.location = ?")
+        params.append(location)
     where_sql = f" WHERE {' AND '.join(where)}" if where else ""
     columns = ", ".join(f"entries.{column}" for column in ENTRY_COLUMNS)
     if fts_query is not None:
         order = "bm25(entries_fts), entries.title COLLATE NOCASE, entries.path"
     else:
-        order = "entries.title COLLATE NOCASE, entries.path"
+        order = "entries.title COLLATE NOCASE, entries.path, entries.location"
     try:
         with session_scope() as conn:
             total = conn.execute(
@@ -87,21 +105,65 @@ def search_entries(
                 f"SELECT {columns} {base}{where_sql} ORDER BY {order} LIMIT ? OFFSET ?",
                 (*params, limit, offset),
             ).fetchall()
+            conflicts = _conflict_keys(conn)
     except sqlite3.Error as exc:
         log.warning("archive search failed: %s", exc)
         return {"total": 0, "items": []}
-    return {"total": int(total), "items": [entry_to_dict(row) for row in rows]}
+    items = []
+    for row in rows:
+        item = entry_to_dict(row)
+        item["conflict"] = (item["location"], item["path"]) in conflicts
+        items.append(item)
+    return {"total": int(total), "items": items}
 
 
-def count_entries() -> int | None:
+def count_entries(location: str = "") -> int | None:
     """Return the number of indexed entries, or None when the index is unavailable."""
+    clean_location = _normalize_location(location)
     try:
         with session_scope() as conn:
-            row = conn.execute("SELECT COUNT(*) FROM entries").fetchone()
+            if clean_location:
+                row = conn.execute(
+                    "SELECT COUNT(*) FROM entries WHERE location = ?", (clean_location,)
+                ).fetchone()
+            else:
+                row = conn.execute("SELECT COUNT(*) FROM entries").fetchone()
     except sqlite3.Error as exc:
         log.warning("could not count archive entries: %s", exc)
         return None
     return int(row[0]) if row is not None else 0
+
+
+def has_conflict(location: str, path: str) -> bool:
+    """True when the same relative entry path exists in another location."""
+    try:
+        with session_scope() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM entries WHERE path = ? AND location != ? LIMIT 1",
+                (path, location),
+            ).fetchone()
+    except sqlite3.Error as exc:
+        log.warning("could not check entry conflict: %s", exc)
+        return False
+    return row is not None
+
+
+def conflict_paths() -> list[dict[str, Any]]:
+    """Return relative paths present in more than one location with their locations."""
+    try:
+        with session_scope() as conn:
+            rows = conn.execute(
+                "SELECT location, path FROM entries WHERE path IN "
+                "(SELECT path FROM entries GROUP BY path HAVING COUNT(DISTINCT location) > 1) "
+                "ORDER BY path, location"
+            ).fetchall()
+    except sqlite3.Error as exc:
+        log.warning("could not list location conflicts: %s", exc)
+        return []
+    grouped: dict[str, list[str]] = {}
+    for row in rows:
+        grouped.setdefault(str(row["path"]), []).append(str(row["location"]))
+    return [{"path": path, "locations": locations} for path, locations in grouped.items()]
 
 
 def _distinct(column: str) -> list[str]:
@@ -219,15 +281,19 @@ _GROUP_EXPR = (
 )
 
 
-def archive_groups() -> list[dict[str, Any]]:
+def archive_groups(location: str = "") -> list[dict[str, Any]]:
     """Return entry counts and total sizes grouped by top-level group and platform."""
+    clean_location = _normalize_location(location)
+    where_sql = " WHERE entries.location = ?" if clean_location else ""
+    params: list[Any] = [clean_location] if clean_location else []
     try:
         with session_scope() as conn:
             rows = conn.execute(
                 f"SELECT {_GROUP_EXPR} AS group_name, entries.platform, "
                 "COUNT(*) AS entry_count, COALESCE(SUM(entries.size_bytes), 0) AS total_bytes "
-                "FROM entries GROUP BY group_name, entries.platform "
-                "ORDER BY group_name COLLATE NOCASE, entries.platform COLLATE NOCASE"
+                f"FROM entries{where_sql} GROUP BY group_name, entries.platform "
+                "ORDER BY group_name COLLATE NOCASE, entries.platform COLLATE NOCASE",
+                params,
             ).fetchall()
     except sqlite3.Error as exc:
         log.warning("could not list archive groups: %s", exc)
@@ -248,11 +314,13 @@ def archive_entries(
     offset: int = 0,
     group: str = "",
     usb: bool | None = None,
+    location: str = "",
 ) -> dict[str, Any]:
     """List indexed entries ordered by group/platform/title and grouped into sections."""
     limit = _bounded_int(limit, DEFAULT_LIMIT, 1, MAX_LIMIT)
     offset = _bounded_int(offset, 0, 0)
     group = group.strip() if isinstance(group, str) else ""
+    clean_location = _normalize_location(location)
     conditions: list[str] = []
     where_params: list[Any] = []
     if group:
@@ -261,6 +329,9 @@ def archive_entries(
     if usb is not None:
         conditions.append("entries.usb = ?")
         where_params.append(1 if usb else 0)
+    if clean_location:
+        conditions.append("entries.location = ?")
+        where_params.append(clean_location)
     where_sql = f" WHERE {' AND '.join(conditions)}" if conditions else ""
     columns = ", ".join(f"entries.{column}" for column in ENTRY_COLUMNS)
     try:
@@ -271,9 +342,10 @@ def archive_entries(
             rows = conn.execute(
                 f"SELECT {columns} FROM entries{where_sql} "
                 f"ORDER BY {_GROUP_EXPR} COLLATE NOCASE, entries.platform COLLATE NOCASE, "
-                "entries.title COLLATE NOCASE, entries.path LIMIT ? OFFSET ?",
+                "entries.title COLLATE NOCASE, entries.path, entries.location LIMIT ? OFFSET ?",
                 (*where_params, limit, offset),
             ).fetchall()
+            conflicts = _conflict_keys(conn)
     except sqlite3.Error as exc:
         log.warning("archive listing failed: %s", exc)
         return {"total": 0, "items": [], "sections": []}
@@ -281,6 +353,7 @@ def archive_entries(
     sections: list[dict[str, Any]] = []
     for row in rows:
         item = entry_to_dict(row)
+        item["conflict"] = (item["location"], item["path"]) in conflicts
         group = item["path"].split("/", 1)[0] if "/" in item["path"] else ""
         item["group_name"] = group
         items.append(item)

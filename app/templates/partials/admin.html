@@ -23,8 +23,10 @@
         {% for item in preview["items"] %}
         <div class="backfill-row">
           <input type="hidden" name="path" value="{{ item.path }}">
+          <input type="hidden" name="location" value="{{ item.location }}">
           <div class="backfill-item">
             <code>{{ item.path }}</code>
+            <span class="badge entry-location">{{ item.location | location_label }}</span>
             <span class="backfill-title">{{ item.title }}</span>
           </div>
           <input
@@ -49,7 +51,7 @@
     <p class="backfill-note">Unreadable metadata:</p>
     <ul class="backfill-list backfill-errors">
       {% for item in preview.errors %}
-      <li><code>{{ item.path }}</code>: {{ item.error }}</li>
+      <li>{% if item.location %}[{{ item.location | location_label }}] {% endif %}<code>{{ item.path }}</code>: {{ item.error }}</li>
       {% endfor %}
     </ul>
     {% endif %}
@@ -71,12 +73,15 @@
         <span class="badge {{ system.status.state }}">{{ system.status.state }}</span>
         {% if system.status.reason %}{{ system.status.reason }}{% endif %}
       </dd>
-      <dt>Archive root</dt>
+      {% for root in system.roots %}
+      <dt>{{ root.label }} archive root</dt>
       <dd>
-        <code>{{ system.archive_root }}</code>
-        <span class="badge {{ 'ok' if system.archive_exists else 'degraded' }}">{{ 'exists' if system.archive_exists else 'missing' }}</span>
-        <span class="badge {{ 'ok' if system.archive_writable else 'degraded' }}">{{ 'writable' if system.archive_writable else 'not writable' }}</span>
+        <code>{{ root.root }}</code>
+        <span class="badge {{ 'ok' if root.exists else 'degraded' }}">{{ 'exists' if root.exists else 'missing' }}</span>
+        <span class="badge {{ 'ok' if root.writable else 'degraded' }}">{{ 'writable' if root.writable else 'not writable' }}</span>
+        {% if root.entry_count is not none %}<span class="muted">{{ root.entry_count }} indexed</span>{% endif %}
       </dd>
+      {% endfor %}
       <dt>Config directory</dt>
       <dd><code>{{ system.config_dir }}</code></dd>
       <dt>Database</dt>
@@ -138,6 +143,15 @@
     <ul class="backfill-list backfill-errors">
       {% for item in rescan.issues %}
       <li><code>{{ item.path }}</code>: {{ item.error }}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+
+    {% if conflicts %}
+    <p class="backfill-note">Location conflicts ({{ conflicts|length }}): the same entry path exists in both Local and Cloud.</p>
+    <ul class="backfill-list backfill-errors">
+      {% for item in conflicts %}
+      <li><code>{{ item.path }}</code> &middot; {{ item.locations | map('location_label') | join(', ') }}</li>
       {% endfor %}
     </ul>
     {% endif %}
@@ -208,6 +222,7 @@
       <ul class="backfill-list">
         {% for item in device_merge.applied %}
         <li>
+          {% if item.location %}[{{ item.location | location_label }}] {% endif %}
           <code>{{ item.previous_path }}</code>
           {% if item.path != item.previous_path %} &rarr; <code>{{ item.path }}</code>{% endif %}
           &middot; {{ item.previous_device }} &rarr; <strong>{{ item.device }}</strong>
@@ -218,7 +233,7 @@
       {% if device_merge.failed %}
       <ul class="backfill-list backfill-errors">
         {% for item in device_merge.failed %}
-        <li><code>{{ item.path }}</code>: {{ item.error }}</li>
+        <li>{% if item.location %}[{{ item.location | location_label }}] {% endif %}<code>{{ item.path }}</code>: {{ item.error }}</li>
         {% endfor %}
       </ul>
       {% endif %}
@@ -262,7 +277,7 @@
         {% if device_backfill.applied %}
         <ul class="backfill-list">
           {% for item in device_backfill.applied %}
-          <li><code>{{ item.path }}</code> &rarr; <strong>{{ item.device }}</strong></li>
+          <li>{% if item.location %}[{{ item.location | location_label }}] {% endif %}<code>{{ item.path }}</code> &rarr; <strong>{{ item.device }}</strong></li>
           {% endfor %}
         </ul>
         {% endif %}
