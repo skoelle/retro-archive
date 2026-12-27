@@ -1186,6 +1186,32 @@ def test_admin_backup_status_and_manual_backup(sample_client):
     assert "<dt>Last error</dt>" in refreshed.text
 
 
+@pytest.mark.parametrize(
+    ("backup_keep", "expected", "absent"),
+    [
+        (0, "keeping all days (one file per day)", "keep 0 days"),
+        (3, "keep 3 days", "keeping all days"),
+    ],
+)
+def test_admin_backup_note_renders_keep_setting(
+    sample_archive, tmp_path, clean_env, fake_aria2, backup_keep, expected, absent
+):
+    cfg = Settings(
+        archive_root=sample_archive,
+        config_dir=tmp_path / f"backup-note-{backup_keep}-config",
+        backup_dir=tmp_path / f"backup-note-{backup_keep}-backup",
+        backup_keep=backup_keep,
+    )
+    app = create_app(cfg, start_background=False, aria2=fake_aria2.client())
+
+    with TestClient(app) as client:
+        page = client.get("/admin")
+
+    assert page.status_code == 200
+    assert expected in page.text
+    assert absent not in page.text
+
+
 def test_admin_backup_status_shows_last_error(sample_client, monkeypatch):
     client, cfg, _fake = sample_client
     monkeypatch.setattr(backup, "_verify_backup", lambda path: False)

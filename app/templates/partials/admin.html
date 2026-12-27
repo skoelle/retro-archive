@@ -167,7 +167,8 @@
         <h2 id="admin-backup-heading">Backups</h2>
         <p class="backfill-note">
           Nightly SQLite backups of <code>{{ system.db_path }}</code> in
-          <code>{{ backup.dir }}</code> (keep {{ backup.keep }} days).
+          <code>{{ backup.dir }}</code>
+          ({% if backup.keep == 0 %}keeping all days (one file per day){% else %}keep {{ backup.keep }} days{% endif %}).
         </p>
       </div>
       <button

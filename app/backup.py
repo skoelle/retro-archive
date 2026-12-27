@@ -224,12 +224,18 @@ def backup_database(
         try:
             destination = sqlite3.connect(tmp, timeout=10)
             try:
+                destination.execute("PRAGMA journal_mode=DELETE")
                 source.backup(destination)
                 destination.commit()
             finally:
                 destination.close()
         finally:
             source.close()
+        converted = sqlite3.connect(tmp, timeout=10)
+        try:
+            converted.execute("PRAGMA journal_mode=DELETE")
+        finally:
+            converted.close()
         if not _verify_backup(tmp):
             _record_error(status, "Backup integrity check failed", local_now)
             log.error("backup integrity check failed: %s", target)

@@ -106,6 +106,39 @@ def test_backup_includes_open_wal_writes(tmp_path):
     assert not out.with_name(out.name + "-shm").exists()
 
 
+def test_backup_wal_source_uses_delete_journal_and_leaves_no_sidecars(tmp_path):
+    settings = make_settings(tmp_path)
+    make_db(settings, rows=2)
+    writer = sqlite3.connect(settings.db_path)
+    try:
+        assert writer.execute("PRAGMA journal_mode=WAL").fetchone()[0].lower() == "wal"
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        writer.execute("INSERT INTO items (name) VALUES ('uncheckpointed')")
+        writer.commit()
+        source_wal = Path(f"{settings.db_path}-wal")
+        assert source_wal.exists() and source_wal.stat().st_size > 0
+
+        out = backup_database(settings, now=FIXED)
+
+        assert out is not None
+        assert not Path(f"{out}-wal").exists()
+        assert not Path(f"{out}-shm").exists()
+        assert backup._verify_backup(out) is True
+        assert not Path(f"{out}-wal").exists()
+        assert not Path(f"{out}-shm").exists()
+        con = sqlite3.connect(out)
+        try:
+            assert con.execute("PRAGMA journal_mode").fetchone()[0].lower() == "delete"
+            assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            assert con.execute("SELECT count(*) FROM items").fetchone()[0] == 3
+        finally:
+            con.close()
+        assert not Path(f"{out}-wal").exists()
+        assert not Path(f"{out}-shm").exists()
+    finally:
+        writer.close()
+
+
 def test_backup_integrity_failure_removes_temp_and_does_not_rotate(tmp_path, monkeypatch):
     settings = make_settings(tmp_path, backup_keep=1)
     make_db(settings)
