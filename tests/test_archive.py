@@ -80,7 +80,7 @@ def test_archive_entries_sections_and_pagination(tmp_path, sample_archive):
     ]
     assert result["items"][0]["group_name"] == "01_Collections"
     assert result["items"][0]["tags"] == ["amiga", "aga"]
-    assert result["items"][0]["usb"] is True
+    assert result["items"][0]["no_usb"] is True
 
     first = search.archive_entries(limit=2, offset=0)
     second = search.archive_entries(limit=2, offset=2)

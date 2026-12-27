@@ -1559,6 +1559,12 @@ footer .build-info {
   color: var(--ok-fg);
 }
 
+.no-usb-flag {
+  margin-right: 0;
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+}
+
 .entry-foot {
   display: flex;
   flex-wrap: wrap;

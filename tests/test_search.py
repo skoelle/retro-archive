@@ -25,7 +25,7 @@ def test_empty_query_lists_all_sorted(tmp_path, sample_archive):
     ]
     amiga = next(item for item in result["items"] if item["title"] == "AmigaVision 2024")
     assert amiga["tags"] == ["amiga", "aga"]
-    assert amiga["usb"] is True and amiga["needs_extract"] is False
+    assert amiga["no_usb"] is True and amiga["needs_extract"] is False
 
 
 def test_prefix_and_multi_token_search(tmp_path, sample_archive):
@@ -153,23 +153,23 @@ def test_device_filter_and_fts_index(tmp_path, sample_archive):
 
 def test_usb_filter_in_search_and_archive(tmp_path, sample_archive):
     _indexed(tmp_path, sample_archive)
-    marked = search.search_entries(usb=True)
-    assert marked["total"] == 1
-    assert [item["title"] for item in marked["items"]] == ["AmigaVision 2024"]
-    unmarked = search.search_entries(usb=False)
-    assert unmarked["total"] == 3
-    assert "AmigaVision 2024" not in [item["title"] for item in unmarked["items"]]
-    assert search.search_entries("Ami", usb=True)["total"] == 1
-    assert search.search_entries("Ami", usb=False)["total"] == 0
-    assert search.search_entries(platform="Dreamcast", usb=True)["total"] == 0
+    excluded = search.search_entries(no_usb=True)
+    assert excluded["total"] == 1
+    assert [item["title"] for item in excluded["items"]] == ["AmigaVision 2024"]
+    included = search.search_entries(no_usb=False)
+    assert included["total"] == 3
+    assert "AmigaVision 2024" not in [item["title"] for item in included["items"]]
+    assert search.search_entries("Ami", no_usb=True)["total"] == 1
+    assert search.search_entries("Ami", no_usb=False)["total"] == 0
+    assert search.search_entries(platform="Dreamcast", no_usb=True)["total"] == 0
 
-    archive_marked = search.archive_entries(usb=True)
-    assert archive_marked["total"] == 1
-    assert [item["title"] for item in archive_marked["items"]] == ["AmigaVision 2024"]
-    archive_off = search.archive_entries(usb=False)
-    assert archive_off["total"] == 3
-    assert archive_off["items"][0]["title"] == "ReDream"
-    combined = search.archive_entries(group="01_Collections", usb=True)
+    archive_excluded = search.archive_entries(no_usb=True)
+    assert archive_excluded["total"] == 1
+    assert [item["title"] for item in archive_excluded["items"]] == ["AmigaVision 2024"]
+    archive_included = search.archive_entries(no_usb=False)
+    assert archive_included["total"] == 3
+    assert archive_included["items"][0]["title"] == "ReDream"
+    combined = search.archive_entries(group="01_Collections", no_usb=True)
     assert combined["total"] == 1
-    assert search.archive_entries(group="01_Collections", usb=False)["total"] == 0
-    assert search.archive_entries(usb=True, limit=1, offset=1)["items"] == []
+    assert search.archive_entries(group="01_Collections", no_usb=False)["total"] == 0
+    assert search.archive_entries(no_usb=True, limit=1, offset=1)["items"] == []

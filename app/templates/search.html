@@ -107,8 +107,8 @@
       hx-include="#search-form"
     >
       <option value="" {% if not usb %}selected{% endif %}>All</option>
-      <option value="on" {% if usb == "on" %}selected{% endif %}>Marked</option>
-      <option value="off" {% if usb == "off" %}selected{% endif %}>Not marked</option>
+      <option value="on" {% if usb == "on" %}selected{% endif %}>Included</option>
+      <option value="off" {% if usb == "off" %}selected{% endif %}>Excluded</option>
     </select>
   </label>
   <div class="search-actions">

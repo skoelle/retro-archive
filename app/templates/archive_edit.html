@@ -117,10 +117,10 @@
     <legend>Options</legend>
     <div class="edit-options">
       <label class="edit-option">
-        <input type="checkbox" name="usb" value="true" {% if form.usb %}checked{% endif %}>
+        <input type="checkbox" name="no_usb" value="true" {% if form.no_usb %}checked{% endif %}>
         <span>
-          <strong>Include in USB mirror</strong>
-          <small>Mark this entry for a USB mirror run.</small>
+          <strong>Exclude from USB mirror</strong>
+          <small>Skip this entry during USB mirror runs.</small>
         </span>
       </label>
       <label class="edit-option">

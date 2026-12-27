@@ -110,7 +110,7 @@ def _load_folder(
         "source_added": _text(source.get("added")),
         "tags": tags,
         "tags_text": ", ".join(tags),
-        "usb": meta.get("usb") is True,
+        "no_usb": meta.get("no_usb") is True,
         "has_guide": guides.has_guide(folder, meta),
         "duplicate_of": _text(meta.get("duplicate_of")),
         "notes": _text(meta.get("notes")),
@@ -246,7 +246,7 @@ def update_entry(
     notes: str,
     target_device: str,
     duplicate_of: str,
-    usb: bool,
+    no_usb: bool,
     needs_extract: bool,
     location: str = LOCAL,
 ) -> dict[str, Any]:
@@ -282,7 +282,7 @@ def update_entry(
             "target_device": clean_device,
             "tags": clean_tags,
             "notes": clean_notes,
-            "usb": bool(usb),
+            "no_usb": bool(no_usb),
             "needs_extract": bool(needs_extract),
             "duplicate_of": clean_duplicate,
         }
@@ -332,22 +332,22 @@ def update_entry(
         return _load_folder(archive_root, relative_path, folder, location)
 
 
-def set_entry_usb(
+def set_entry_no_usb(
     archive_root: Path,
     relative_path: str,
-    enabled: bool,
+    no_usb: bool,
     location: str = LOCAL,
 ) -> dict[str, Any]:
-    """Set only the usb flag in meta.yaml, preserving unknown keys and refreshing the index."""
+    """Set only the no_usb flag in meta.yaml, preserving unknown keys and refreshing the index."""
     with ENTRY_LOCK:
         folder = _entry_folder(archive_root, relative_path)
         _read_existing(folder)
         try:
-            update_meta(folder, {"usb": bool(enabled)})
+            update_meta(folder, {"no_usb": bool(no_usb)})
         except SidecarError as exc:
             raise EntryValidationError(f"could not write meta.yaml: {exc}") from exc
         if not scanner.index_entry(archive_root, folder, location):
-            log.warning("updated %s usb flag but index update failed", folder)
+            log.warning("updated %s no_usb flag but index update failed", folder)
         return _load_folder(archive_root, relative_path, folder, location)
 
 

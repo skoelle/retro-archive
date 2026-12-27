@@ -418,7 +418,7 @@ def test_categorize_single_file_wraps_and_stores_source(
             "added": datetime.now(timezone.utc).date().isoformat(),
         },
         "tags": [],
-        "usb": False,
+        "no_usb": False,
         "duplicate_of": None,
         "notes": "from inbox",
     }

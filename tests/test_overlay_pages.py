@@ -247,7 +247,7 @@ def test_edit_cloud_entry_preserves_location(overlay_client):
             "tags": "",
             "notes": "",
             "duplicate_of": "",
-            "usb": "",
+            "no_usb": "",
             "needs_extract": "",
         },
         follow_redirects=False,
@@ -266,14 +266,14 @@ def test_cloud_entry_usb_toggle_and_redirect_include_location(overlay_client):
         data={
             "path": path,
             "location": "cloud",
-            "usb": "true",
+            "no_usb": "true",
             "origin": "entry",
         },
         follow_redirects=False,
     )
     assert response.status_code == 303
     assert "location=cloud" in response.headers["location"]
-    assert read_meta(cfg.cloud_root / path)["usb"] is True
+    assert read_meta(cfg.cloud_root / path)["no_usb"] is True
     assert not (cfg.archive_root / path).exists()
     assert "location=cloud" in response.headers["location"]
     assert "usb_saved=1" in response.headers["location"]

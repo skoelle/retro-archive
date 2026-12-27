@@ -40,7 +40,7 @@ def test_rebuild_index_reads_meta_and_skips_ignored(tmp_path, sample_archive):
     assert amiga["folder_name"] == "AmigaVision"
     assert amiga["kind"] == "collection" and amiga["platform"] == "Amiga"
     assert amiga["tags"] == ["amiga", "aga"]
-    assert amiga["usb"] is True and amiga["needs_extract"] is False
+    assert amiga["no_usb"] is True and amiga["needs_extract"] is False
     assert amiga["size_bytes"] == 123456789
     assert amiga["source_url"] == "https://example.org/amigavision.7z"
     assert amiga["source_added"] == "2026-12-24"
@@ -51,7 +51,7 @@ def test_rebuild_index_reads_meta_and_skips_ignored(tmp_path, sample_archive):
     assert redream["target_device"] is None and redream["packaging"] == ""
     assert redream["tags"] == [] and redream["notes"] == ""
     assert redream["source_url"] is None and redream["source_added"] is None
-    assert redream["usb"] is False and redream["needs_extract"] is False
+    assert redream["no_usb"] is False and redream["needs_extract"] is False
     assert redream["size_bytes"] == 0
     assert fts_count == 4
     assert [row["title"] for row in matches] == ["AmigaVision 2024"]
@@ -210,3 +210,30 @@ def test_startup_rebuilds_index(tmp_path, sample_archive, fake_aria2):
         with db.session_scope() as conn:
             count = conn.execute("SELECT COUNT(*) FROM entries").fetchone()[0]
     assert count == 4
+
+
+def test_legacy_usb_keys_are_ignored(tmp_path, sample_archive):
+    for relative, meta in (
+        (
+            "03_Emulators/Amiga/LegacyTrue",
+            "schema: 1\ntitle: Legacy True\nkind: emulator\nplatform: Amiga\nusb: true\n",
+        ),
+        (
+            "03_Emulators/Amiga/LegacyFalse",
+            "schema: 1\ntitle: Legacy False\nkind: emulator\nplatform: Amiga\nusb: false\n",
+        ),
+    ):
+        folder = sample_archive / relative
+        folder.mkdir(parents=True)
+        (folder / "meta.yaml").write_text(meta, encoding="utf-8")
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    assert scanner.rebuild_index(sample_archive) == 6
+    with db.session_scope() as conn:
+        rows = conn.execute(
+            "SELECT path, no_usb FROM entries WHERE path LIKE '03_Emulators/%' ORDER BY path"
+        ).fetchall()
+    assert [(row["path"], row["no_usb"]) for row in rows] == [
+        ("03_Emulators/Amiga/LegacyFalse", 0),
+        ("03_Emulators/Amiga/LegacyTrue", 0),
+    ]

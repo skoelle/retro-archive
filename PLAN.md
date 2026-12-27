@@ -57,12 +57,15 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   Job list cleanup: failed and cancelled jobs can be dismissed from the landing page;
   only the failed/cancelled SQLite row is removed, active/done jobs and files are
   untouched, and updates work via HTMX partial or normal form redirect.
+  USB mirror opt-out: `no_usb: true` in `meta.yaml` with schema v12 `entries.no_usb`,
+  Exclude/Include UI toggles and Included/Excluded filters, default mirror skipping
+  excluded entries, `-IncludeNoUsb`, and stale removal in mirror mode.
   Download job UI polish: native progress bars including indeterminate waiting state,
   current URL/position for multi-URL jobs, and reversible hide/show/restore cleanup for
   finished jobs (`jobs.hidden_at`, schema v10) that never deletes jobs or files.
-  USB mirror UI toggle and filter: Add/Remove from USB buttons on entry, archive and
-  search views via `POST /archive/usb` with HTMX list refresh, plus All/Marked/Not marked
-  USB filters in search and archive.
+  USB mirror UI toggle and filter: Exclude/Include USB buttons on entry, archive and
+  search views via `POST /archive/usb` with HTMX list refresh, plus All/Included/Excluded
+  USB filters in search and archive (superseded by the `no_usb` opt-out below).
   Entry contents filter/sort/download: live filename filter on the cached folder scan,
   folders-first A–Z/Z–A name sorting, HTMX partial with URL state, and attachment downloads
   for every safe file via `/archive/download`.
@@ -260,6 +263,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **The archive UI groups top-level groups into digit-range families with built-in icons.** Reason: the flat group/platform grid mixed unrelated groups and hid transitions between `0x`, `1x` and `5x`; nesting range families, one block per top-level group and platform rows inside each block makes the taxonomy scannable while keeping the same filters, counts and links. Built-in inline SVG icons avoid new archive assets and image routes, and unknown groups fall back to a numbered tile.
 - **Large directories are browsed via disposable async listing cache, not per-file indexing.** Reason: MAME has ~42,000 files in one folder; stat-ing all children on every request over NFS exceeded timeouts and blocked the event loop. Scanning names/types only, stat-ing just the visible page, caching the scan by directory signature, and running slow scans in a thread with a short wait/pending message keeps the filesystem as the source of truth, preserves rebuildability, and keeps other app requests responsive without schema or persistent cache files.
 - **Finished download jobs are reversibly hidden instead of deleted, and active progress shows per-URL context.** Reason: `done` rows are still needed for duplicate detection and Inbound source linkage, so cleanup only sets `jobs.hidden_at` (schema v10) while files and duplicate semantics stay untouched. `Hide finished` skips jobs whose categorization is still pending, Show hidden/Restore makes hiding reversible, and exposing per-URL `items` in the UI shows the active URL and done count for multi-URL jobs alongside a native progress bar.
+- **USB mirror uses opt-out `no_usb` instead of opt-in `usb`.** Reason: almost all archive entries go to USB, so excluding the rare exceptions is less work than marking every included entry. Legacy `usb` keys are ignored and preserved, schema v12 adds `entries.no_usb`, default mirror runs skip `no_usb: true` (and treat stale excluded entries as removable in mirror mode), `-IncludeNoUsb` overrides the exclusion, and UI toggles/filters use Included/Excluded semantics.
 - **USB mirror marking is a dedicated explicit toggle and a three-state filter.** Reason: `usb` is an exception flag for the manual USB mirror, so users need one-click Add/Remove without opening the full metadata form, and reviewing the selection needs All / Marked / Not marked in both search and archive. `set_entry_usb()` writes only that flag under the entry lock, preserves unknown keys and refreshes the index; list toggles re-render the current partial so filters and pagination stay in place, while archive group overview counts remain global.
 - **Entry contents filter and sort in memory on the cached scan; downloads serve any safe file as attachment.** Reason: large folders need quick name lookup and ordering without stat-ing thousands of files over NFS, so filtering/sorting never triggers a rescan and only the visible page is stat-ed. Media keeps its allowlisted inline playback via `/archive/file`, while every other regular non-hidden file can be retrieved via `/archive/download` with attachment disposition instead of exposing it inline.
 - **Local and Cloud archive roots are merged in the app; entry moves between them are atomic renames.** Reason: users want to choose which entries live in the synced cloud folder (for example Dropbox) and which stay local without splitting the catalog. Both roots share the same filesystem, so `os.rename` moves an entry folder atomically without copying or deleting data. The index distinguishes `(location, path)` and marks identical paths in both roots as conflicts instead of silently picking one; inbound/tools/logos stay local for now.

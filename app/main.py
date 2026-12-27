@@ -26,7 +26,7 @@ from .entries import (
     load_entry,
     merge_target_device_spellings,
     move_entry,
-    set_entry_usb,
+    set_entry_no_usb,
     update_entry,
 )
 from .inbound import InboundConflict, InboundError, categorize_item, human_age, list_inbound
@@ -158,11 +158,11 @@ def _usb_filter(value: object) -> str:
     return ""
 
 
-def _usb_filter_bool(value: str) -> bool | None:
+def _usb_filter_no_usb(value: str) -> bool | None:
     if value == "on":
-        return True
-    if value == "off":
         return False
+    if value == "off":
+        return True
     return None
 
 
@@ -248,7 +248,7 @@ def _archive_context(
         limit=ARCHIVE_LIMIT,
         offset=offset,
         group=group,
-        usb=_usb_filter_bool(usb_filter),
+        no_usb=_usb_filter_no_usb(usb_filter),
         location=location_filter,
     )
     groups = search.archive_groups(location=location_filter)
@@ -404,7 +404,7 @@ def _edit_form_values(entry: dict[str, Any]) -> dict[str, Any]:
         "tags": entry["tags_text"],
         "notes": entry["notes"],
         "duplicate_of": entry["duplicate_of"],
-        "usb": entry["usb"],
+        "no_usb": entry["no_usb"],
         "needs_extract": entry["needs_extract"],
     }
 
@@ -731,7 +731,7 @@ def _search_context(
         platform,
         kind,
         device,
-        usb=_usb_filter_bool(usb_filter),
+        no_usb=_usb_filter_no_usb(usb_filter),
         limit=SEARCH_LIMIT,
         offset=offset,
         location=location_filter,
@@ -1340,7 +1340,7 @@ def create_app(
     async def archive_usb_toggle(
         request: Request,
         path: str = Form(""),
-        usb: str = Form(""),
+        no_usb: str = Form(""),
         location: str = Form(LOCAL),
         origin: str = Form("entry"),
         return_to: str = Form(""),
@@ -1353,7 +1353,7 @@ def create_app(
         except LocationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         try:
-            updated = set_entry_usb(root, path, _form_bool(usb), clean_location)
+            updated = set_entry_no_usb(root, path, _form_bool(no_usb), clean_location)
         except EntryNotFound as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except EntryValidationError as exc:
@@ -1751,7 +1751,7 @@ def create_app(
         tags: str = Form(""),
         notes: str = Form(""),
         duplicate_of: str = Form(""),
-        usb: str = Form(""),
+        no_usb: str = Form(""),
         needs_extract: str = Form(""),
         return_to: str = Form(""),
     ):
@@ -1768,7 +1768,7 @@ def create_app(
             "tags": tags,
             "notes": notes,
             "duplicate_of": duplicate_of,
-            "usb": _form_bool(usb),
+            "no_usb": _form_bool(no_usb),
             "needs_extract": _form_bool(needs_extract),
         }
         try:
@@ -1800,7 +1800,7 @@ def create_app(
                 notes=notes,
                 target_device=target_device,
                 duplicate_of=duplicate_of,
-                usb=form["usb"],
+                no_usb=form["no_usb"],
                 needs_extract=form["needs_extract"],
                 location=clean_location,
             )

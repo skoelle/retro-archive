@@ -273,7 +273,7 @@ Open `/inbound` to categorize items in `_inbound/`:
   `file`; `size_bytes` is measured; `source.url`, `title` and `notes` come from the newest
   matching finished download job when present; `source.added` is the current UTC date;
   `target_device` is the explicit value when supplied, otherwise `null`; `tags` is
-  empty, `usb` false and `duplicate_of` null. Unknown keys in an existing `meta.yaml`
+  empty, `no_usb` false and `duplicate_of` null. Unknown keys in an existing `meta.yaml`
   are preserved; an invalid `meta.yaml` stops categorization before any move.
 - After a successful move the entry is added to the SQLite index immediately.
 - Downloads started with all three classification fields on `/` or `POST /api/inbox`
@@ -313,11 +313,11 @@ its getting started or installation guide and add one later.
 Open `/search` to search titles, platforms, kinds, target devices, tags, notes and
 folder names. Each word is a prefix term and all words must match. Platform, kind,
 device, location (**All** / **Local** / **Cloud**) and USB mirror filters (**All** /
-**Marked** / **Not marked**) can be combined; an empty query lists all indexed entries.
+**Included** / **Excluded**) can be combined; an empty query lists all indexed entries.
 Results show a location badge, a `Conflict` badge when the same relative entry path exists
-in both locations, a device badge when `target_device` is set, a USB badge when the entry
-is marked for the USB mirror, a `Guide`/`No guide` badge, and are paginated (50 per page)
-with Previous/Next controls.
+in both locations, a device badge when `target_device` is set, a `No USB` badge when the
+entry is excluded from the USB mirror, a `Guide`/`No guide` badge, and are paginated
+(50 per page) with Previous/Next controls.
 Typing and filter changes update the results via HTMX and keep the browser URL in sync;
 **Clear filters** resets the search. Clicking an entry opens its detail page and
 remembers the search as **Back to results**.
@@ -480,7 +480,7 @@ Each entry has an **Edit metadata** link (also on `/archive/entry`) to
 The form is grouped into Core metadata, Organization and Options sections; kind and
 packaging show readable labels, and target device is marked required for
 device-installation entries. It edits `title`, `kind`, `packaging`, `target_device`,
-`tags` (comma separated), `notes`, `duplicate_of`, `usb` and `needs_extract`. The `platform`, folder path, size,
+`tags` (comma separated), `notes`, `duplicate_of`, `no_usb` and `needs_extract`. The `platform`, folder path, size,
 source and `schema` are read-only, and unknown keys in `meta.yaml` are preserved.
 `target_device` offers known indexed devices as suggestions and accepts any value.
 
@@ -492,18 +492,20 @@ migration task.
 
 ## USB mirror (Windows)
 
-Mark entries for the mirror directly from `/archive`, `/search` or `/archive/entry`
-with **Add to USB** / **Remove from USB** (this writes only the `usb` flag in
-`meta.yaml` and updates the index immediately); the same flag remains editable under
-**Edit metadata**. Use the **USB mirror** filter **All** / **Marked** / **Not marked**
-in `/archive` and `/search` to review the selection before mirroring.
+Entries are included in the mirror by default. Exclude one directly from `/archive`,
+`/search` or `/archive/entry` with **Exclude from USB** / **Include in USB** (this
+writes only the `no_usb` flag in `meta.yaml` and updates the index immediately); the
+same flag remains editable under **Edit metadata** as **Exclude from USB mirror**. Use
+the **USB mirror** filter **All** / **Included** / **Excluded** in `/archive` and
+`/search` to review exclusions before mirroring.
 
 The archive is mirrored manually to an exFAT USB drive on a Windows PC with
 `scripts/usb-mirror.ps1` and `scripts/usb-mirror.cmd` (PowerShell 5.1 and robocopy, no
 WSL, Bash or rsync). By default the mirror merges `Local` and `Cloud` (`-Overlay all`)
 and includes deletions; use `-Overlay local` or `-Overlay cloud` for one root and
-`-NoDelete` for copy/update only. Without `-Apply` only the single analysis pass runs and
-nothing is written.
+`-NoDelete` for copy/update only. Entries with `no_usb: true` in `meta.yaml` are skipped
+by default; pass `-IncludeNoUsb` to mirror them as well. Without `-Apply` only the
+single analysis pass runs and nothing is written.
 
 ### Setup
 
@@ -558,7 +560,7 @@ Every launcher pauses at the end so output and errors remain visible.
 | `usb-mirror-all.cmd` | Local + Cloud merged, full mirror including deletions |
 | `usb-mirror-local.cmd` | Local only, full mirror including deletions |
 | `usb-mirror-cloud.cmd` | Cloud only, full mirror including deletions |
-| `usb-mirror-usbonly.cmd` | Local + Cloud merged, only `usb: true` entries, including deletions |
+| `usb-mirror-usbonly.cmd` | Local + Cloud merged, entry folders only (respecting `no_usb`), including deletions |
 | `usb-mirror-analyze.cmd` | Local + Cloud analysis only, writes nothing |
 
 `usb-mirror.cmd` remains the generic pass-through starter for custom combinations.
@@ -579,8 +581,10 @@ Every launcher pauses at the end so output and errors remain visible.
 - With `-Overlay all`, entry folders from both roots are mirrored as separate per-entry
   jobs (so a second root cannot delete the first root's entries), conflict paths abort
   before any write, and loose files/folders outside entries are copied/updated and
-  stale loose target items removed in mirror mode. `-UsbOnly` mirrors only marked entry
-  folders; in mirror mode target entries not in the current `usb: true` selection are
+  stale loose target items removed in mirror mode. Entries with `no_usb: true` are
+  skipped and treated as stale in mirror mode. `-UsbOnly` mirrors only entry folders
+  (no loose files), also respecting `no_usb`; `-IncludeNoUsb` overrides the exclusion
+  in every mode. In mirror mode target entries not in the current selection are
   removed after the same analysis pass.
 - `-TargetFolder <name>` sets the folder below the drive root (default `RetroArchive`).
   It must be a simple folder name without path separators, wildcards, `..` or
@@ -589,9 +593,12 @@ Every launcher pauses at the end so output and errors remain visible.
 - `-Overlay all|local|cloud` selects the merged archive (default `all`) or one root.
   `-CloudSource <path>` overrides the cloud root; its default is the sibling
   `Dropbox\RetroArchive` of the local source.
-- `-UsbOnly` copies only entry folders whose top-level `meta.yaml` contains `usb: true`
-  (simple text match, no YAML module), filtered across the selected roots. No matches
-  prints a message, exits 0 and changes nothing.
+- `-UsbOnly` copies only entry folders whose top-level `meta.yaml` does not contain
+  `no_usb: true` (simple text match, no YAML module), filtered across the selected
+  roots; loose files outside entries are not touched. No matches prints a message,
+  exits 0 and changes nothing.
+- `-IncludeNoUsb` disables the `no_usb: true` exclusion and includes those entries in
+  default, `-UsbOnly`, and single-overlay mirror runs.
 - `-Drive <letter>`, `-Marker <name>`, `-Source <path>`, `-CloudSource <path>` and
   `-TargetFolder <name>` configure drive, marker, local source, cloud source and target
   folder.
@@ -627,8 +634,8 @@ Use a temporary test folder as `<archive-root>` and an expendable exFAT USB driv
 
 1. Create a test folder with `_inbound\loose.txt`, `_skip\skip.txt`, `@eaDir\thumb.dat`,
    `#recycle\old.bin`, an entry `01_Collections\TestPlatform\UsbEntry\meta.yaml` with
-   `usb: true`, and an entry `01_Collections\TestPlatform\LocalEntry\meta.yaml` with
-   `usb: false`; put files in both entries, including `UsbEntry\_extras\keep.txt` and
+   `no_usb: false`, and an entry `01_Collections\TestPlatform\LocalEntry\meta.yaml`
+   with `no_usb: true`; put files in both entries, including `UsbEntry\_extras\keep.txt` and
    `UsbEntry\@eaDir\thumb.dat`. Start the app so `usb-mirror.ps1` and
    `usb-mirror.cmd` are synchronized to `<archive-root>\_tools\` (or copy them there
    manually for a standalone test).
@@ -641,20 +648,22 @@ Use a temporary test folder as `<archive-root>` and an expendable exFAT USB driv
    `RetroArchive` is not created (analysis-only without `-Apply`).
 4. Run `usb-mirror.cmd -Drive E -Apply -UsbOnly`: `E:\RetroArchive` is created and only
    `UsbEntry` is copied below it, including its nested `_extras\keep.txt` but not
-   `UsbEntry\@eaDir`; `LocalEntry` is absent, `_inbound`, `_skip`, `_tools`, root
-   `@eaDir` and root `#recycle` are not copied, and the marker and `stale.txt` remain in
-   the drive root.
+   `UsbEntry\@eaDir`; `LocalEntry` (`no_usb: true`) is absent, `_inbound`, `_skip`,
+   `_tools`, root `@eaDir` and root `#recycle` are not copied, and the marker and
+   `stale.txt` remain in the drive root.
 5. Add an extra file to a copied entry below `E:\RetroArchive`; run
    `usb-mirror.cmd -Drive E -Apply -UsbOnly`: the analysis lists it as stale and removes
-   it without prompts. Run `-NoDelete` to check the extra file remains. Remove
-   `usb: true` from one entry and rerun `-Apply -UsbOnly`: that entry is removed as stale.
+   it without prompts. Run `-NoDelete` to check the extra file remains. Set
+   `no_usb: true` on one entry and rerun `-Apply -UsbOnly`: that entry is removed as
+   stale; rerun with `-IncludeNoUsb` to check it is copied again.
 6. Add a stale loose file and empty folder outside entries under `E:\RetroArchive` and
    run `usb-mirror.cmd -Drive E -Apply` with `-Overlay all`: they are listed and removed;
    marker and `stale.txt` at the drive root remain. Check invalid `-TargetFolder` values
    (path separator, wildcard, `..`, `CON`, `COM1`), missing marker, non-mount
    drive/letter, source on the target drive, overlapping source/target paths, empty
-   source, and `-UsbOnly` without `usb: true` entries (message, exit 0, no deletion).
-   Also check a run from `usb-mirror.cmd` pauses at the end so errors stay readable.
+   source, and `-UsbOnly` when all entries have `no_usb: true` (message, exit 0, no
+   deletion). Also check a run from `usb-mirror.cmd` pauses at the end so errors stay
+   readable.
 
 ## Troubleshooting
 

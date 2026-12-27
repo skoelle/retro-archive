@@ -21,6 +21,18 @@ LAUNCHER_FILES = {
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 SPEC = (ROOT / "SPEC.md").read_text(encoding="utf-8")
 PLAN = (ROOT / "PLAN.md").read_text(encoding="utf-8")
+ROOT_JOB_EXCLUDES = (
+    "DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes + "
+    "$alwaysExcludes + $noUsbExcludes)"
+)
+INCLUDED_FILTER = (
+    "$includedEntries = @($allEntries | Where-Object { "
+    "$IncludeNoUsb -or $_.NoUsb -ne $true })"
+)
+EXCLUDED_FILTER = (
+    "$excludedEntries = @($allEntries | Where-Object { "
+    "-not $IncludeNoUsb -and $_.NoUsb -eq $true })"
+)
 
 
 def test_powershell_script_header_and_parameters():
@@ -38,6 +50,7 @@ def test_powershell_script_header_and_parameters():
         "[switch]$Delete",
         "[switch]$NoDelete",
         "[switch]$UsbOnly",
+        "[switch]$IncludeNoUsb",
     ):
         assert parameter in PS1
 
@@ -108,7 +121,7 @@ def test_robocopy_options_and_exclusions():
     assert "$driveRootExcludes = @(Get-DriveRootExcludes -DriveRootValue $DriveRoot)" in PS1
     assert "$alwaysExcludes = @('@eaDir')" in PS1
     assert "DirectoryExcludes = @($alwaysExcludes + $driveRootExcludes)" in PS1
-    assert "DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes + $alwaysExcludes)" in PS1
+    assert ROOT_JOB_EXCLUDES in PS1
     assert "$options.Add($MarkerName)" in PS1
     assert "if ($MirrorMode) {" in PS1
 
@@ -119,7 +132,7 @@ def test_drive_root_system_directories_are_excluded():
     assert "Join-Path $DriveRootValue '$RECYCLE.BIN'" in PS1
     assert "$driveRootExcludes = @(Get-DriveRootExcludes -DriveRootValue $DriveRoot)" in PS1
     assert "DirectoryExcludes = @($alwaysExcludes + $driveRootExcludes)" in PS1
-    assert "DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes + $alwaysExcludes)" in PS1
+    assert ROOT_JOB_EXCLUDES in PS1
 
 
 def test_ea_dir_excluded_everywhere_and_recycle_only_at_root():
@@ -127,7 +140,7 @@ def test_ea_dir_excluded_everywhere_and_recycle_only_at_root():
     assert "$excludes.Add((Join-Path $SourceRoot '@eaDir'))" not in PS1
     assert "$alwaysExcludes = @('@eaDir')" in PS1
     assert "DirectoryExcludes = @($alwaysExcludes + $driveRootExcludes)" in PS1
-    assert "DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes + $alwaysExcludes)" in PS1
+    assert ROOT_JOB_EXCLUDES in PS1
     assert "$excludes.Add((Join-Path $SourceRoot '#recycle'))" in PS1
     assert "'_*'" not in PS1
 
@@ -138,7 +151,7 @@ def test_xd_receives_bare_ea_dir_and_root_only_underscore_paths():
     assert "foreach ($excluded in $DirectoryExcludes)" in PS1
     assert "$options.Add($excluded)" in PS1
     assert "DirectoryExcludes = @($alwaysExcludes + $driveRootExcludes)" in PS1
-    assert "DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes + $alwaysExcludes)" in PS1
+    assert ROOT_JOB_EXCLUDES in PS1
     root_start = PS1.index("function Get-ArchiveRootExcludes {")
     root_end = PS1.index("\n}\n", root_start) + 3
     root_block = PS1[root_start:root_end]
@@ -201,13 +214,15 @@ def test_robocopy_exit_code_handling():
     assert "exit 1" in PS1
 
 
-def test_usb_only_uses_simple_top_level_text_match():
-    assert "function Test-MetaUsbTrue" in PS1
-    assert "'^usb:\\s*true\\s*(#.*)?$'" in PS1
+def test_no_usb_marker_uses_simple_top_level_text_match():
+    assert "function Test-MetaNoUsbTrue" in PS1
+    assert "'^no_usb:\\s*true\\s*(#.*)?$'" in PS1
     assert "ConvertFrom-Yaml" not in PS1
     assert "Import-Module" not in PS1
-    assert "Where-Object { $_.Usb -eq $true }" in PS1
-    assert "No entries with usb: true found; nothing to do." in PS1
+    assert "NoUsb = Test-MetaNoUsbTrue -MetaPath $metaPath" in PS1
+    assert INCLUDED_FILTER in PS1
+    assert EXCLUDED_FILTER in PS1
+    assert "No entries selected for USB mirror; nothing to do." in PS1
     assert "exit 0" in PS1
 
 
@@ -375,7 +390,8 @@ def test_readme_documents_usb_mirror_parameters_and_checklist():
         ".retro-archive-usb",
         "exFAT",
         "Manual Windows test checklist",
-        "`usb: true`",
+        "`no_usb: true`",
+        "-IncludeNoUsb",
         "Create it? (y/N)",
         "-Overlay all",
         "Dropbox\\RetroArchive",
@@ -400,7 +416,9 @@ def test_spec_and_plan_document_usb_target_folder_and_drive_list():
         "-CloudSource",
         "ARCHIVE_CLOUD_ROOT",
         "-NoDelete",
-        "v0.77",
+        "-IncludeNoUsb",
+        "no_usb",
+        "v0.79",
     ):
         assert token in SPEC
     assert "-TargetFolder" in PLAN
@@ -434,9 +452,9 @@ def test_usb_only_mirror_mode_tracks_stale_entries_and_aborts_when_empty():
     start = PS1.index("if ($UsbOnly) {")
     end = PS1.index("} elseif ($Overlay -eq 'all') {", start)
     block = PS1[start:end]
-    assert "$selectedEntries = @($allEntries | Where-Object { $_.Usb -eq $true })" in block
+    assert "$selectedEntries = $includedEntries" in block
     assert "if ($selectedEntries.Count -eq 0)" in block
-    assert "No entries with usb: true found; nothing to do." in block
+    assert "No entries selected for USB mirror; nothing to do." in block
     assert "exit 0" in block
     assert "$selectedRelativePaths = @($selectedEntries | ForEach-Object { $_.RelativePath })" in block
     assert "Get-StaleTargetEntries -TargetRootValue $TargetRoot" in block
@@ -447,13 +465,22 @@ def test_all_overlay_uses_entry_jobs_and_loose_plan_without_root_mirror():
     start = PS1.index("} elseif ($Overlay -eq 'all') {")
     end = PS1.index("} else {", start)
     block = PS1[start:end]
-    assert "foreach ($entry in $allEntries)" in block
+    assert "foreach ($entry in $includedEntries)" in block
     assert "New-LooseMirrorPlan -Roots $looseRoots -TargetRootValue $TargetRoot" in block
     assert "-IncludeDeletions $mirrorMode" in block
     assert "Source = $Source" not in block
     assert "Source = $CloudSource" not in block
     assert "Get-StaleTargetEntries -TargetRootValue $TargetRoot" in block
     assert "Invoke-LoosePlanApply -Plan $loosePlan -TargetRootValue $TargetRoot" in PS1
+
+def test_no_usb_is_excluded_and_include_flag_restores_it():
+    assert ROOT_JOB_EXCLUDES in PS1
+    assert "$noUsbExcludes = @($excludedEntries | ForEach-Object { $_.FullName })" in PS1
+    assert "$selectedRelativePaths = @($includedEntries | ForEach-Object { $_.RelativePath })" in PS1
+    assert "$IncludeNoUsb -or $_.NoUsb -ne $true" in PS1
+    assert "-not $IncludeNoUsb -and $_.NoUsb -eq $true" in PS1
+    assert "Entries with no_usb: true in meta.yaml are skipped" in PS1
+
 
 def test_mode_launcher_cmd_files_call_fixed_modes_and_pause():
     expected = {

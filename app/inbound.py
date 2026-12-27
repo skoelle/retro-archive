@@ -495,7 +495,7 @@ def _categorize_locked(
             "added": datetime.now(timezone.utc).date().isoformat(),
         },
         "tags": [],
-        "usb": False,
+        "no_usb": False,
         "duplicate_of": None,
         "notes": notes,
     }

@@ -8,8 +8,9 @@ Manual one-shot mirror of the retro archive to an exFAT USB drive on Windows.
 Copy this script and usb-mirror.cmd to <archive-root>\_tools and double-click the .cmd,
 or run this script with parameters. The default source is the parent folder of this
 script. The default mode is a full mirror including deletions after one analysis pass;
-use -NoDelete for copy/update only. Without -Apply only the analysis is printed; with
--Apply the planned tasks run without further prompts.
+use -NoDelete for copy/update only. Entries with no_usb: true in meta.yaml are skipped
+by default; pass -IncludeNoUsb to mirror them as well. Without -Apply only the analysis
+is printed; with -Apply the planned tasks run without further prompts.
 #>
 [CmdletBinding()]
 param(
@@ -23,7 +24,8 @@ param(
     [switch]$Apply,
     [switch]$Delete,
     [switch]$NoDelete,
-    [switch]$UsbOnly
+    [switch]$UsbOnly,
+    [switch]$IncludeNoUsb
 )
 
 Set-StrictMode -Version Latest
@@ -58,12 +60,12 @@ function Get-RelativePath {
     return $pathFull.Substring($prefix.Length)
 }
 
-function Test-MetaUsbTrue {
+function Test-MetaNoUsbTrue {
     param([string]$MetaPath)
     try {
         foreach ($line in [System.IO.File]::ReadLines($MetaPath)) {
             $trimmed = $line.TrimEnd()
-            if ($trimmed -match '^usb:\s*true\s*(#.*)?$') {
+            if ($trimmed -match '^no_usb:\s*true\s*(#.*)?$') {
                 return $true
             }
         }
@@ -103,7 +105,7 @@ function Get-ArchiveEntries {
                         FullName = $childPath
                         RelativePath = Get-RelativePath -RootPath $RootPath -PathValue $childPath
                         Location = $Location
-                        Usb = Test-MetaUsbTrue -MetaPath $metaPath
+                        NoUsb = Test-MetaNoUsbTrue -MetaPath $metaPath
                     })
                     continue
                 }
@@ -972,6 +974,8 @@ $allEntries = @($localEntries + $cloudEntries)
 if ($includeLocal -and $includeCloud) {
     Assert-NoEntryConflicts -Entries $allEntries
 }
+$includedEntries = @($allEntries | Where-Object { $IncludeNoUsb -or $_.NoUsb -ne $true })
+$excludedEntries = @($allEntries | Where-Object { -not $IncludeNoUsb -and $_.NoUsb -eq $true })
 $hasEntries = $allEntries.Count -gt 0
 $sourcePopulated = Test-SourceLooksPopulated -SourcePath $Source -HasEntries $hasEntries
 if ($Overlay -eq 'cloud') {
@@ -1014,9 +1018,9 @@ $staleTargetEntries = @()
 $loosePlan = $null
 
 if ($UsbOnly) {
-    $selectedEntries = @($allEntries | Where-Object { $_.Usb -eq $true })
+    $selectedEntries = $includedEntries
     if ($selectedEntries.Count -eq 0) {
-        Write-Host 'No entries with usb: true found; nothing to do.'
+        Write-Host 'No entries selected for USB mirror; nothing to do.'
         exit 0
     }
     $jobs = @()
@@ -1035,7 +1039,7 @@ if ($UsbOnly) {
     }
 } elseif ($Overlay -eq 'all') {
     $jobs = @()
-    foreach ($entry in $allEntries) {
+    foreach ($entry in $includedEntries) {
         $destination = Join-Path $TargetRoot $entry.RelativePath
         $jobs += [pscustomobject]@{
             Source = $entry.FullName
@@ -1044,7 +1048,7 @@ if ($UsbOnly) {
         }
     }
     if ($mirrorMode) {
-        $selectedRelativePaths = @($allEntries | ForEach-Object { $_.RelativePath })
+        $selectedRelativePaths = @($includedEntries | ForEach-Object { $_.RelativePath })
         $staleTargetEntries = @(Get-StaleTargetEntries -TargetRootValue $TargetRoot `
             -SelectedRelativePaths $selectedRelativePaths)
     }
@@ -1059,11 +1063,17 @@ if ($UsbOnly) {
         -IncludeDeletions $mirrorMode
 } else {
     $primarySource = if ($Overlay -eq 'cloud') { $CloudSource } else { $Source }
+    $noUsbExcludes = @($excludedEntries | ForEach-Object { $_.FullName })
     $jobs = @([pscustomobject]@{
         Source = $primarySource
         Destination = $TargetRoot
-        DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes + $alwaysExcludes)
+        DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes + $alwaysExcludes + $noUsbExcludes)
     })
+    if ($mirrorMode) {
+        $selectedRelativePaths = @($includedEntries | ForEach-Object { $_.RelativePath })
+        $staleTargetEntries = @(Get-StaleTargetEntries -TargetRootValue $TargetRoot `
+            -SelectedRelativePaths $selectedRelativePaths)
+    }
 }
 
 $modeLabel = if ($mirrorMode) { 'mirror (copy/update + delete)' } else { 'copy/update only' }

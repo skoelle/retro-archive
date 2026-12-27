@@ -44,10 +44,10 @@
       <form class="usb-toggle-form" method="post" action="/archive/usb">
         <input type="hidden" name="path" value="{{ entry.path }}">
         <input type="hidden" name="location" value="{{ entry.location }}">
-        <input type="hidden" name="usb" value="{{ 'false' if entry.usb else 'true' }}">
+        <input type="hidden" name="no_usb" value="{{ 'false' if entry.no_usb else 'true' }}">
         <input type="hidden" name="origin" value="entry">
         {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
-        <button type="submit" class="button secondary small">{{ "Remove from USB" if entry.usb else "Add to USB" }}</button>
+        <button type="submit" class="button secondary small">{{ "Include in USB" if entry.no_usb else "Exclude from USB" }}</button>
       </form>
       {% if move_target %}
       <form class="move-entry-form" method="post" action="/archive/move">
@@ -66,7 +66,7 @@
     {% if entry.target_device %}{% set device_logo = logo_catalog.device_url(entry.target_device) %}<span class="badge entry-device">{% if device_logo %}<img class="entity-logo" src="{{ device_logo }}" alt="" width="16" height="16">{% endif %}{{ entry.target_device }}</span>{% endif %}
     <span class="badge entry-location">{{ entry.location | location_label }}</span>
     {% if entry.conflict %}<span class="badge conflict-flag">Conflict</span>{% endif %}
-    {% if entry.usb %}<span class="badge usb-flag">USB</span>{% endif %}
+    {% if entry.no_usb %}<span class="badge no-usb-flag">No USB</span>{% endif %}
     {% if entry.has_guide %}<span class="badge guide-flag">Guide</span>{% else %}<span class="badge guide-missing">No guide</span>{% endif %}
   </div>
   <dl class="entry-facts">

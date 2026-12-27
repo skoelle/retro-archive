@@ -65,7 +65,7 @@ ENTRY_COLUMNS = (
     "source_url",
     "source_added",
     "tags",
-    "usb",
+    "no_usb",
     "has_guide",
     "duplicate_of",
     "notes",
@@ -198,7 +198,7 @@ def entry_to_dict(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
     data = {
         name: row[name]
         for name in ENTRY_COLUMNS
-        if name not in ("tags", "needs_extract", "usb", "has_guide")
+        if name not in ("tags", "needs_extract", "no_usb", "has_guide")
     }
     raw_tags = row["tags"] if "tags" in row.keys() else "[]"
     try:
@@ -209,6 +209,6 @@ def entry_to_dict(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
         parsed = []
     data["tags"] = [item for item in parsed if isinstance(item, str)]
     data["needs_extract"] = bool(row["needs_extract"]) if "needs_extract" in row.keys() else False
-    data["usb"] = bool(row["usb"]) if "usb" in row.keys() else False
+    data["no_usb"] = bool(row["no_usb"]) if "no_usb" in row.keys() else False
     data["has_guide"] = bool(row["has_guide"]) if "has_guide" in row.keys() else False
     return data

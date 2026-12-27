@@ -126,7 +126,7 @@ def parse_entry(
         "source_url": _optional_text(source.get("url")),
         "source_added": _optional_text(source.get("added")),
         "tags": tags,
-        "usb": meta.get("usb") is True,
+        "no_usb": meta.get("no_usb") is True,
         "has_guide": guides.has_guide(entry_dir, meta),
         "duplicate_of": _optional_text(meta.get("duplicate_of")),
         "notes": _text(meta.get("notes")),
@@ -136,7 +136,7 @@ def parse_entry(
 def _insert_entry(conn: sqlite3.Connection, row: dict[str, Any]) -> int:
     cur = conn.execute(
         "INSERT INTO entries (location, path, folder_name, title, kind, platform, target_device, "
-        "packaging, needs_extract, size_bytes, source_url, source_added, tags, usb, "
+        "packaging, needs_extract, size_bytes, source_url, source_added, tags, no_usb, "
         "has_guide, duplicate_of, notes) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
@@ -153,7 +153,7 @@ def _insert_entry(conn: sqlite3.Connection, row: dict[str, Any]) -> int:
             row["source_url"],
             row["source_added"],
             json.dumps(row["tags"], ensure_ascii=False),
-            int(bool(row["usb"])),
+            int(bool(row["no_usb"])),
             int(bool(row["has_guide"])),
             row["duplicate_of"],
             row["notes"],

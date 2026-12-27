@@ -54,7 +54,7 @@ def search_entries(
     platform: str = "",
     kind: str = "",
     device: str = "",
-    usb: bool | None = None,
+    no_usb: bool | None = None,
     limit: int = DEFAULT_LIMIT,
     offset: int = 0,
     location: str = "",
@@ -84,9 +84,9 @@ def search_entries(
     if device:
         where.append("entries.target_device = ?")
         params.append(device)
-    if usb is not None:
-        where.append("entries.usb = ?")
-        params.append(1 if usb else 0)
+    if no_usb is not None:
+        where.append("entries.no_usb = ?")
+        params.append(1 if no_usb else 0)
     if location:
         where.append("entries.location = ?")
         params.append(location)
@@ -313,7 +313,7 @@ def archive_entries(
     limit: int = DEFAULT_LIMIT,
     offset: int = 0,
     group: str = "",
-    usb: bool | None = None,
+    no_usb: bool | None = None,
     location: str = "",
 ) -> dict[str, Any]:
     """List indexed entries ordered by group/platform/title and grouped into sections."""
@@ -326,9 +326,9 @@ def archive_entries(
     if group:
         conditions.append("substr(entries.path, 1, length(?) + 1) = ? || '/'")
         where_params.extend([group, group])
-    if usb is not None:
-        conditions.append("entries.usb = ?")
-        where_params.append(1 if usb else 0)
+    if no_usb is not None:
+        conditions.append("entries.no_usb = ?")
+        where_params.append(1 if no_usb else 0)
     if clean_location:
         conditions.append("entries.location = ?")
         where_params.append(clean_location)

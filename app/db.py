@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 MIGRATIONS: dict[int, tuple[str, ...]] = {
     2: (
@@ -173,6 +173,10 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         "CREATE INDEX idx_entries_kind ON entries(kind)",
         "CREATE INDEX idx_entries_target_device ON entries(target_device)",
         "CREATE INDEX idx_entries_location ON entries(location)",
+    ),
+    12: (
+        "ALTER TABLE entries ADD COLUMN no_usb INTEGER NOT NULL DEFAULT 0 "
+        "CHECK (no_usb IN (0, 1))",
     ),
 }
 

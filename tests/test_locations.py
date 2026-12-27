@@ -100,13 +100,14 @@ def test_schema_v11_migrates_entries_and_allows_same_path_per_location(tmp_path)
         version = conn.execute(
             "SELECT value FROM schema_meta WHERE key = 'schema_version'"
         ).fetchone()["value"]
-        row = conn.execute("SELECT location, path FROM entries").fetchone()
+        row = conn.execute("SELECT location, path, no_usb FROM entries").fetchone()
         conn.execute(
             "INSERT INTO entries (location, path, folder_name, title) "
             "VALUES ('cloud', '01_Collections/Amiga/One', 'One', 'One')"
         )
-    assert version == "11"
+    assert version == "12"
     assert (row["location"], row["path"]) == ("local", "01_Collections/Amiga/One")
+    assert row["no_usb"] == 0
     with pytest.raises(sqlite3.IntegrityError):
         with db.session_scope() as conn:
             conn.execute(

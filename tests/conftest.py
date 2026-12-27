@@ -75,7 +75,8 @@ source:
   url: "https://example.org/amigavision.7z"
   added: "2026-12-24"
 tags: [amiga, aga]
-usb: true
+no_usb: true
+usb: false
 duplicate_of: null
 notes: "AGA demo pack"
 custom_key: "keep me"
