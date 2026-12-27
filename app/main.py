@@ -160,11 +160,13 @@ def _base_filter_params(
     quick: dict[str, bool],
     keep_empty: frozenset[str] = frozenset(),
 ) -> list[tuple[str, str]]:
-    params = [
-        (key, value)
-        for key, value in values
-        if value or (value is not None and key in keep_empty)
-    ]
+    params: list[tuple[str, str]] = []
+    for key, value in values:
+        if value:
+            params.append((key, value))
+        elif value is not None and key in keep_empty:
+            # Keep empty values only for explicitly allowed keys.
+            params.append((key, value))
     for key, _label in _QUICK_FILTERS:
         if quick[key]:
             params.append((key, "1"))

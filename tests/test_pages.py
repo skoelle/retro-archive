@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from html.parser import HTMLParser
 from urllib.parse import urlencode
 
 import pytest
@@ -13,6 +14,27 @@ from fastapi.testclient import TestClient
 from app import archive_view, backup, db, scanner, sidecar
 from app.config import Settings
 from app.main import create_app
+
+
+class _FilterChipParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.chips: list[dict[str, str]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag != "a":
+            return
+        attributes = {key: value or "" for key, value in attrs}
+        if "filter-chip-remove" in attributes.get("class", "").split():
+            self.chips.append(attributes)
+
+
+def _filter_chip_hrefs(text: str) -> dict[str, str]:
+    parser = _FilterChipParser()
+    parser.feed(text)
+    return {
+        chip.get("aria-label", ""): chip.get("href", "") for chip in parser.chips
+    }
 
 
 @pytest.fixture
@@ -1974,16 +1996,9 @@ def test_quick_filters_active_chips_and_badges(sample_client):
     archive_group_platform = client.get(
         "/archive", params={"group": "01_Collections", "platform": "Amiga"}
     )
-    assert re.search(
-        r'class="filter-chip-remove"\s+href="/archive"\s+'
-        r'aria-label="Remove Group filter"',
-        archive_group_platform.text,
-    )
-    assert re.search(
-        r'class="filter-chip-remove"\s+href="/archive\?group=01_Collections"\s+'
-        r'aria-label="Remove Highlighted platform filter"',
-        archive_group_platform.text,
-    )
+    chip_hrefs = _filter_chip_hrefs(archive_group_platform.text)
+    assert chip_hrefs["Remove Group filter"] == "/archive"
+    assert chip_hrefs["Remove Highlighted platform filter"] == "/archive?group=01_Collections"
 
 
 def test_usb_toggle_redirect_fallback_and_errors(sample_client):
