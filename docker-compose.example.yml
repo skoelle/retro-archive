@@ -16,11 +16,14 @@ services:
       ARCHIVE_ROOT: /work/RetroArchive
       ARCHIVE_CLOUD_ROOT: /work/Dropbox/RetroArchive
       CONFIG_DIR: /config
+      BACKUP_DIR: /backup
+      BACKUP_KEEP: "${BACKUP_KEEP:-7}"
       ARIA2_RPC_URL: "${ARIA2_RPC_URL:-http://aria2:6800/jsonrpc}"
       ARIA2_SECRET: "${ARIA2_SECRET:?set ARIA2_SECRET in .env}"
       HEALTHCHECK_URL: "${HEALTHCHECK_URL:-}"
     volumes:
       - /srv/docker/retro-archive/config:/config   # local disk, NOT NFS (SQLite index)
+      - /srv/docker/retro-archive/backup:/backup   # nightly SQLite backups (local disk)
       # Single parent mount containing both roots, for example on the host:
       #   /mnt/share/retro-archive-roots/RetroArchive/
       #   /mnt/share/retro-archive-roots/Dropbox/RetroArchive/

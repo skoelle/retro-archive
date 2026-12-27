@@ -25,6 +25,8 @@ class Settings(BaseSettings):
         default=None, validation_alias=AliasChoices("ARCHIVE_CLOUD_ROOT", "cloud_root")
     )
     config_dir: Path = Path("/config")
+    backup_dir: Path = Path("/backup")
+    backup_keep: int = 7
     aria2_rpc_url: str = "http://aria2:6800/jsonrpc"
     aria2_secret: str = ""
     healthcheck_url: str = ""
@@ -44,6 +46,13 @@ class Settings(BaseSettings):
             return None
         return value
 
+    @field_validator("backup_dir", mode="before")
+    @classmethod
+    def _check_backup_dir(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            raise ValueError("BACKUP_DIR must not be empty")
+        return value
+
     @field_validator("tz")
     @classmethod
     def _check_tz(cls, value: str) -> str:
@@ -57,6 +66,8 @@ class Settings(BaseSettings):
     def _check_values(self) -> Settings:
         if self.puid < 0 or self.pgid < 0:
             raise ValueError("PUID and PGID must be >= 0")
+        if self.backup_keep < 0:
+            raise ValueError("BACKUP_KEEP must be >= 0")
         if not str(self.archive_root).strip() or not str(self.config_dir).strip():
             raise ValueError("ARCHIVE_ROOT and CONFIG_DIR must not be empty")
         if self.cloud_root is not None:

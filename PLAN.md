@@ -156,6 +156,11 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   anchors. Admin exposes status, rescan, backfill and device-spelling merge;
   `devices.yaml` is no longer read, and list edits keep context with immediate request
   feedback; repository metadata carries the moonweb icon.
+  Nightly SQLite backups: `app/backup.py` snapshots `CONFIG_DIR/archive.db` at `00:30`
+  local time into `BACKUP_DIR` with the SQLite online backup API, temp-file integrity
+  check and atomic rename, `BACKUP_KEEP` rotation of only matching backup files, and an
+  asyncio lifespan scheduler with local-date catch-up, no extra dependency, `/backup`
+  volume and backup/restore documentation.
 - **Next:** No feature is currently scheduled. Remaining work is tracked in Open;
   Phase 4 continues through the manual workflow.
 
@@ -167,14 +172,14 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Phase 2, categorize and search (done):** inbound view, `sidecar.py` (read/write `meta.yaml`), `scanner.py`, `search.py` (FTS5), archive and entry browsing, guides, Admin maintenance and Local/Cloud locations.
 - **Phase 3, USB mirror (done):** Windows PowerShell tool with managed `.cmd` launchers under `scripts/`, synchronized to `<ARCHIVE_ROOT>\_tools\`; one analysis pass, default mirror-with-delete (`-NoDelete` opt-out), `-Overlay all|local|cloud`, `-CloudSource`, `no_usb` opt-out and `-IncludeNoUsb`, interactive review tool with entry/file progress, and a data-only copy engine with exFAT timestamp normalization and attribute/lock retries.
 - **Phase 4, migration (manual, nearly complete):** Existing collections are copied manually from the PCs into `_inbound/` and categorized through the web UI; the migration is reported nearly complete. `app/importer.py` is only a stub: there is no `migration-plan.csv` importer, no dry-run, and no automated move script. The importer is likely no longer needed and remains unscheduled as long as the manual workflow suffices.
-- **Delivered after the phases (done):** job cancellation, retry, dismissal and reversible hide/show; Local/Cloud archive locations with atomic entry moves; USB mirror overlay modes, default-with-delete, `no_usb` opt-out, mode launchers and interactive review tool; `86_3D_Print` with `kind: model`; Admin device-spelling merge.
+- **Delivered after the phases (done):** job cancellation, retry, dismissal and reversible hide/show; Local/Cloud archive locations with atomic entry moves; USB mirror overlay modes, default-with-delete, `no_usb` opt-out, mode launchers and interactive review tool; `86_3D_Print` with `kind: model`; Admin device-spelling merge; nightly SQLite database backups with rotation and catch-up scheduler.
 
 ## Rules for the agent
 
 1. Small, separate commits with a prefix (`feat:`, `fix:`, `docs:`, `test:`).
 2. One change at a time. Run `ruff check .` and `pytest -q` before the next step.
 3. Public repository: no real hostnames, IPs, tokens, personal paths or share names. `.env` is in `.gitignore`.
-4. Product code never deletes or overwrites user files. Moves never overwrite.
+4. Product code never deletes or overwrites user files (exception: backup rotation may delete only its own `archive-????????-??????.db` files in `BACKUP_DIR`). Moves never overwrite.
 5. Tests use a fake aria2 and temporary directories, no network.
 6. Linux examples use `vim`, never `nano`.
 7. Code, comments, docs and UI texts are English.
@@ -294,6 +299,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **`devices.yaml` is removed and its earlier entries are historical.** Reason: commit `c8cb750` replaced the configurable device catalog with explicit `target_device` metadata canonicalized against indexed values; `devices.yaml` is ignored and never read, so derivation, aliases and backfill through that file no longer exist.
 - **Migration runs manually; the importer is likely no longer needed.** Reason: collections are copied into `_inbound/` and categorized through the UI, and the migration is nearly complete; no `migration-plan.csv` import and no dry-run are planned while the manual workflow suffices. `app/importer.py` remains a stub.
 - **Backups are manual.** Reason: the archive is the source of truth, including `meta.yaml`, guides, `_tools` and `_logos`; the SQLite `entries` index is disposable. `CONFIG_DIR/archive.db` only needs backup to keep the jobs table and download history; there is no backup code.
+- **Nightly SQLite backups replace the manual database copy while the archive tree stays externally backed up.** Reason: the archive roots live on the NAS and are backed up there, so the in-app job only needs `CONFIG_DIR/archive.db` to preserve jobs and download history. The online backup API handles WAL safely, a temp file plus integrity check and atomic rename avoid partial copies, rotation deletes only exact `archive-*.db` backup files, and a small asyncio lifespan task provides 00:30 scheduling and catch-up without adding APScheduler; failures are logged and never block the service.
 
 ## Open
 
@@ -303,7 +309,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 4. **File-level metadata — not started.** No code or schema support exists; metadata remains per entry folder (`app/sidecar.py`, `app/db.py`).
 5. **ROM dedup — not started.** No code exists.
 6. **MiSTer views — not started.** No dedicated views exist; only generic platform/device metadata and search (`app/archive_view.py`, `app/search.py`).
-7. **Backups — not started (manual process only).** No backup code exists. Required: the local and optional cloud archive roots including `meta.yaml`, guides, `_tools` and `_logos`; `CONFIG_DIR/archive.db` only for the jobs table and download history. The `entries` index is rebuildable, and `devices.yaml` is ignored and not part of backups.
+7. **Archive tree backups remain external.** The in-app nightly backup covers only `CONFIG_DIR/archive.db`; the local and optional cloud archive roots including `meta.yaml`, guides, `_tools` and `_logos` remain on the NAS and are backed up there, not copied by the app.
 8. **DOS_WIN audit — deferred, not started.** Audit existing `02_Games/DOS_WIN` entries for modern Windows content (for example `Transformers Devastation`, `Fan Games`); canonical naming is documented in SPEC section 4 (`DOS_WIN` retro through Windows 98, `Windows` modern, `Atari ST`, `GameCube_Wii`) and no platform-folder rename is planned.
 9. **Move `_tools`/`_logos` to cloud — optional, not started.** Consider moving `_tools` and `_logos` into the cloud root so helper scripts and logos are backed up there too; they remain local-only for now. Group/platform moves between Local and Cloud are deliberately out of scope; entries move individually.
 10. **Dedicated MiSTer working folder — design not started.** The MiSTer AO486 core must work on a writable copy outside the archive because it modifies VHDs, boot/floppy images and saves at runtime; archive content stays immutable. Design how selected archive entries are provisioned to a separate working folder, kept in sync or refreshed, and never modified in the archive itself before pointing MiSTer at archive content.
@@ -314,7 +320,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - Mail ingest and the migration importer are stubs; migration currently requires manual copying and web-UI categorization.
 - There is no built-in login or API authentication; access relies on a reverse proxy or LAN/VPN.
 - One download worker processes jobs sequentially; there is no parallel download logic beyond aria2 itself.
-- Backups are manual; no backup automation or restore workflow is implemented.
+- In-app backups cover only `CONFIG_DIR/archive.db`; the archive tree is backed up separately on the NAS, and restore is manual (stop container, replace `archive.db`, remove old `-wal`/`-shm`, start).
 - Local and optional Cloud roots must share one filesystem inside one container mount; groups cannot be moved between roots and `_inbound`, `_tools` and `_logos` stay local-only.
 - The USB mirror is a Windows PowerShell tool; deletions are confined to the selected target folder and mirror mode removes stale files by default.
 - Archives are never extracted and user files are never deleted or overwritten by the app.

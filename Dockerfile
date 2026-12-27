@@ -23,7 +23,7 @@ ENV PYTHONUNBUFFERED=1 \
     APP_COMMIT=${APP_COMMIT} \
     APP_BUILD_TIME=${APP_BUILD_TIME}
 
-VOLUME ["/config", "/archive", "/usb"]
+VOLUME ["/config", "/archive", "/backup", "/usb"]
 EXPOSE 8049
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

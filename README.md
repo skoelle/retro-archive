@@ -63,6 +63,8 @@ addresses and credentials out of the repository.
 | `ARCHIVE_ROOT` | `/archive` | local archive root (may be local disk or NFS) |
 | `ARCHIVE_CLOUD_ROOT` | empty | optional cloud archive root on the same filesystem **and inside the same container mount** as `ARCHIVE_ROOT` (merged as `Cloud`; must not equal or nest inside `ARCHIVE_ROOT`) |
 | `CONFIG_DIR` | `/config` | index DB and logs (local disk only, never NFS) |
+| `BACKUP_DIR` | `/backup` | nightly SQLite backup directory (mount a volume; otherwise backups stay only in the container layer) |
+| `BACKUP_KEEP` | `7` | number of nightly database backups to keep (`0` = unlimited) |
 | `ARIA2_RPC_URL` | `http://aria2:6800/jsonrpc` | JSON-RPC endpoint of the dedicated aria2 instance (never shared) |
 | `ARIA2_SECRET` | empty | aria2 RPC secret (shared with the aria2 sidecar) |
 | `HEALTHCHECK_URL` | empty | optional ping URL |
@@ -75,6 +77,7 @@ addresses and credentials out of the repository.
 | Container path | Purpose |
 |---|---|
 | `/config` | SQLite index and logs. Local volume, never NFS (SQLite locking). |
+| `/backup` | Nightly SQLite backups of `/config/archive.db` (only the database, not the archive tree). Mount a volume here; without it backups exist only in the container layer. |
 | `/work` | Example parent mount containing both archive roots (`/work/RetroArchive` and `/work/Dropbox/RetroArchive`). Keep both roots inside one mount; separate bind mounts make `rename` fail with `EXDEV`. |
 | `/work/RetroArchive` | Example local archive root (`ARCHIVE_ROOT`) with `_inbound/`, `_tools/`, `_logos/` and the taxonomy groups. Shared with aria2 at the same container path. |
 | `/work/Dropbox/RetroArchive` | Example optional cloud archive root (`ARCHIVE_CLOUD_ROOT`) with taxonomy groups only. No `_inbound/`, `_tools/` or `_logos/` are required there. |
@@ -88,13 +91,35 @@ folders (`@eaDir`) are ignored by the scanner.
 
 ## Backups
 
-There is no automated backup in the app. Back up manually:
+The app writes one backup of `CONFIG_DIR/archive.db` per day at `00:30` local time
+(`TZ`) to `BACKUP_DIR` (default `/backup`), named `archive-YYYYMMDD-HHMMSS.db` in local
+time. Only the SQLite database is backed up; the archive roots (`ARCHIVE_ROOT`,
+`ARCHIVE_CLOUD_ROOT`) and logs are not included, and the archive tree (including every
+`meta.yaml`, getting-started guide files, `_tools/` and `_logos/`) is expected to be
+backed up separately on the NAS. The snapshot uses SQLite's online backup API, so it is
+consistent in WAL mode and includes committed WAL writes. It is written to a temporary
+file, verified with `PRAGMA integrity_check`, and only then atomically renamed to the
+final name. Errors are logged and never stop the service.
 
-- the local and optional cloud archive roots, including every `meta.yaml`, getting-started
-  guide files, `_tools/` and `_logos/`; the archive is the source of truth and rebuilds
-  the entry index,
-- `CONFIG_DIR/archive.db` if jobs and download history should be kept; the `entries`
-  index in that database is disposable.
+Rotation keeps the newest `BACKUP_KEEP` copies (default `7`; `0` keeps all). Only files
+matching `archive-????????-??????.db` are considered, so other files in `BACKUP_DIR` are
+never touched. After a restart after `00:30`, the app catches up once if no backup for
+today's local date exists; an existing daily backup prevents duplicates. A failed attempt
+is not retried until the next scheduled slot.
+
+Mount a persistent volume at `/backup` (for example
+`/srv/docker/retro-archive/backup:/backup`) and make sure it is writable for `PUID`/`PGID`.
+Without a mounted volume, backups stay only in the container layer and are lost with the
+container.
+
+### Restore
+
+1. Stop the `retro-archive` container.
+2. Replace `/config/archive.db` with the chosen `archive-YYYYMMDD-HHMMSS.db` file
+   (copied to `archive.db`).
+3. Remove the old `archive.db-wal` and `archive.db-shm` files next to it.
+4. Start the container. The index is rebuilt from `meta.yaml` as needed, while the
+   restored database keeps the jobs table and download history.
 
 ## Downloads
 

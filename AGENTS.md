@@ -25,6 +25,7 @@ FastAPI (app/main.py, lifespan)
 |-- Contents (app/contents.py): read-only entry directory listing and media resolution
 |-- Logos (app/logos.py): read-only platform/device logos from <ARCHIVE_ROOT>/_logos
 |-- Backfill (app/backfill.py): explicit preview and per-entry device assignments
+|-- Backup (app/backup.py): nightly SQLite snapshot of CONFIG_DIR/archive.db, rotation, catch-up scheduler
 |-- Sidecar (app/sidecar.py): read/write meta.yaml
 |-- Locations (app/locations.py): local/cloud roots from ARCHIVE_ROOT/ARCHIVE_CLOUD_ROOT
 |-- Scanner (app/scanner.py): rebuilds the index from meta.yaml in available roots
@@ -35,7 +36,7 @@ FastAPI (app/main.py, lifespan)
 `-- DB (app/db.py + app/models.py): SQLite on a local volume (locations in entries/jobs)
 ```
 
-Data flow rule: `aria2.py`, `sidecar.py`, `contents.py` and `archive_view.py` have no DB access. DB logic lives in `jobqueue.py`, `scanner.py`, `search.py`, `inbound.py`, `entries.py`, `guides.py` (index refresh after guide saves) and `api.py`.
+Data flow rule: `aria2.py`, `sidecar.py`, `contents.py` and `archive_view.py` have no DB access. DB logic lives in `jobqueue.py`, `scanner.py`, `search.py`, `inbound.py`, `entries.py`, `guides.py` (index refresh after guide saves) and `api.py`. `backup.py` opens only isolated source/target connections for the SQLite online backup API and never reads archive roots or logs.
 
 Locations rule: `local` is `ARCHIVE_ROOT`; optional `cloud` is `ARCHIVE_CLOUD_ROOT` on the same filesystem and inside the same container mount (one parent bind mount), merged in the catalog. Entry moves between them are conflict-safe `os.rename`; same `(location, path)` in both roots is shown as a conflict, never silently merged. `_inbound`, `_tools` and `_logos` stay local-only.
 
@@ -65,7 +66,7 @@ Use `vim` in all examples, never `nano`.
 
 ## Hard rules
 
-1. **Never delete or overwrite user files.** Moves fail on conflict. Duplicates are only flagged.
+1. **Never delete or overwrite user files.** Moves fail on conflict. Duplicates are only flagged. Exception: backup rotation may delete only its own old `archive-????????-??????.db` files in `BACKUP_DIR`.
 2. **Never extract archives.**
 3. **meta.yaml is only written on explicit user action.** Manual categorize/edit, device backfill assignment, a classification submitted with a download form/API request, saving a getting started guide, or submitting a download with a guide URL qualifies. Unknown keys are preserved.
 4. **The index must be rebuildable** from the filesystem alone. Do not store state only in the DB.

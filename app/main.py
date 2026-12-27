@@ -16,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
-from . import api, archive_view, backfill, contents, guides, logos, scanner, search, tools
+from . import api, archive_view, backfill, backup, contents, guides, logos, scanner, search, tools
 from .aria2 import Aria2Client
 from .config import Settings, ensure_dirs, get_settings, root_writable
 from .db import init_db, session_scope, utc_iso
@@ -822,14 +822,20 @@ def create_app(
         app.state.queue = queue
         app.state.contents_cache = contents.FolderContentsCache()
         app.state.rescan = rescan_state
+        backup_scheduler: backup.BackupScheduler | None = None
         if start_background:
             await queue.start()
+            backup_scheduler = backup.BackupScheduler(cfg)
+            app.state.backup_scheduler = backup_scheduler
+            backup_scheduler.start()
         log.info("started (archive=%s, config=%s)", cfg.archive_root, cfg.config_dir)
         try:
             yield
         finally:
             await app.state.contents_cache.aclose()
             if start_background:
+                if backup_scheduler is not None:
+                    await backup_scheduler.stop()
                 await queue.stop()
             await client.aclose()
 

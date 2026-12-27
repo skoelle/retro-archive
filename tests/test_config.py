@@ -15,6 +15,8 @@ def test_defaults(clean_env):
     cfg = Settings()
     assert cfg.archive_root == Path("/archive")
     assert cfg.config_dir == Path("/config")
+    assert cfg.backup_dir == Path("/backup")
+    assert cfg.backup_keep == 7
     assert cfg.aria2_rpc_url == "http://aria2:6800/jsonrpc"
     assert cfg.aria2_secret == ""
     assert cfg.healthcheck_url == ""
@@ -29,6 +31,8 @@ def test_defaults(clean_env):
 def test_env_overrides(tmp_path, clean_env):
     clean_env.setenv("ARCHIVE_ROOT", str(tmp_path / "archive"))
     clean_env.setenv("CONFIG_DIR", str(tmp_path / "config"))
+    clean_env.setenv("BACKUP_DIR", str(tmp_path / "backup"))
+    clean_env.setenv("BACKUP_KEEP", "3")
     clean_env.setenv("PUID", "1234")
     clean_env.setenv("PGID", "1235")
     clean_env.setenv("TZ", "UTC")
@@ -37,6 +41,8 @@ def test_env_overrides(tmp_path, clean_env):
     cfg = Settings()
     assert cfg.archive_root == tmp_path / "archive"
     assert cfg.config_dir == tmp_path / "config"
+    assert cfg.backup_dir == tmp_path / "backup"
+    assert cfg.backup_keep == 3
     assert cfg.puid == 1234
     assert cfg.pgid == 1235
     assert cfg.tz == "UTC"
@@ -44,10 +50,26 @@ def test_env_overrides(tmp_path, clean_env):
     assert cfg.app_build_time == "2026-12-26T21:39:34Z"
 
 
-@pytest.mark.parametrize("kwargs", [{"tz": "Not/AZone"}, {"puid": -1}, {"pgid": -1}])
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"tz": "Not/AZone"},
+        {"puid": -1},
+        {"pgid": -1},
+        {"backup_keep": -1},
+        {"backup_dir": ""},
+        {"backup_dir": "   "},
+    ],
+)
 def test_invalid_values(clean_env, kwargs):
     with pytest.raises(ValidationError):
         Settings(**kwargs)
+
+
+def test_backup_dir_accepts_path_and_zero_keep(tmp_path, clean_env):
+    cfg = Settings(backup_dir=tmp_path / "backups", backup_keep=0)
+    assert cfg.backup_dir == tmp_path / "backups"
+    assert cfg.backup_keep == 0
 
 
 def test_derived_paths(tmp_path, clean_env):
