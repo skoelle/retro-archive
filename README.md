@@ -7,6 +7,11 @@ them into a fixed folder taxonomy, and the archive stays searchable. The filesys
 the single source of truth: every entry is a folder with a `meta.yaml`, and the SQLite
 index can be rebuilt from the tree at any time.
 
+The archive can be presented as one merged tree across a local root (`Local`) and an
+optional cloud root (`Cloud`, for example a Dropbox-synced directory). Entry folders can
+be moved between the two locations with a real filesystem move; both roots must be on the
+same filesystem so the move is an atomic rename.
+
 Normative behavior lives in `SPEC.md`, project status and decisions in `PLAN.md`.
 
 ## Quick start
@@ -55,7 +60,8 @@ addresses and credentials out of the repository.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ARCHIVE_ROOT` | `/archive` | archive root (may be local disk or NFS) |
+| `ARCHIVE_ROOT` | `/archive` | local archive root (may be local disk or NFS) |
+| `ARCHIVE_CLOUD_ROOT` | empty | optional cloud archive root on the same filesystem as `ARCHIVE_ROOT` (merged as `Cloud`; must not equal or nest inside `ARCHIVE_ROOT`) |
 | `CONFIG_DIR` | `/config` | index DB, logs, backups (local disk only, never NFS) |
 | `ARIA2_RPC_URL` | `http://aria2:6800/jsonrpc` | JSON-RPC endpoint of the dedicated aria2 instance (never shared) |
 | `ARIA2_SECRET` | empty | aria2 RPC secret (shared with the aria2 sidecar) |
@@ -69,7 +75,8 @@ addresses and credentials out of the repository.
 | Container path | Purpose |
 |---|---|
 | `/config` | SQLite index and logs. Local volume, never NFS (SQLite locking). |
-| `/archive` | Archive root with `_inbound/` and the numbered taxonomy groups. Shared with aria2. |
+| `/archive` | Local archive root with `_inbound/`, `_tools/`, `_logos/` and the numbered taxonomy groups. Shared with aria2. |
+| `/archive-cloud` | Optional cloud archive root with taxonomy groups only (for example mounted at `ARCHIVE_CLOUD_ROOT=/archive-cloud`). No `_inbound/`, `_tools/` or `_logos/` are required there. |
 | `/usb` | Optional exFAT USB disk for the on-demand mirror. |
 
 Folders starting with `_` (for example `_inbound`, `_workbench`) and Synology metadata
@@ -133,7 +140,7 @@ device hint. The form offers optional classification (`platform`, `kind`, `targe
   categorize manually later under `/inbound`.
 - Set all three to move and index the downloaded item automatically when the job
   completes, using the same wrapping, `meta.yaml` defaults and conflict rules as
-  `/inbound`. A single URL produces one file; multiple URLs produce the title folder
+  `/inbound`. The **Destination** select chooses `Local` or `Cloud` (default `Local`). A single URL produces one file; multiple URLs produce the title folder
   with all files.
 - **Target device (optional)** is only allowed together with all three classification
   fields. It uses the same indexed suggestions and normalization against existing
@@ -193,6 +200,7 @@ Example request body:
 | `kind` | no | classification kind; must be combined with `platform` and `group` |
 | `group` | no | target taxonomy group; must be combined with `platform` and `kind` |
 | `target_device` | no | explicit target device override; only allowed with all three classification fields, at most 100 characters |
+| `location` | no | classification destination, `local` (default) or `cloud`; only allowed with all three classification fields and only when `ARCHIVE_CLOUD_ROOT` is configured |
 
 - A valid request queues a job and returns `202` with the job object. Blank lines are
   ignored in multiline `url`; duplicate URLs inside one request return `422`; a
@@ -242,8 +250,9 @@ Open `/inbound` to categorize items in `_inbound/`:
   if aria2 is slow or unreachable, the page still loads and multi-URL staging folders
   stay hidden. Folder sizes are cached briefly, and the scan runs off the request event
   loop so large inbound folders do not freeze the rest of the app.
-- Pick a platform (suggestions come from indexed entries), a kind and a target group,
-  then **Categorize**. Group choices show readable `01 Collections`-style labels grouped
+- Pick a destination (`Local` or `Cloud`, default `Local`), a platform (suggestions come
+  from indexed entries), a kind and a target group, then **Categorize**. Inbound itself
+  always lives in the local root's `_inbound/`. Group choices show readable `01 Collections`-style labels grouped
   by digit family, and kind labels are readable; explicit placeholders prevent accidental
   first-option selection. Selecting `device_installation` automatically selects
   `12_Device_Installations` (and vice versa), and **Target device** is marked required for
@@ -299,10 +308,12 @@ its getting started or installation guide and add one later.
 
 Open `/search` to search titles, platforms, kinds, target devices, tags, notes and
 folder names. Each word is a prefix term and all words must match. Platform, kind,
-device and USB mirror filters (**All** / **Marked** / **Not marked**) can be combined;
-an empty query lists all indexed entries. Results show a device badge when
-`target_device` is set, a USB badge when the entry is marked for the USB mirror, a
-`Guide`/`No guide` badge, and are paginated (50 per page) with Previous/Next controls.
+device, location (**All** / **Local** / **Cloud**) and USB mirror filters (**All** /
+**Marked** / **Not marked**) can be combined; an empty query lists all indexed entries.
+Results show a location badge, a `Conflict` badge when the same relative entry path exists
+in both locations, a device badge when `target_device` is set, a USB badge when the entry
+is marked for the USB mirror, a `Guide`/`No guide` badge, and are paginated (50 per page)
+with Previous/Next controls.
 Typing and filter changes update the results via HTMX and keep the browser URL in sync;
 **Clear filters** resets the search. Clicking an entry opens its detail page and
 remembers the search as **Back to results**.
@@ -365,8 +376,8 @@ changing `target_device` moves it to the new device folder.
 Existing entries are not changed automatically. Open **Admin** (`/admin`) and click
 **Preview device backfill** to scan `meta.yaml` files without writing anything. The
 preview lists every `device_image` entry with a missing `target_device` and unreadable
-metadata. Each row has an editable device field with suggestions from indexed archive
-devices, and blank fields are skipped. **Apply assignments** writes only the submitted
+metadata. Each row shows its location, has an editable device field with suggestions from indexed
+archive devices, and blank fields are skipped. **Apply assignments** writes only the submitted
 values, preserves unknown `meta.yaml` keys, never overwrites an existing
 `target_device`, reports per-entry failures and updates the index. Startup and **Rescan**
 never write metadata.
@@ -375,12 +386,13 @@ never write metadata.
 
 Open `/admin` for operational status and maintenance:
 
-- **System status** shows overall health, archive-root existence and writability,
-  config and database paths, database readiness, indexed entry count and aria2
-  reachability with active/waiting counts. The aria2 check uses a short timeout and only
+- **System status** shows overall health, each configured archive root with existence,
+  writability and indexed entry count, config and database paths, database readiness,
+  indexed entry count and aria2 reachability with active/waiting counts. The aria2 check uses a short timeout and only
   reports whether the RPC endpoint is reachable; secrets are never shown.
-- **Index** shows the indexed count, last scan timestamp, Rescan messages and metadata
-  issues from invalid or unreadable `meta.yaml` files. **Rescan** rebuilds the index from
+- **Index** shows the indexed count, last scan timestamp, Rescan messages, metadata
+  issues from invalid or unreadable `meta.yaml` files, and location conflicts where the
+  same relative entry path exists in both `Local` and `Cloud`. **Rescan** rebuilds the index from
   `meta.yaml` files in the background and polls `/partials/admin` via HTMX while
   running. A failed scan or missing archive root keeps the existing index.
 - **Devices** lists the distinct `target_device` values from indexed entries with their
@@ -394,10 +406,15 @@ Open `/admin` for operational status and maintenance:
 
 ## Archive
 
-Open `/archive` for the indexed catalog overview. It groups indexed entries by top-level
-group and platform with entry counts and accumulated size, and lists entries with title,
-device badge (when set), guide badge, path, size, tags and notes (50 per page with
-Previous/Next controls). Clicking a group card filters the listing to that group with an
+Open `/archive` for the indexed catalog overview merging `Local` and `Cloud`. It groups
+indexed entries by top-level group and platform with entry counts and accumulated size,
+and lists entries with title, location badge, conflict badge when the same path exists in
+both roots, device badge (when set), guide badge, path, size, tags and notes (50 per page
+with Previous/Next controls). The entry list offers an **All / Local / Cloud** location
+filter. Opening an entry shows its location and, when both roots are configured, a
+**Move to Cloud** or **Move to Local** action that atomically moves the entry folder on
+the same filesystem; existing target entries are never overwritten, and conflicts are
+reported without moving anything. Clicking a group card filters the listing to that group with an
 **All entries** reset link. Opening an entry from a filtered archive keeps that view in
 the entry's **Back to results** link, including the highlighted platform anchor or
 entries-section anchor. Clicking a group name filters to the whole group; clicking a
@@ -479,7 +496,8 @@ in `/archive` and `/search` to review the selection before mirroring.
 
 The archive is mirrored manually to an exFAT USB drive on a Windows PC with
 `scripts/usb-mirror.ps1` and `scripts/usb-mirror.cmd` (PowerShell 5.1 and robocopy, no
-WSL, Bash or rsync).
+WSL, Bash or rsync). By default the mirror merges `Local` and `Cloud` (`-Overlay all`);
+use `-Overlay local` or `-Overlay cloud` to mirror only one root.
 
 ### Setup
 
@@ -499,8 +517,14 @@ WSL, Bash or rsync).
    parameters, for example:
 
 ```powershell
-.\usb-mirror.cmd -Drive E -UsbOnly -Apply
+.\usb-mirror.cmd -Drive E -Overlay all -UsbOnly -Apply
 ```
+
+`-Overlay all` (default) mirrors the union of `Local` and `Cloud`; an entry path that
+exists in both roots aborts with a conflict list instead of overwriting. `-Overlay local`
+and `-Overlay cloud` mirror one root only. The cloud path defaults to the sibling
+`Dropbox\RetroArchive` next to the local source (for example
+`..\Dropbox\RetroArchive`); pass `-CloudSource <path>` to override it.
 
 Without `-Drive`, the script queries only local fixed and removable drives with a
 server-side `DriveType` filter and lets you pick one by letter. It probes the marker
@@ -530,11 +554,17 @@ starter pauses at the end so messages and errors remain visible.
   reserved Windows device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`,
   `LPT1`-`LPT9`). The
   folder is created on the real run if missing, never during the dry-run.
+- `-Overlay all|local|cloud` selects the merged archive (default `all`) or one root.
+  `-CloudSource <path>` overrides the cloud root; its default is the sibling
+  `Dropbox\RetroArchive` of the local source. With `all`, `-Delete` mirrors the union of
+  entry folders from both roots and removes stale target entry folders that no longer
+  exist in either root (after preview and confirmation).
 - `-UsbOnly` copies only entry folders whose top-level `meta.yaml` contains `usb: true`
-  (simple text match, no YAML module). No matches prints a message, exits 0 and changes
-  nothing.
-- `-Drive <letter>`, `-Marker <name>`, `-Source <path>` and `-TargetFolder <name>`
-  configure drive, marker, source and target folder.
+  (simple text match, no YAML module), filtered across the selected roots. No matches
+  prints a message, exits 0 and changes nothing.
+- `-Drive <letter>`, `-Marker <name>`, `-Source <path>`, `-CloudSource <path>` and
+  `-TargetFolder <name>` configure drive, marker, local source, cloud source and target
+  folder.
 - Without `-Drive`, local drives are read from `Win32_LogicalDisk` with a server-side
   filter for `DriveType` 2 and 3 only and shown with letter, volume name, filesystem,
   size, free space and marker status. `DriveType` 4 network drives, `$env:SystemDrive`

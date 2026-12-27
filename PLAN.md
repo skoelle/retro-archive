@@ -132,6 +132,11 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   Device installations: new top-level group `12_Device_Installations` and kind
   `device_installation` with `<target_device>` as level-2 folder, required explicit
   target device, platform edit staying in place and target-device edit relocating.
+  Local/Cloud overlay: optional `ARCHIVE_CLOUD_ROOT` merged with `ARCHIVE_ROOT` as one
+  catalog (schema v11 locations, conflict marking, location filters/badges), atomic
+  entry moves between locations, destination selection for inbound/download
+  categorization, location-aware backfill/device merge, admin root/conflict overview,
+  and USB mirror `-Overlay all|local|cloud` (default merged) with `-CloudSource`.
 - **Next:** Phase 4 migration (deferred until the PCs are booted).
 
 ## Phases
@@ -143,7 +148,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Phase 3, USB mirror:** Windows PowerShell/robocopy script under `scripts/` with `.cmd` starter, copied to `<ARCHIVE_ROOT>\_tools\`, manual one-shot dry-run and apply, marker/source checks, `-Delete` preview, `-UsbOnly`; UI button later.
 - **Phase 4, migration:** copy existing collections from the PCs into `_inbound/`, then `importer.py` driven by `migration-plan.csv`, large collections first, dry-run by default.
 - **Later:** mail poller, cancel/retry, file-level metadata, ROM dedup, MiSTer views, backups,
-  optional Dropbox integration (parallel overlay or whole areas; not now), dedicated MiSTer
+  optional future move of `_tools`/`_logos` into the cloud root, dedicated MiSTer
   working-folder concept (writable copy outside the archive).
 
 ## Rules for the agent
@@ -252,11 +257,12 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **Finished download jobs are reversibly hidden instead of deleted, and active progress shows per-URL context.** Reason: `done` rows are still needed for duplicate detection and Inbound source linkage, so cleanup only sets `jobs.hidden_at` (schema v10) while files and duplicate semantics stay untouched. `Hide finished` skips jobs whose categorization is still pending, Show hidden/Restore makes hiding reversible, and exposing per-URL `items` in the UI shows the active URL and done count for multi-URL jobs alongside a native progress bar.
 - **USB mirror marking is a dedicated explicit toggle and a three-state filter.** Reason: `usb` is an exception flag for the manual USB mirror, so users need one-click Add/Remove without opening the full metadata form, and reviewing the selection needs All / Marked / Not marked in both search and archive. `set_entry_usb()` writes only that flag under the entry lock, preserves unknown keys and refreshes the index; list toggles re-render the current partial so filters and pagination stay in place, while archive group overview counts remain global.
 - **Entry contents filter and sort in memory on the cached scan; downloads serve any safe file as attachment.** Reason: large folders need quick name lookup and ordering without stat-ing thousands of files over NFS, so filtering/sorting never triggers a rescan and only the visible page is stat-ed. Media keeps its allowlisted inline playback via `/archive/file`, while every other regular non-hidden file can be retrieved via `/archive/download` with attachment disposition instead of exposing it inline.
+- **Local and Cloud archive roots are merged in the app; entry moves between them are atomic renames.** Reason: users want to choose which entries live in the synced cloud folder (for example Dropbox) and which stay local without splitting the catalog. Both roots share the same filesystem, so `os.rename` moves an entry folder atomically without copying or deleting data. The index distinguishes `(location, path)` and marks identical paths in both roots as conflicts instead of silently picking one; inbound/tools/logos stay local for now.
 - **USB mirror copies data and timestamps but not source attributes (`/COPY:DT`).** Reason: SMB sources can expose sparse, offline or compressed flags that exFAT cannot represent, so robocopy failed with error 87 while changing attributes even though the file data had been copied. Timestamps still help incremental runs; archive files do not depend on Windows attributes on the USB disk.
 - **Complete device installations get their own group `12_Device_Installations` and kind `device_installation`.** Reason: emulator/tool installations with their game or data files (for example a macOS FS-UAE or MAME setup) are more than a device image but not a standalone game collection, so they belong under `<group>/<target_device>/<entry>` with an explicit required `target_device` and the emulated `platform` in metadata. Keeping the target device as level-2 folder makes installations easy to find without mixing them into `11_Device_Images`; category validation requires kind/group pairing and a safe target-device folder, platform edits stay in place while target-device changes relocate the entry.
 
 ## Open points
 
 1. Deferred special backlog (later): audit existing `02_Games/DOS_WIN` entries for modern Windows content (for example `Transformers Devastation`, `Fan Games`); canonical naming is documented in SPEC section 4 (`DOS_WIN` retro through Windows 98, `Windows` modern, `Atari ST`, `GameCube_Wii`) and no platform-folder rename is planned.
-2. Planned future feature, not now: optional Dropbox integration to include Dropbox content in the archive. Two possible designs are under consideration: a parallel overlay filesystem/mount that presents local archive storage and selected Dropbox areas as one tree (partly local, partly Dropbox), or explicit import/mount of whole Dropbox areas. Mark Dropbox as a future archive source; do not migrate, delete or restructure Dropbox content until this feature is designed and explicitly approved.
+2. Future optional improvement: consider moving `_tools` and `_logos` into the cloud root so helper scripts and logos are backed up there too; they remain local-only for now. Group/platform moves between Local and Cloud are deliberately out of scope; entries move individually.
 3. Planned future feature, not now: dedicated MiSTer working folder. The MiSTer AO486 core must work on a writable copy outside the archive because it modifies VHDs, boot/floppy images and saves at runtime; archive content stays immutable. Design how selected archive entries are provisioned to a separate working folder, kept in sync or refreshed, and never modified in the archive itself before pointing MiSTer at archive content.

@@ -18,6 +18,9 @@ def test_powershell_script_header_and_parameters():
     assert "# Licensed under the MIT License" in PS1
     for parameter in (
         "[string]$Source = ''",
+        "[string]$CloudSource = ''",
+        "[ValidateSet('all', 'local', 'cloud')]",
+        "[string]$Overlay = 'all'",
         "[string]$Drive = ''",
         "[string]$Marker = '.retro-archive-usb'",
         "[string]$TargetFolder = 'RetroArchive'",
@@ -289,7 +292,9 @@ def test_drive_prompt_preselects_single_marker_drive():
 
 def test_archive_scan_is_computed_once_and_reused():
     assert PS1.count("Get-ArchiveEntries -RootPath $Source") == 1
-    assert "$allEntries = @(Get-ArchiveEntries -RootPath $Source)" in PS1
+    assert "$localEntries = @(Get-ArchiveEntries -RootPath $Source -Location 'local')" in PS1
+    assert "$cloudEntries = @(Get-ArchiveEntries -RootPath $CloudSource -Location 'cloud')" in PS1
+    assert "$allEntries = @($localEntries + $cloudEntries)" in PS1
     for name in (
         "Test-SourceLooksPopulated",
         "Test-DeleteSourceSafe",
@@ -335,6 +340,8 @@ def test_readme_documents_usb_mirror_parameters_and_checklist():
         "-Drive",
         "-Marker",
         "-Source",
+        "-CloudSource",
+        "-Overlay",
         "-TargetFolder",
         "RetroArchive",
         "reserved Windows",
@@ -347,6 +354,8 @@ def test_readme_documents_usb_mirror_parameters_and_checklist():
         "Manual Windows test checklist",
         "`usb: true`",
         "Create it? (y/N)",
+        "-Overlay all",
+        "Dropbox\\RetroArchive",
     ):
         assert token in README
 
@@ -364,9 +373,26 @@ def test_spec_and_plan_document_usb_target_folder_and_drive_list():
         "v0.15",
         "v0.22",
         "Create it? (y/N)",
+        "-Overlay all|local|cloud",
+        "-CloudSource",
+        "ARCHIVE_CLOUD_ROOT",
     ):
         assert token in SPEC
     assert "-TargetFolder" in PLAN
     assert "Win32_LogicalDisk" in PLAN
     assert "USB mirror target folder and drive selection" in PLAN
     assert "v0.22" in PLAN
+
+
+def test_overlay_modes_merge_roots_and_abort_on_conflicts():
+    assert "function Assert-CloudSource" in PS1
+    assert "function Assert-NoEntryConflicts" in PS1
+    assert "Entry path exists in both Local and Cloud" in PS1
+    assert "$Overlay = $Overlay.Trim().ToLowerInvariant()" in PS1
+    assert "$includeLocal = ($Overlay -eq 'all' -or $Overlay -eq 'local')" in PS1
+    assert "$includeCloud = ($Overlay -eq 'all' -or $Overlay -eq 'cloud')" in PS1
+    assert "Join-Path $sourceParent 'Dropbox\\RetroArchive'" in PS1
+    assert "Assert-TargetDisjoint -SourcePath $CloudSource -TargetPath $TargetRoot" in PS1
+    assert "Get-StaleTargetEntries" in PS1
+    assert "Remove-StaleTargetEntries" in PS1
+    assert "Overlay mode: $Overlay" in PS1

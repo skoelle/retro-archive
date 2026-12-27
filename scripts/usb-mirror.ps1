@@ -12,6 +12,9 @@ script. The default mode is a robocopy /L dry-run with an Apply? (y/N) prompt.
 [CmdletBinding()]
 param(
     [string]$Source = '',
+    [string]$CloudSource = '',
+    [ValidateSet('all', 'local', 'cloud')]
+    [string]$Overlay = 'all',
     [string]$Drive = '',
     [string]$Marker = '.retro-archive-usb',
     [string]$TargetFolder = 'RetroArchive',
@@ -68,7 +71,7 @@ function Test-MetaUsbTrue {
 }
 
 function Get-ArchiveEntries {
-    param([string]$RootPath)
+    param([string]$RootPath, [string]$Location = 'local')
     $results = New-Object System.Collections.Generic.List[object]
     $pending = New-Object System.Collections.Generic.Stack[string]
     $pending.Push($RootPath)
@@ -96,6 +99,7 @@ function Get-ArchiveEntries {
                     $results.Add([pscustomobject]@{
                         FullName = $childPath
                         RelativePath = Get-RelativePath -RootPath $RootPath -PathValue $childPath
+                        Location = $Location
                         Usb = Test-MetaUsbTrue -MetaPath $metaPath
                     })
                     continue
@@ -323,6 +327,79 @@ function Normalize-DriveRoot {
         throw "Drive must be a single drive letter such as E or E: (got '$DriveValue')."
     }
     return ($value.ToUpperInvariant() + ':\')
+}
+
+function Assert-CloudSource {
+    param([string]$LocalSourcePath, [string]$CloudSourcePath, [bool]$Required)
+    $cloudExists = Test-Path -LiteralPath $CloudSourcePath -PathType Container
+    if (-not $cloudExists) {
+        if ($Required) {
+            throw "Cloud source is not available: $CloudSourcePath. Pass -CloudSource <path> or use -Overlay local."
+        }
+        return $false
+    }
+    $localFull = Get-NormalizedDirectoryPath -PathValue $LocalSourcePath
+    $cloudFull = Get-NormalizedDirectoryPath -PathValue $CloudSourcePath
+    if ($localFull -ieq $cloudFull) {
+        throw 'Local and cloud source must be different directories.'
+    }
+    $localPrefix = $localFull.TrimEnd('\') + '\'
+    $cloudPrefix = $cloudFull.TrimEnd('\') + '\'
+    if ($localFull.StartsWith($cloudPrefix, [System.StringComparison]::OrdinalIgnoreCase) -or
+        $cloudFull.StartsWith($localPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Local and cloud source paths must not overlap.'
+    }
+    return $true
+}
+
+function Assert-NoEntryConflicts {
+    param([object[]]$Entries)
+    $duplicates = @($Entries | Group-Object -Property RelativePath | Where-Object { $_.Count -gt 1 })
+    if ($duplicates.Count -gt 0) {
+        $paths = @($duplicates | ForEach-Object { $_.Name } | Sort-Object)
+        throw ("Entry path exists in both Local and Cloud; resolve conflicts before mirroring: " + ($paths -join ', '))
+    }
+}
+
+function Get-StaleTargetEntries {
+    param([string]$TargetRootValue, [string[]]$SelectedRelativePaths)
+    if (-not (Test-Path -LiteralPath $TargetRootValue -PathType Container)) {
+        return @()
+    }
+    $selected = @($SelectedRelativePaths)
+    $targetEntries = @(Get-ArchiveEntries -RootPath $TargetRootValue -Location 'target')
+    return @($targetEntries | Where-Object { $selected -notcontains $_.RelativePath })
+}
+
+function Show-StaleTargetEntries {
+    param([object[]]$StaleEntries)
+    if ($StaleEntries.Count -eq 0) {
+        return
+    }
+    Write-Host 'Stale target entries that would be removed with -Delete:'
+    foreach ($entry in $StaleEntries) {
+        Write-Host ("  " + $entry.RelativePath)
+    }
+}
+
+function Remove-StaleTargetEntries {
+    param([string]$TargetRootValue, [object[]]$StaleEntries)
+    foreach ($entry in $StaleEntries) {
+        $relative = Get-RelativePath -RootPath $TargetRootValue -PathValue $entry.FullName
+        if ([string]::IsNullOrWhiteSpace($relative)) {
+            continue
+        }
+        $item = Get-Item -LiteralPath $entry.FullName -ErrorAction SilentlyContinue
+        if ($null -eq $item) {
+            continue
+        }
+        if (Test-IsReparsePoint $item) {
+            Write-Warning "Skipping reparse point while removing stale entry: $($entry.RelativePath)"
+            continue
+        }
+        Write-Host ("Removing stale target entry: " + $relative)
+        Remove-Item -LiteralPath $entry.FullName -Recurse -Force
+    }
 }
 
 function Format-SizeGB {
@@ -553,6 +630,20 @@ if ($Source.Length -gt 3) {
     $Source = $Source.TrimEnd('\')
 }
 
+$Overlay = $Overlay.Trim().ToLowerInvariant()
+$includeLocal = ($Overlay -eq 'all' -or $Overlay -eq 'local')
+$includeCloud = ($Overlay -eq 'all' -or $Overlay -eq 'cloud')
+if ([string]::IsNullOrWhiteSpace($CloudSource)) {
+    $sourceParent = Split-Path -Parent $Source
+    $CloudSource = Join-Path $sourceParent 'Dropbox\RetroArchive'
+}
+$CloudSource = [System.IO.Path]::GetFullPath($CloudSource)
+if ($CloudSource.Length -gt 3) {
+    $CloudSource = $CloudSource.TrimEnd('\')
+}
+$cloudAvailable = Assert-CloudSource -LocalSourcePath $Source -CloudSourcePath $CloudSource `
+    -Required $includeCloud
+
 if ([string]::IsNullOrWhiteSpace($Marker)) {
     throw 'Marker name must not be empty.'
 }
@@ -598,17 +689,41 @@ if (-not (Test-Path -LiteralPath $DriveRoot -PathType Container)) {
 }
 $TargetRoot = Join-Path $DriveRoot $TargetFolder
 Assert-TargetDisjoint -SourcePath $Source -TargetPath $TargetRoot
+if ($includeCloud) {
+    Assert-TargetDisjoint -SourcePath $CloudSource -TargetPath $TargetRoot
+}
 
-$allEntries = @(Get-ArchiveEntries -RootPath $Source)
+$localEntries = @()
+if ($includeLocal) {
+    $localEntries = @(Get-ArchiveEntries -RootPath $Source -Location 'local')
+}
+$cloudEntries = @()
+if ($includeCloud) {
+    $cloudEntries = @(Get-ArchiveEntries -RootPath $CloudSource -Location 'cloud')
+}
+$allEntries = @($localEntries + $cloudEntries)
+if ($includeLocal -and $includeCloud) {
+    Assert-NoEntryConflicts -Entries $allEntries
+}
 $hasEntries = $allEntries.Count -gt 0
 $sourcePopulated = Test-SourceLooksPopulated -SourcePath $Source -HasEntries $hasEntries
+if ($includeCloud -and $cloudEntries.Count -gt 0) {
+    $sourcePopulated = $true
+}
 $deleteSourceSafe = $false
 if ($Delete) {
-    $deleteSourceSafe = Test-DeleteSourceSafe -SourcePath $Source -HasEntries $hasEntries
+    if ($includeLocal) {
+        $deleteSourceSafe = Test-DeleteSourceSafe -SourcePath $Source -HasEntries $hasEntries
+    } else {
+        $deleteSourceSafe = $hasEntries
+    }
 }
 
 Assert-SafeSourceAndDrive -SourcePath $Source -DriveRootValue $DriveRoot `
     -SourcePopulated $sourcePopulated
+if ($includeCloud -and -not $cloudAvailable) {
+    throw "Cloud source is not available: $CloudSource"
+}
 if ($Delete -and -not $deleteSourceSafe) {
     throw '-Delete refused: source looks empty (no meta.yaml entries and an empty _inbound folder).'
 }
@@ -617,8 +732,16 @@ Assert-SafeToWrite -SourcePath $Source -DriveRootValue $DriveRoot `
     -MarkerName $Marker -SourcePopulated $sourcePopulated
 
 $archiveRootExcludes = @(Get-ArchiveRootExcludes -SourceRoot $Source)
+$cloudRootExcludes = @()
+if ($includeCloud) {
+    $cloudRootExcludes = @(Get-ArchiveRootExcludes -SourceRoot $CloudSource)
+}
+if ($Overlay -eq 'cloud') {
+    $archiveRootExcludes = $cloudRootExcludes
+}
 $driveRootExcludes = @(Get-DriveRootExcludes -DriveRootValue $DriveRoot)
 $alwaysExcludes = @('@eaDir')
+$staleTargetEntries = @()
 
 if ($UsbOnly) {
     $selectedEntries = @($allEntries | Where-Object { $_.Usb -eq $true })
@@ -635,14 +758,45 @@ if ($UsbOnly) {
             DirectoryExcludes = @($alwaysExcludes + $driveRootExcludes)
         }
     }
+} elseif ($Overlay -eq 'all' -and -not $Delete) {
+    $jobs = @()
+    if ($includeLocal) {
+        $jobs += [pscustomobject]@{
+            Source = $Source
+            Destination = $TargetRoot
+            DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes + $alwaysExcludes)
+        }
+    }
+    if ($includeCloud) {
+        $jobs += [pscustomobject]@{
+            Source = $CloudSource
+            Destination = $TargetRoot
+            DirectoryExcludes = @($cloudRootExcludes + $driveRootExcludes + $alwaysExcludes)
+        }
+    }
+} elseif ($Overlay -eq 'all' -and $Delete -and -not $UsbOnly) {
+    $jobs = @()
+    foreach ($entry in $allEntries) {
+        $destination = Join-Path $TargetRoot $entry.RelativePath
+        $jobs += [pscustomobject]@{
+            Source = $entry.FullName
+            Destination = $destination
+            DirectoryExcludes = @($alwaysExcludes + $driveRootExcludes)
+        }
+    }
+    $selectedRelativePaths = @($allEntries | ForEach-Object { $_.RelativePath })
+    $staleTargetEntries = @(Get-StaleTargetEntries -TargetRootValue $TargetRoot `
+        -SelectedRelativePaths $selectedRelativePaths)
 } else {
+    $primarySource = if ($Overlay -eq 'cloud') { $CloudSource } else { $Source }
     $jobs = @([pscustomobject]@{
-        Source = $Source
+        Source = $primarySource
         Destination = $TargetRoot
         DirectoryExcludes = @($archiveRootExcludes + $driveRootExcludes + $alwaysExcludes)
     })
 }
 
+Write-Host ("Overlay mode: $Overlay")
 Write-Host 'Dry-run preview (robocopy /L):'
 Invoke-MirrorPreview -Jobs $jobs -SourceRoot $Source -SourcePopulated $sourcePopulated `
     -DriveRootValue $DriveRoot -MarkerName $Marker -MirrorMode $false
@@ -659,6 +813,7 @@ if ($Delete) {
     Write-Host 'Delete preview (robocopy /MIR /L):'
     Invoke-MirrorPreview -Jobs $jobs -SourceRoot $Source -SourcePopulated $sourcePopulated `
         -DriveRootValue $DriveRoot -MarkerName $Marker -MirrorMode $true
+    Show-StaleTargetEntries -StaleEntries $staleTargetEntries
     $answer = (Read-Host 'Delete extraneous files on the USB drive? (y/N)').Trim().ToLowerInvariant()
     if ($answer -ne 'y') {
         Write-Host 'Aborted; nothing was deleted or written.'
@@ -672,6 +827,9 @@ $success = Invoke-MirrorApply -Jobs $jobs -SourceRoot $Source -SourcePopulated $
 if (-not $success) {
     Write-Host 'Mirror finished with robocopy errors.'
     exit 1
+}
+if ($Delete -and $staleTargetEntries.Count -gt 0) {
+    Remove-StaleTargetEntries -TargetRootValue $TargetRoot -StaleEntries $staleTargetEntries
 }
 Write-Host 'Mirror finished successfully.'
 exit 0
