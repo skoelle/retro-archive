@@ -290,6 +290,7 @@ The `/admin` page also contains operational status and controls:
 
 ## 15. Changelog
 
+- v0.98: the landing page job list uses the same progress enrichment as the jobs partials (`queue_position`, `download_speed`, `eta_seconds`), and ETA rendering tolerates a missing `eta_seconds`, fixing a 500 error on `/` while a download is running.
 - v0.97: location switch on archive and search cards with HTMX list refresh and inline error bubbles, plus the `over_15gb` quick filter (`size_bytes > 15 GiB`) in search and archive including group counts, chips, pagination and hidden flag state.
 - v0.96: compact entry actions: USB toggles read `USB ✓` / `USB ✕` with the action in `title`/`aria-label`, the Local/Cloud switch is a compact status button (`Local ⇄` / `Cloud ⇄`) with inline two-step confirmation on entry and edit pages, edit moves redirect back to `/archive/edit` at the new location, and **Edit metadata** is shortened to **Edit**.
 - v0.95: keep the downloads page stable during 5-second job polling and job actions: unchanged list responses are not swapped, and the job list scroll position plus open multi-URL detail lists are preserved across poll updates and whole-panel swaps.

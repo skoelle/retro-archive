@@ -880,6 +880,32 @@ def _validation_message(exc: ValidationError) -> str:
     return f"{location}: {message}" if location else message
 
 
+def _jobs_with_progress(queue: JobQueue, show_hidden: bool) -> list[dict[str, Any]]:
+    jobs = queue.list_jobs(only_hidden=show_hidden)
+    positions = queue.queued_positions() if not show_hidden else {}
+    for job in jobs:
+        job["queue_position"] = (
+            positions.get(job["id"]) if job["status"] == "queued" else None
+        )
+        speed = 0
+        if job["status"] == "running":
+            speed = sum(
+                int(item.get("download_speed") or 0)
+                for item in job.get("items") or []
+                if item.get("status") == "running"
+            )
+        total = int(job.get("total_bytes") or 0)
+        completed = int(job.get("completed_bytes") or 0)
+        remaining = max(total - completed, 0)
+        job["download_speed"] = speed
+        job["eta_seconds"] = (
+            int(remaining / speed)
+            if job["status"] == "running" and speed > 0 and total > 0 and remaining > 0
+            else None
+        )
+    return jobs
+
+
 def _index_context(
     request: Request,
     *,
@@ -891,7 +917,7 @@ def _index_context(
     duplicate_force: bool = False,
 ) -> dict[str, object]:
     cfg = request.app.state.settings
-    jobs = request.app.state.queue.list_jobs(only_hidden=show_hidden)
+    jobs = _jobs_with_progress(request.app.state.queue, show_hidden)
     if queued > 0:
         queued_job = next((job for job in jobs if job["id"] == queued), None)
         if queued_job is not None and queued_job["category_status"] == "pending":
@@ -920,31 +946,9 @@ def _index_context(
 
 
 def _jobs_context(queue: JobQueue, show_hidden: bool) -> dict[str, object]:
-    jobs = queue.list_jobs(only_hidden=show_hidden)
-    positions = queue.queued_positions() if not show_hidden else {}
-    for job in jobs:
-        job["queue_position"] = (
-            positions.get(job["id"]) if job["status"] == "queued" else None
-        )
-        speed = 0
-        if job["status"] == "running":
-            speed = sum(
-                int(item.get("download_speed") or 0)
-                for item in job.get("items") or []
-                if item.get("status") == "running"
-            )
-        total = int(job.get("total_bytes") or 0)
-        completed = int(job.get("completed_bytes") or 0)
-        remaining = max(total - completed, 0)
-        job["download_speed"] = speed
-        job["eta_seconds"] = (
-            int(remaining / speed)
-            if job["status"] == "running" and speed > 0 and total > 0 and remaining > 0
-            else None
-        )
     return {
         "title": "Retro Archive",
-        "jobs": jobs,
+        "jobs": _jobs_with_progress(queue, show_hidden),
         "show_hidden": show_hidden,
     }
 

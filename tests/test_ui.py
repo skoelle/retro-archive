@@ -279,6 +279,12 @@ def test_jobs_partial_shows_queue_positions_and_speed_eta(client):
     assert "ETA 8s" in page.text
     assert first["id"] != second["id"]
 
+    index = client.get("/")
+    assert index.status_code == 200
+    assert "Queue position 1" in index.text
+    assert "100 B/s" in index.text
+    assert "ETA 8s" in index.text
+
 
 def test_job_title_is_escaped(client):
     client.app.state.queue.enqueue("https://example.org/x.zip", title="<script>alert(1)</script>")

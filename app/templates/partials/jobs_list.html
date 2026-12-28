@@ -144,7 +144,7 @@
       {% if job.status == "running" and job.download_speed %}
       <span class="job-speed">{{ job.download_speed | human_bytes }}/s</span>
       {% endif %}
-      {% if job.status == "running" and job.eta_seconds is not none %}
+      {% if job.status == "running" and job.get("eta_seconds") is not none %}
       <span class="job-eta">ETA {{ job.eta_seconds | human_eta }}</span>
       {% endif %}
       <span title="{{ job.created_at }}">added {{ job.created_at | human_age }}</span>
