@@ -315,6 +315,8 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 
 - **Phase 3 polishes the download and entry workflow.** Reason: multi-URL jobs hid their per-URL state, queued jobs gave no order, running progress lacked speed/ETA, duplicate finished downloads required manually ticking the force checkbox, and entry navigation/copying/dates were awkward. Job cards now expand per-URL lists, show worker queue position and aria2 speed/ETA (kept in item JSON, no schema change), duplicate done jobs render a direct **Download again** form, entry pages add copy buttons, previous/next links in the same group/platform, guide version counts, and formatted dates with raw values kept in `datetime`.
 
+- **Entry actions are compact status buttons and location moves always confirm.** Reason: long action labels cluttered cards and moving between Local and Cloud had no confirmation on the edit page. USB toggles now read `USB ✓` / `USB ✕` with the action in `title`/`aria-label`, and entry/edit pages show a `Local ⇄` / `Cloud ⇄` status switch whose first click reveals an inline `Move to …? [Move] [Cancel]` step; edit moves warn about unsaved changes and redirect back to the edit page at the new location. **Edit metadata** is shortened to **Edit**.
+
 ## Open
 
 1. **Mail ingest — not started (stub only).** `app/mailpoll.py` contains only a module docstring; the optional IMAP fallback is not wired into the app.

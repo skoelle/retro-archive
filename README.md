@@ -470,9 +470,10 @@ and lists entries with title, location badge, conflict badge when the same path 
 both roots, device badge (when set), guide badge, path, size, tags and notes (50 per page
 with Previous/Next controls). The entry list offers an **All / Local / Cloud** location
 filter. Opening an entry shows its location and, when both roots are configured, a
-**Move to Cloud** or **Move to Local** action that atomically moves the entry folder on
-the same filesystem inside the same container mount; existing target entries are never
-overwritten, and conflicts are reported without moving anything. Clicking a group card filters the listing to that group with an
+compact `Local ⇄` / `Cloud ⇄` switch button that asks for inline confirmation before
+atomically moving the entry folder on the same filesystem inside the same container
+mount; existing target entries are never overwritten, and conflicts are reported without
+moving anything. Clicking a group card filters the listing to that group with an
 **All entries** reset link. Opening an entry from a filtered archive keeps that view in
 the entry's **Back to results** link, including the highlighted platform anchor or
 entries-section anchor. Clicking a group name filters to the whole group; clicking a
@@ -481,7 +482,7 @@ and entry list, and jumps directly to its heading (including the correct later p
 large groups). The highlight stays active through pagination and can be
 removed with **Clear highlight** while keeping the group, or together with the group via
 **All entries**. Clicking an entry opens its detail page with metadata, the contents
-browser and the getting started guide; **Edit metadata** remains its own action.
+browser and the getting started guide; **Edit** remains its own action.
 
 The entry **Contents** section is a read-only browser of the entry folder: directories
 are navigable with breadcrumbs, files show sizes, and only `.DS_Store`, `@eaDir`,
@@ -527,15 +528,17 @@ The archive page focuses on browsing and group filters. Index **Rescan** and dev
 backfill live under **Admin** (`/admin`). Group filters stay active through pagination
 and HTMX polling.
 
-## Edit metadata
+## Edit
 
-Opening **Edit metadata** from an entry keeps its validated search/filtered-archive
+Opening **Edit** from an entry keeps its validated search/filtered-archive
 `return_to` context. Cancel returns to the entry page with that context, and a successful
 save opens the updated entry with **Entry updated.** and the same **Back to results**
 link, even when the folder moved.
 
-Each entry has an **Edit metadata** link (also on `/archive/entry`) to
-`/archive/edit?path=...`.
+Each entry has an **Edit** link (also on `/archive/entry`) to
+`/archive/edit?path=...`. When both Local and Cloud are configured, the page also shows
+the `Local ⇄` / `Cloud ⇄` switch; moving asks for inline confirmation, warns that
+unsaved form changes will be lost, and reopens the edit page in the new location.
 The form is grouped into Core metadata, Organization and Options sections; kind and
 packaging show readable labels, and target device is marked required for
 device-installation entries. It edits `title`, `kind`, `platform`, `packaging`,
@@ -556,9 +559,9 @@ case-insensitively; there is no bulk rename tool for existing platform folders.
 ## USB mirror (Windows)
 
 Entries are included in the mirror by default. Exclude one directly from `/archive`,
-`/search` or `/archive/entry` with **Exclude from USB** / **Include in USB** (this
+`/search` or `/archive/entry` with the compact `USB ✓` / `USB ✕` toggle button (this
 writes only the `no_usb` flag in `meta.yaml` and updates the index immediately); the
-same flag remains editable under **Edit metadata** as **Exclude from USB mirror**. Use
+same flag remains editable under **Edit** as **Exclude from USB mirror**. Use
 the **USB mirror** filter **All** / **Included** / **Excluded** in `/archive` and
 `/search` to review exclusions before mirroring.
 

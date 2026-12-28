@@ -107,7 +107,9 @@ def test_cloud_entry_links_contents_media_and_move(overlay_client):
     assert "Cloud Vision" in page.text
     assert "Location</dt>" in page.text and "<dd>Cloud" in page.text
     assert "location=cloud" in page.text
-    assert "Move to Local" in page.text
+    assert "Cloud ⇄" in page.text
+    assert "Move to Local?" in page.text
+    assert 'name="origin" value="entry"' in page.text
     assert "/archive/file?path=" in page.text and "location=cloud" in page.text
 
     media = client.get(f"/archive/file?path={path}&location=cloud&file=track.mp3")
@@ -145,6 +147,48 @@ def test_cloud_entry_links_contents_media_and_move(overlay_client):
     assert search.search_entries("Cloud Vision", location="cloud")["total"] == 0
     after = client.get(response.headers["location"])
     assert "Entry moved to Local." in after.text
+
+
+def test_edit_move_redirects_back_to_edit(overlay_client):
+    client, cfg, _cloud_folder, _fake = overlay_client
+    path = "01_Collections/Amiga/CloudVision"
+    response = client.post(
+        "/archive/move",
+        data={
+            "path": path,
+            "location": "cloud",
+            "target_location": "local",
+            "origin": "edit",
+            "return_to": "/search?q=Cloud",
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    assert response.headers["location"] == (
+        "/archive/edit?path=01_Collections%2FAmiga%2FCloudVision"
+        "&return_to=%2Fsearch%3Fq%3DCloud"
+    )
+    assert (cfg.archive_root / path).is_dir()
+    moved_page = client.get(response.headers["location"])
+    assert moved_page.status_code == 200
+    assert "Local ⇄" in moved_page.text
+    assert 'name="target_location" value="cloud"' in moved_page.text
+    assert '<input type="hidden" name="return_to" value="/search?q=Cloud">' in moved_page.text
+
+    conflict_path = "02_Games/Dreamcast/Shared"
+    error = client.post(
+        "/archive/move",
+        data={
+            "path": conflict_path,
+            "location": "local",
+            "target_location": "cloud",
+            "origin": "edit",
+        },
+    )
+    assert error.status_code == 400
+    assert "<h1>Edit</h1>" in error.text
+    assert "target already exists" in error.text
+    assert (cfg.archive_root / conflict_path).is_dir()
 
 
 def test_move_conflict_keeps_both_entries(overlay_client):
@@ -234,6 +278,10 @@ def test_edit_cloud_entry_preserves_location(overlay_client):
     assert edit.status_code == 200
     assert 'name="location" value="cloud"' in edit.text
     assert "location=cloud" in edit.text
+    assert "Cloud ⇄" in edit.text
+    assert 'name="origin" value="edit"' in edit.text
+    assert 'name="target_location" value="local"' in edit.text
+    assert "Unsaved changes in this form will be lost." in edit.text
     response = client.post(
         "/archive/edit",
         data={

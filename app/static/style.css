@@ -900,6 +900,34 @@ footer .build-info {
   margin: 0;
 }
 
+.location-switch-form {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+}
+
+.location-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.location-confirm[hidden] {
+  display: none;
+}
+
+.location-confirm-text {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.edit-location-switch {
+  margin-bottom: 0.85rem;
+}
+
 .archive-filter-bar {
   display: grid;
   gap: 0.5rem;

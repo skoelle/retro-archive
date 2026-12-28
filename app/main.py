@@ -634,6 +634,7 @@ def _edit_form_values(entry: dict[str, Any]) -> dict[str, Any]:
 
 
 def _edit_context(
+    cfg: Settings,
     entry: dict[str, Any] | None,
     form: dict[str, Any] | None,
     error: str | None = None,
@@ -656,7 +657,7 @@ def _edit_context(
         cancel_params["return_to"] = clean_return
     cancel_url = f"/archive/entry?{urlencode(cancel_params)}" if cancel_params else "/archive"
     return {
-        "title": "Edit metadata",
+        "title": "Edit",
         "entry": entry,
         "form": form,
         "error": error,
@@ -670,6 +671,7 @@ def _edit_context(
         "return_to": clean_return,
         "cancel_url": cancel_url,
         "location": clean_location,
+        "move_target": _move_target_for(cfg, clean_location),
     }
 
 
@@ -1798,17 +1800,50 @@ def create_app(
         path: str = Form(""),
         location: str = Form(LOCAL),
         target_location: str = Form(""),
+        origin: str = Form("entry"),
         return_to: str = Form(""),
     ):
         cfg = request.app.state.settings
         clean_return = _clean_return_to(return_to)
+        clean_origin = "edit" if origin == "edit" else "entry"
+
+        def edit_move_error(message: str, status: int, error_location: str):
+            entry = None
+            form = None
+            try:
+                error_root = root_for(cfg, error_location)
+                entry = load_entry(error_root, path, error_location)
+                form = _edit_form_values(entry)
+            except (LocationError, EntryNotFound, EntryValidationError):
+                entry = None
+            return templates.TemplateResponse(
+                request,
+                "archive_edit.html",
+                _edit_context(
+                    cfg,
+                    entry,
+                    form,
+                    message,
+                    device_options=search.list_devices(),
+                    return_to=clean_return,
+                    path=path,
+                    location=error_location,
+                ),
+                status_code=status,
+            )
+
+        source_location = LOCAL
         try:
             source_location = require_location(cfg, location)
         except LocationError as exc:
+            if clean_origin == "edit":
+                return edit_move_error(str(exc), 400, LOCAL)
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         try:
             moved_entry = move_entry(cfg, source_location, path, target_location)
         except EntryNotFound as exc:
+            if clean_origin == "edit":
+                return edit_move_error(str(exc), 404, source_location)
             context, status = await _entry_detail_context(
                 cfg,
                 path,
@@ -1821,6 +1856,8 @@ def create_app(
                 request, "archive_entry.html", context, status_code=status
             )
         except EntryValidationError as exc:
+            if clean_origin == "edit":
+                return edit_move_error(str(exc), 400, source_location)
             context, status = await _entry_detail_context(
                 cfg,
                 path,
@@ -1834,6 +1871,17 @@ def create_app(
                 "archive_entry.html",
                 context,
                 status_code=status if status != 200 else 400,
+            )
+        if clean_origin == "edit":
+            edit_params: list[tuple[str, str]] = [
+                ("path", str(moved_entry["path"])),
+            ]
+            if str(moved_entry["location"]) != LOCAL:
+                edit_params.append(("location", str(moved_entry["location"])))
+            if clean_return:
+                edit_params.append(("return_to", clean_return))
+            return RedirectResponse(
+                f"/archive/edit?{urlencode(edit_params)}", status_code=303
             )
         redirect_params: list[tuple[str, str]] = [
             ("path", str(moved_entry["path"])),
@@ -2068,6 +2116,7 @@ def create_app(
                 request,
                 "archive_edit.html",
                 _edit_context(
+                    cfg,
                     None,
                     None,
                     str(exc),
@@ -2085,6 +2134,7 @@ def create_app(
                 request,
                 "archive_edit.html",
                 _edit_context(
+                    cfg,
                     None,
                     None,
                     str(exc),
@@ -2100,6 +2150,7 @@ def create_app(
                 request,
                 "archive_edit.html",
                 _edit_context(
+                    cfg,
                     None,
                     None,
                     str(exc),
@@ -2114,6 +2165,7 @@ def create_app(
             request,
             "archive_edit.html",
             _edit_context(
+                cfg,
                 entry,
                 _edit_form_values(entry),
                 device_options=search.list_devices(),
@@ -2163,6 +2215,7 @@ def create_app(
                 request,
                 "archive_edit.html",
                 _edit_context(
+                    cfg,
                     None,
                     form,
                     str(exc),
@@ -2198,6 +2251,7 @@ def create_app(
                 request,
                 "archive_edit.html",
                 _edit_context(
+                    cfg,
                     entry,
                     form,
                     str(exc),
@@ -2217,6 +2271,7 @@ def create_app(
                 request,
                 "archive_edit.html",
                 _edit_context(
+                    cfg,
                     entry,
                     form,
                     str(exc),

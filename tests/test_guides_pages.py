@@ -53,7 +53,7 @@ def test_entry_detail_shows_metadata_and_guide_form(guide_client):
     assert 'action="/archive/guide/fetch"' in page.text
     assert 'name="guide_url"' not in page.text
     assert "Paste guide text manually" in page.text
-    assert "Edit metadata" in page.text
+    assert ">Edit</a>" in page.text
 
 
 def test_guide_fetch_previews_without_writing(guide_client):

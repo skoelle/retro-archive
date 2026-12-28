@@ -2,7 +2,7 @@
 
 {% block content %}
 <section class="intro">
-  <h1>Edit metadata</h1>
+  <h1>Edit</h1>
   {% if entry %}
   <p>{{ entry.folder_name }} &middot; {{ entry.path }} &middot; {{ entry.location | location_label }}</p>
   {% endif %}
@@ -10,6 +10,14 @@
 
 {% if error %}
 <p class="flash error" role="alert">{{ error }}</p>
+{% endif %}
+
+{% if entry and move_target %}
+<div class="edit-location-switch">
+  {% set origin = "edit" %}
+  {% set warn_unsaved = true %}
+  {% include "partials/location_switch.html" %}
+</div>
 {% endif %}
 
 {% if form %}

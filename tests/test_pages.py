@@ -1121,14 +1121,14 @@ def test_archive_edit_page_prefills_and_links(sample_client):
     client, _cfg, _fake = sample_client
     archive = client.get("/archive")
     assert "/archive/edit?path=" in archive.text
-    assert "Edit metadata" in archive.text
+    assert ">Edit</a>" in archive.text
     assert '<span class="badge no-usb-flag">No USB</span>' in archive.text
 
     path = "01_Collections/Amiga/AmigaVision"
     r = client.get(f"/archive/edit?path={path}")
     assert r.status_code == 200
     assert '<html lang="en">' in r.text
-    assert "Edit metadata" in r.text
+    assert "<h1>Edit</h1>" in r.text
     assert 'name="path" value="01_Collections/Amiga/AmigaVision"' in r.text
     assert 'name="title" value="AmigaVision 2024"' in r.text
     assert 'name="platform" value="Amiga"' in r.text
@@ -1777,7 +1777,8 @@ def test_usb_toggle_from_entry_page(sample_client):
     page = client.get("/archive/entry", params={"path": path})
     assert page.status_code == 200
     assert 'action="/archive/usb"' in page.text
-    assert "Include in USB" in page.text
+    assert "USB ✕" in page.text
+    assert 'title="Include in USB mirror"' in page.text
     assert 'name="no_usb" value="false"' in page.text
     assert '<span class="badge no-usb-flag">No USB</span>' in page.text
 
@@ -1803,7 +1804,8 @@ def test_usb_toggle_from_entry_page(sample_client):
     updated = client.get(response.headers["location"])
     assert updated.status_code == 200
     assert "USB mirror status updated." in updated.text
-    assert "Exclude from USB" in updated.text
+    assert "USB ✓" in updated.text
+    assert 'title="Exclude from USB mirror"' in updated.text
     assert '<span class="badge no-usb-flag">No USB</span>' not in updated.text
     assert 'value="/search?q=Ami"' in updated.text
 
@@ -1820,8 +1822,8 @@ def test_usb_toggle_htmx_in_archive_and_search(sample_client):
     client, cfg, _fake = sample_client
     archive = client.get("/archive")
     assert 'action="/archive/usb"' in archive.text
-    assert "Include in USB" in archive.text
-    assert "Exclude from USB" in archive.text
+    assert "USB ✕" in archive.text
+    assert "USB ✓" in archive.text
     assert 'hx-target="#archive-panel"' in archive.text
 
     response = client.post(
@@ -1837,7 +1839,7 @@ def test_usb_toggle_htmx_in_archive_and_search(sample_client):
     assert response.status_code == 200
     assert "<html" not in response.text
     assert 'id="archive-panel"' in response.text
-    assert "Exclude from USB" in response.text
+    assert "USB ✓" in response.text
     assert '<span class="badge no-usb-flag">No USB</span>' not in response.text
     assert sidecar.read_meta(
         cfg.archive_root / "01_Collections/Amiga/AmigaVision"
@@ -1846,7 +1848,7 @@ def test_usb_toggle_htmx_in_archive_and_search(sample_client):
     search = client.get("/search", params={"q": "MiSTer", "usb": "on"})
     assert search.status_code == 200
     assert "<mark>MiSTer</mark> Image Pack" in search.text
-    assert "Exclude from USB" in search.text
+    assert "USB ✓" in search.text
     assert 'hx-target="#search-results"' in search.text
     excluded = client.post(
         "/archive/usb",

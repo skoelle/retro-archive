@@ -175,6 +175,46 @@
     );
   }
 
+  function cancelLocationConfirm(form) {
+    const trigger = form.querySelector("[data-confirm-trigger]");
+    const actions = form.querySelector("[data-confirm-actions]");
+    if (!trigger || !actions) return;
+    actions.hidden = true;
+    trigger.hidden = false;
+    trigger.focus();
+  }
+
+  document.addEventListener("click", (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const trigger = target.closest("[data-confirm-trigger]");
+    if (trigger instanceof HTMLElement) {
+      const form = trigger.closest("form");
+      if (!form) return;
+      const actions = form.querySelector("[data-confirm-actions]");
+      if (!(actions instanceof HTMLElement)) return;
+      trigger.hidden = true;
+      actions.hidden = false;
+      const submit = actions.querySelector(SUBMIT_SELECTOR);
+      if (submit instanceof HTMLElement) submit.focus();
+      return;
+    }
+    const cancel = target.closest("[data-confirm-cancel]");
+    if (cancel instanceof HTMLElement) {
+      const form = cancel.closest("form");
+      if (form) cancelLocationConfirm(form);
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    document.querySelectorAll("[data-confirm-actions]:not([hidden])").forEach((actions) => {
+      if (!(actions instanceof HTMLElement)) return;
+      const form = actions.closest("form");
+      if (form) cancelLocationConfirm(form);
+    });
+  });
+
   document.addEventListener("click", async (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;

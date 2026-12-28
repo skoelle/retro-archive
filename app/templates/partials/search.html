@@ -49,9 +49,14 @@
           <input type="hidden" name="no_usb" value="{{ 'false' if entry.no_usb else 'true' }}">
           <input type="hidden" name="origin" value="search">
           <input type="hidden" name="return_to" value="{{ return_to }}">
-          <button type="submit" class="button secondary small">{{ "Include in USB" if entry.no_usb else "Exclude from USB" }}</button>
+          <button
+            type="submit"
+            class="button secondary small"
+            title="{{ 'Include in USB mirror' if entry.no_usb else 'Exclude from USB mirror' }}"
+            aria-label="{{ 'Include in USB mirror' if entry.no_usb else 'Exclude from USB mirror' }}"
+          >USB {{ "✕" if entry.no_usb else "✓" }}</button>
         </form>
-        <a class="button secondary small" href="/archive/edit?path={{ entry.path | urlencode }}{{ entry_location_query }}{{ return_param }}">Edit metadata</a>
+        <a class="button secondary small" href="/archive/edit?path={{ entry.path | urlencode }}{{ entry_location_query }}{{ return_param }}">Edit</a>
       </div>
     </div>
   </li>
