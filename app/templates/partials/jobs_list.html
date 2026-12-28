@@ -100,7 +100,7 @@
       </div>
     </div>
     {% if items|length > 1 %}
-    <details class="job-url-list">
+    <details class="job-url-list" data-job-id="{{ job.id }}">
       <summary class="job-url">{{ items|length }} URLs: {{ job.url }} (+{{ items|length - 1 }} more)</summary>
       <ol class="job-url-items">
         {% for item in items %}

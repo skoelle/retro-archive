@@ -114,7 +114,7 @@ def test_download_form_queues_multiline_urls_as_one_job(client):
     page = client.get(r.headers["location"])
     assert page.status_code == 200
     assert "2 URLs: https://example.org/one.zip (+1 more)" in page.text
-    assert '<details class="job-url-list">' in page.text
+    assert f'<details class="job-url-list" data-job-id="{jobs[0]["id"]}">' in page.text
     assert "https://example.org/one.zip" in page.text
     assert "https://example.org/two.zip" in page.text
 

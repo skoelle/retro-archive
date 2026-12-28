@@ -329,6 +329,10 @@ def test_request_feedback_markup_script_and_styles(client):
     assert "syncSearchQuickFlags" in js
     assert "navigator.clipboard" in js
     assert "copyToClipboard" in js
+    assert 'addEventListener("htmx:beforeSwap"' in js
+    assert 'addEventListener("htmx:afterSwap"' in js
+    assert "details.job-url-list[data-job-id]" in js
+    assert "scrollTop" in js
     search = client.get("/search")
     assert '<form id="search-form" class="search-form" action="/search" method="get"' in search.text
     assert 'hx-indicator="#page-progress"' in search.text

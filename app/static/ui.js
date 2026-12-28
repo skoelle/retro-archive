@@ -66,6 +66,63 @@
     window.setTimeout(syncSearchQuickFlags, 0);
   }
 
+  let pendingJobView = null;
+
+  function isJobsTarget(target) {
+    if (!(target instanceof Element)) return false;
+    if (target.id === "jobs-panel" || target.id === "job-list") return true;
+    return target.querySelector("#jobs-panel, #job-list") !== null;
+  }
+
+  function sameHtml(target, response) {
+    const template = document.createElement("template");
+    template.innerHTML = response;
+    return template.innerHTML.trim() === target.innerHTML.trim();
+  }
+
+  function captureJobView() {
+    const list = document.querySelector("#job-list");
+    pendingJobView = {
+      scrollTop: list ? list.scrollTop : 0,
+      openDetails: Array.from(
+        document.querySelectorAll("#job-list details.job-url-list[data-job-id]")
+      )
+        .filter((details) => details.open)
+        .map((details) => details.getAttribute("data-job-id")),
+    };
+  }
+
+  document.addEventListener("htmx:beforeSwap", (event) => {
+    const target = event.detail.target;
+    if (!isJobsTarget(target)) return;
+    if (
+      target.id === "job-list" &&
+      typeof event.detail.serverResponse === "string" &&
+      sameHtml(target, event.detail.serverResponse)
+    ) {
+      event.detail.shouldSwap = false;
+      return;
+    }
+    captureJobView();
+  });
+
+  document.addEventListener("htmx:afterSwap", (event) => {
+    if (!isJobsTarget(event.detail.target) || !pendingJobView) return;
+    const state = pendingJobView;
+    pendingJobView = null;
+    const list = document.querySelector("#job-list");
+    if (!list) return;
+    document
+      .querySelectorAll("#job-list details.job-url-list[data-job-id]")
+      .forEach((details) => {
+        if (state.openDetails.includes(details.getAttribute("data-job-id"))) {
+          details.open = true;
+        }
+      });
+    const maxScroll = Math.max(0, list.scrollHeight - list.clientHeight);
+    list.scrollTop = Math.min(state.scrollTop, maxScroll);
+  });
+
   document.addEventListener("htmx:afterSwap", scheduleSearchQuickFlagSync);
   document.addEventListener("htmx:afterSettle", scheduleSearchQuickFlagSync);
   document.addEventListener("htmx:historyRestore", scheduleSearchQuickFlagSync);
