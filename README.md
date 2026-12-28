@@ -359,7 +359,9 @@ its getting started or installation guide and add one later.
 Open `/search` to search titles, platforms, kinds, target devices, tags, notes and
 folder names. Each word is a prefix term and all words must match. Platform, kind,
 device, location (**All** / **Local** / **Cloud**) and USB mirror filters (**All** /
-**Included** / **Excluded**) can be combined; an empty query lists all indexed entries.
+**Included** / **Excluded**) can be combined; quick-filter toggles include **No guide**,
+**Conflict**, **Needs extraction**, **No target device** and **Over 15 GB** (entries
+strictly larger than 15 GiB). An empty query lists all indexed entries.
 Results show a location badge, a `Conflict` badge when the same relative entry path exists
 in both locations, a device badge when `target_device` is set, a `No USB` badge when the
 entry is excluded from the USB mirror, a `Guide`/`No guide` badge, and are paginated
@@ -469,11 +471,14 @@ indexed entries by top-level group and platform with entry counts and accumulate
 and lists entries with title, location badge, conflict badge when the same path exists in
 both roots, device badge (when set), guide badge, path, size, tags and notes (50 per page
 with Previous/Next controls). The entry list offers an **All / Local / Cloud** location
-filter. Opening an entry shows its location and, when both roots are configured, a
-compact `Local ⇄` / `Cloud ⇄` switch button that asks for inline confirmation before
-atomically moving the entry folder on the same filesystem inside the same container
-mount; existing target entries are never overwritten, and conflicts are reported without
-moving anything. Clicking a group card filters the listing to that group with an
+filter. Each entry card and the entry page show a compact `Local ⇄` / `Cloud ⇄` switch
+when both roots are configured; it asks for inline confirmation, updates an archive or
+search card in place, and atomically moves the entry folder on the same filesystem inside
+the same container mount. Existing target entries are never overwritten, and conflicts
+are reported without moving anything. The archive filter bar also offers quick-filter
+toggles such as **No guide**, **Conflict**, **Needs extraction**, **No target device** and
+**Over 15 GB** (entries strictly larger than 15 GiB); active filters appear as removable
+chips and apply to the group counts and entry list. Clicking a group card filters the listing to that group with an
 **All entries** reset link. Opening an entry from a filtered archive keeps that view in
 the entry's **Back to results** link, including the highlighted platform anchor or
 entries-section anchor. Clicking a group name filters to the whole group; clicking a

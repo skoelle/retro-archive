@@ -7,8 +7,8 @@
   {% set platform_query = ('&platform=' ~ (current_platform | urlencode)) if current_platform is not none else '' %}
   {% set usb_query = ('&usb=' ~ (usb | urlencode)) if usb else '' %}
   {% set location_query = ('&location=' ~ (location | urlencode)) if location else '' %}
-  {% set quick_query = ('&no_guide=1' if no_guide else '') ~ ('&conflict=1' if conflict else '') ~ ('&needs_extract=1' if needs_extract else '') ~ ('&missing_device=1' if missing_device else '') %}
-  {% set has_quick_filter = no_guide or conflict or needs_extract or missing_device %}
+  {% set quick_query = ('&no_guide=1' if no_guide else '') ~ ('&conflict=1' if conflict else '') ~ ('&needs_extract=1' if needs_extract else '') ~ ('&missing_device=1' if missing_device else '') ~ ('&over_15gb=1' if over_15gb else '') %}
+  {% set has_quick_filter = no_guide or conflict or needs_extract or missing_device or over_15gb %}
   {% set page_params = [] %}
   {% if usb %}{% set _ = page_params.append('usb=' ~ (usb | urlencode)) %}{% endif %}
   {% if location %}{% set _ = page_params.append('location=' ~ (location | urlencode)) %}{% endif %}
@@ -16,6 +16,7 @@
   {% if conflict %}{% set _ = page_params.append('conflict=1') %}{% endif %}
   {% if needs_extract %}{% set _ = page_params.append('needs_extract=1') %}{% endif %}
   {% if missing_device %}{% set _ = page_params.append('missing_device=1') %}{% endif %}
+  {% if over_15gb %}{% set _ = page_params.append('over_15gb=1') %}{% endif %}
   {% set page_query = ('?' ~ (page_params | join('&'))) if page_params else '' %}
   {% set filter_query = group_query ~ platform_query ~ usb_query ~ location_query ~ quick_query %}
   {% set return_param = ('&return_to=' ~ (return_to | urlencode)) if return_to else '' %}
@@ -37,6 +38,9 @@
   {% if updated %}
   <p class="flash success" role="status">Updated {{ updated }}.</p>
   {% endif %}
+  {% if error %}
+  <p class="flash error" role="alert">{{ error }}</p>
+  {% endif %}
 
   <div class="archive-filter-bar">
     <form
@@ -52,6 +56,7 @@
       {% if conflict %}<input type="hidden" name="conflict" value="1">{% endif %}
       {% if needs_extract %}<input type="hidden" name="needs_extract" value="1">{% endif %}
       {% if missing_device %}<input type="hidden" name="missing_device" value="1">{% endif %}
+      {% if over_15gb %}<input type="hidden" name="over_15gb" value="1">{% endif %}
       <label>
         Location
         <select
@@ -244,6 +249,16 @@
                       aria-label="{{ 'Include in USB mirror' if entry.no_usb else 'Exclude from USB mirror' }}"
                     >USB {{ "✕" if entry.no_usb else "✓" }}</button>
                   </form>
+                  {% if locations|length > 1 %}
+                  {% set target_location = "cloud" if entry.location == "local" else "local" %}
+                  {% set target_label = target_location | location_label %}
+                  {% set move_target = {"id": target_location, "label": target_label} %}
+                  {% set origin = "archive" %}
+                  {% set warn_unsaved = false %}
+                  {% set htmx_target = "#archive-panel" %}
+                  {% set htmx_swap = "outerHTML" %}
+                  {% include "partials/location_switch.html" %}
+                  {% endif %}
                   <a class="button secondary small" href="/archive/edit?path={{ entry.path | urlencode }}{{ entry_location_query }}{{ return_param }}">Edit</a>
                 </div>
                 {% if platform_logo %}<img class="entity-logo entry-platform-logo" src="{{ platform_logo }}" alt="" aria-hidden="true">{% endif %}

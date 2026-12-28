@@ -327,6 +327,8 @@ def test_request_feedback_markup_script_and_styles(client):
     assert "aria-busy" in js
     assert 'event.key !== "/"' in js
     assert "syncSearchQuickFlags" in js
+    assert '"over_15gb"' in js
+    assert "data-confirm-trigger" in js
     assert "navigator.clipboard" in js
     assert "copyToClipboard" in js
     assert 'addEventListener("htmx:beforeSwap"' in js

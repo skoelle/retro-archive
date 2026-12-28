@@ -38,7 +38,13 @@
     document.querySelectorAll("form").forEach(resetForm);
   });
 
-  const QUICK_FILTER_KEYS = ["no_guide", "conflict", "needs_extract", "missing_device"];
+  const QUICK_FILTER_KEYS = [
+    "no_guide",
+    "conflict",
+    "needs_extract",
+    "missing_device",
+    "over_15gb",
+  ];
 
   function syncSearchQuickFlags() {
     const form = document.querySelector("#search-form");

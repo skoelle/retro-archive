@@ -1,6 +1,11 @@
 {% if move_target %}
 {% set current_label = entry.location | location_label %}
-<form class="location-switch-form" method="post" action="/archive/move">
+<form
+  class="location-switch-form"
+  method="post"
+  action="/archive/move"
+  {% if htmx_target is defined and htmx_target %}hx-post="/archive/move" hx-target="{{ htmx_target }}" hx-swap="{{ htmx_swap }}" hx-disabled-elt="find button"{% endif %}
+>
   <input type="hidden" name="path" value="{{ entry.path }}">
   <input type="hidden" name="location" value="{{ entry.location }}">
   <input type="hidden" name="target_location" value="{{ move_target.id }}">

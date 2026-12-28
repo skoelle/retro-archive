@@ -1,9 +1,12 @@
 {% from "partials/filter_chips.html" import filter_chips, quick_filter_links %}
 {% set return_param = ('&return_to=' ~ (return_to | urlencode)) if return_to else '' %}
 {% set location_param = ('&location=' ~ (location | urlencode)) if location else '' %}
-{% set quick_params = ('&no_guide=1' if no_guide else '') ~ ('&conflict=1' if conflict else '') ~ ('&needs_extract=1' if needs_extract else '') ~ ('&missing_device=1' if missing_device else '') %}
+{% set quick_params = ('&no_guide=1' if no_guide else '') ~ ('&conflict=1' if conflict else '') ~ ('&needs_extract=1' if needs_extract else '') ~ ('&missing_device=1' if missing_device else '') ~ ('&over_15gb=1' if over_15gb else '') %}
 {{ quick_filter_links(quick_filters, "#search-results", "innerHTML") }}
 {{ filter_chips(active_filters, "#search-results", "innerHTML") }}
+{% if error %}
+<p class="flash error" role="alert">{{ error }}</p>
+{% endif %}
 {% if result["items"] %}
 {% set shown_count = result["items"]|length %}
 <p class="result-count">{{ result.total }} result{{ '' if result.total == 1 else 's' }} found.{% if offset > 0 or result.total > shown_count %} Showing {{ offset + 1 }}&ndash;{{ offset + shown_count }} of {{ result.total }}.{% endif %}</p>
@@ -56,6 +59,16 @@
             aria-label="{{ 'Include in USB mirror' if entry.no_usb else 'Exclude from USB mirror' }}"
           >USB {{ "✕" if entry.no_usb else "✓" }}</button>
         </form>
+        {% if locations|length > 1 %}
+        {% set target_location = "cloud" if entry.location == "local" else "local" %}
+        {% set target_label = target_location | location_label %}
+        {% set move_target = {"id": target_location, "label": target_label} %}
+        {% set origin = "search" %}
+        {% set warn_unsaved = false %}
+        {% set htmx_target = "#search-results" %}
+        {% set htmx_swap = "innerHTML" %}
+        {% include "partials/location_switch.html" %}
+        {% endif %}
         <a class="button secondary small" href="/archive/edit?path={{ entry.path | urlencode }}{{ entry_location_query }}{{ return_param }}">Edit</a>
       </div>
     </div>
@@ -91,6 +104,6 @@
 {% endif %}
 {% else %}
 <p class="empty">
-  {% if q or platform or kind or device or usb or location or no_guide or conflict or needs_extract or missing_device %}No entries match this search.{% else %}No entries indexed yet.{% endif %}
+  {% if q or platform or kind or device or usb or location or no_guide or conflict or needs_extract or missing_device or over_15gb %}No entries match this search.{% else %}No entries indexed yet.{% endif %}
 </p>
 {% endif %}

@@ -78,6 +78,9 @@ def test_archive_and_search_merge_locations_and_mark_conflicts(overlay_client):
     assert archive.text.count(">Conflict</span>") >= 2
     assert 'name="location"' in archive.text
     assert '<option value="cloud"' in archive.text
+    assert 'hx-post="/archive/move"' in archive.text
+    assert 'name="origin" value="archive"' in archive.text
+    assert "Local ⇄" in archive.text and "Cloud ⇄" in archive.text
 
     local_only = client.get("/archive?location=local")
     assert "Local Vision" in local_only.text
@@ -95,6 +98,9 @@ def test_archive_and_search_merge_locations_and_mark_conflicts(overlay_client):
     assert "Local Vision" not in search_page.text
     assert '<span class="badge conflict-flag"' in search_page.text
     assert '<option value="cloud"' in search_page.text
+    assert 'hx-post="/archive/move"' in search_page.text
+    assert 'name="origin" value="search"' in search_page.text
+    assert 'hx-target="#search-results"' in search_page.text
 
 
 def test_cloud_entry_links_contents_media_and_move(overlay_client):
@@ -147,6 +153,69 @@ def test_cloud_entry_links_contents_media_and_move(overlay_client):
     assert search.search_entries("Cloud Vision", location="cloud")["total"] == 0
     after = client.get(response.headers["location"])
     assert "Entry moved to Local." in after.text
+
+
+def test_archive_card_move_updates_partial_and_reports_conflict(overlay_client):
+    client, cfg, _cloud_folder, _fake = overlay_client
+    path = "01_Collections/Amiga/CloudVision"
+    archive = client.get("/archive")
+    assert 'name="target_location" value="local"' in archive.text
+    response = client.post(
+        "/archive/move",
+        data={
+            "path": path,
+            "location": "cloud",
+            "target_location": "local",
+            "origin": "archive",
+            "return_to": "/archive?location=cloud#archive-entries",
+        },
+        headers={"HX-Request": "true"},
+    )
+    assert response.status_code == 200
+    assert "<html" not in response.text
+    assert 'id="archive-panel"' in response.text
+    assert "Cloud Vision" not in response.text
+    assert (cfg.archive_root / path).is_dir()
+
+    conflict_path = "02_Games/Dreamcast/Shared"
+    conflict = client.post(
+        "/archive/move",
+        data={
+            "path": conflict_path,
+            "location": "local",
+            "target_location": "cloud",
+            "origin": "archive",
+            "return_to": "/archive#archive-entries",
+        },
+        headers={"HX-Request": "true"},
+    )
+    assert conflict.status_code == 200
+    assert "<html" not in conflict.text
+    assert 'class="flash error"' in conflict.text
+    assert "target already exists" in conflict.text
+    assert (cfg.archive_root / conflict_path / "local.txt").read_bytes() == b"local"
+    assert (cfg.cloud_root / conflict_path / "cloud.txt").read_bytes() == b"cloud"
+
+
+def test_search_card_move_updates_partial(overlay_client):
+    client, cfg, _cloud_folder, _fake = overlay_client
+    path = "01_Collections/Amiga/CloudVision"
+    response = client.post(
+        "/archive/move",
+        data={
+            "path": path,
+            "location": "cloud",
+            "target_location": "local",
+            "origin": "search",
+            "return_to": "/search?q=Cloud&location=cloud",
+        },
+        headers={"HX-Request": "true"},
+    )
+    assert response.status_code == 200
+    assert "<html" not in response.text
+    assert "Cloud Vision" not in response.text
+    assert "Shared <mark>Cloud</mark>" in response.text
+    assert (cfg.archive_root / path).is_dir()
 
 
 def test_edit_move_redirects_back_to_edit(overlay_client):

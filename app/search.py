@@ -16,6 +16,7 @@ _TOKEN_RE = re.compile(r"\w+", re.UNICODE)
 _CONFLICT_PATHS_SUBQUERY = "SELECT path FROM entries GROUP BY path HAVING COUNT(DISTINCT location) > 1"
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
+OVER_15GB_BYTES = 15 * 1024**3
 
 
 def build_fts_query(query: str) -> str | None:
@@ -54,6 +55,7 @@ def _quick_filter_conditions(
     conflict: bool = False,
     needs_extract: bool = False,
     missing_device: bool = False,
+    over_15gb: bool = False,
 ) -> list[str]:
     """Return SQL conditions for the archive maintenance quick filters."""
     conditions: list[str] = []
@@ -68,6 +70,8 @@ def _quick_filter_conditions(
             "entries.kind IN ('device_image', 'device_installation') "
             "AND (entries.target_device IS NULL OR TRIM(entries.target_device) = '')"
         )
+    if over_15gb:
+        conditions.append(f"entries.size_bytes > {OVER_15GB_BYTES}")
     return conditions
 
 
@@ -84,6 +88,7 @@ def search_entries(
     conflict: bool = False,
     needs_extract: bool = False,
     missing_device: bool = False,
+    over_15gb: bool = False,
 ) -> dict[str, Any]:
     """Search indexed entries. Returns {"total": int, "items": [...]}."""
     limit = _bounded_int(limit, DEFAULT_LIMIT, 1, MAX_LIMIT)
@@ -122,6 +127,7 @@ def search_entries(
             conflict=conflict,
             needs_extract=needs_extract,
             missing_device=missing_device,
+            over_15gb=over_15gb,
         )
     )
     where_sql = f" WHERE {' AND '.join(where)}" if where else ""
@@ -367,6 +373,7 @@ def archive_groups(
     conflict: bool = False,
     needs_extract: bool = False,
     missing_device: bool = False,
+    over_15gb: bool = False,
 ) -> list[dict[str, Any]]:
     """Return entry counts and total sizes grouped by top-level group and platform."""
     clean_location = _normalize_location(location)
@@ -384,6 +391,7 @@ def archive_groups(
             conflict=conflict,
             needs_extract=needs_extract,
             missing_device=missing_device,
+            over_15gb=over_15gb,
         )
     )
     where_sql = f" WHERE {' AND '.join(conditions)}" if conditions else ""
@@ -420,6 +428,7 @@ def archive_entries(
     conflict: bool = False,
     needs_extract: bool = False,
     missing_device: bool = False,
+    over_15gb: bool = False,
 ) -> dict[str, Any]:
     """List indexed entries ordered by group/platform/title and grouped into sections."""
     limit = _bounded_int(limit, DEFAULT_LIMIT, 1, MAX_LIMIT)
@@ -443,6 +452,7 @@ def archive_entries(
             conflict=conflict,
             needs_extract=needs_extract,
             missing_device=missing_device,
+            over_15gb=over_15gb,
         )
     )
     where_sql = f" WHERE {' AND '.join(conditions)}" if conditions else ""

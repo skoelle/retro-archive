@@ -133,6 +133,7 @@ _QUICK_FILTERS = (
     ("conflict", "Conflict"),
     ("needs_extract", "Needs extraction"),
     ("missing_device", "No target device"),
+    ("over_15gb", "Over 15 GB"),
 )
 
 
@@ -141,12 +142,14 @@ def _quick_flags(
     conflict: bool,
     needs_extract: bool,
     missing_device: bool,
+    over_15gb: bool,
 ) -> dict[str, bool]:
     return {
         "no_guide": no_guide,
         "conflict": conflict,
         "needs_extract": needs_extract,
         "missing_device": missing_device,
+        "over_15gb": over_15gb,
     }
 
 
@@ -381,6 +384,8 @@ def _archive_context(
     conflict: bool = False,
     needs_extract: bool = False,
     missing_device: bool = False,
+    over_15gb: bool = False,
+    error: str = "",
 ) -> dict[str, object]:
     cfg = request.app.state.settings
     offset = max(offset, 0)
@@ -391,7 +396,7 @@ def _archive_context(
     usb_filter = _usb_filter(usb)
     location_filter = _location_filter(cfg, location)
     no_usb_filter = _usb_filter_no_usb(usb_filter)
-    quick = _quick_flags(no_guide, conflict, needs_extract, missing_device)
+    quick = _quick_flags(no_guide, conflict, needs_extract, missing_device, over_15gb)
     result = search.archive_entries(
         limit=ARCHIVE_LIMIT,
         offset=offset,
@@ -464,6 +469,7 @@ def _archive_context(
         "conflict": conflict,
         "needs_extract": needs_extract,
         "missing_device": missing_device,
+        "over_15gb": over_15gb,
         "quick_filters": quick_filters,
         "active_filters": active_filters,
         "locations": configured_locations(cfg),
@@ -471,6 +477,7 @@ def _archive_context(
         "limit": ARCHIVE_LIMIT,
         "return_to": return_to,
         "updated": updated,
+        "error": error,
         "logo_catalog": _logo_catalog(cfg),
     }
 
@@ -992,11 +999,13 @@ def _search_context(
     conflict: bool = False,
     needs_extract: bool = False,
     missing_device: bool = False,
+    over_15gb: bool = False,
+    error: str = "",
 ) -> dict[str, object]:
     offset = max(offset, 0)
     usb_filter = _usb_filter(usb)
     location_filter = _location_filter(cfg, location)
-    quick = _quick_flags(no_guide, conflict, needs_extract, missing_device)
+    quick = _quick_flags(no_guide, conflict, needs_extract, missing_device, over_15gb)
     result = search.search_entries(
         q,
         platform,
@@ -1060,6 +1069,7 @@ def _search_context(
         "conflict": conflict,
         "needs_extract": needs_extract,
         "missing_device": missing_device,
+        "over_15gb": over_15gb,
         "quick_filters": quick_filters,
         "active_filters": active_filters,
         "locations": configured_locations(cfg),
@@ -1070,8 +1080,65 @@ def _search_context(
         "offset": offset,
         "limit": SEARCH_LIMIT,
         "return_to": return_to,
+        "error": error,
         "logo_catalog": _logo_catalog(cfg),
     }
+
+
+def _list_partial_response(
+    request: Request,
+    cfg: Settings,
+    origin: str,
+    clean_return: str,
+    *,
+    error: str = "",
+) -> Response | None:
+    """Re-render the archive or search list partial for HTMX card actions."""
+    if request.headers.get("HX-Request") != "true" or origin not in ("archive", "search"):
+        return None
+    context_path, params = _parse_local_context_url(clean_return)
+    if origin == "archive" and context_path == "/archive":
+        platform = params["platform"] if "platform" in params else None
+        return templates.TemplateResponse(
+            request,
+            "partials/archive.html",
+            _archive_context(
+                request,
+                _query_offset(params),
+                error=error,
+                group=params.get("group", ""),
+                platform=platform,
+                usb=params.get("usb", ""),
+                location=params.get("location", ""),
+                no_guide=_flag(params.get("no_guide", "")),
+                conflict=_flag(params.get("conflict", "")),
+                needs_extract=_flag(params.get("needs_extract", "")),
+                missing_device=_flag(params.get("missing_device", "")),
+                over_15gb=_flag(params.get("over_15gb", "")),
+            ),
+        )
+    if origin == "search" and context_path == "/search":
+        return templates.TemplateResponse(
+            request,
+            "partials/search.html",
+            _search_context(
+                cfg,
+                params.get("q", ""),
+                params.get("platform", ""),
+                params.get("kind", ""),
+                params.get("device", ""),
+                params.get("usb", ""),
+                _query_offset(params),
+                params.get("location", ""),
+                no_guide=_flag(params.get("no_guide", "")),
+                conflict=_flag(params.get("conflict", "")),
+                needs_extract=_flag(params.get("needs_extract", "")),
+                missing_device=_flag(params.get("missing_device", "")),
+                over_15gb=_flag(params.get("over_15gb", "")),
+                error=error,
+            ),
+        )
+    return None
 
 
 def _landing_status(cfg: Settings) -> dict[str, str]:
@@ -1498,6 +1565,7 @@ def create_app(
         conflict: str = "",
         needs_extract: str = "",
         missing_device: str = "",
+        over_15gb: str = "",
         offset: int = 0,
     ) -> HTMLResponse:
         template = (
@@ -1521,6 +1589,7 @@ def create_app(
                 conflict=_flag(conflict),
                 needs_extract=_flag(needs_extract),
                 missing_device=_flag(missing_device),
+                over_15gb=_flag(over_15gb),
             ),
         )
 
@@ -1537,6 +1606,7 @@ def create_app(
         conflict: str = "",
         needs_extract: str = "",
         missing_device: str = "",
+        over_15gb: str = "",
         offset: int = 0,
     ) -> HTMLResponse:
         return templates.TemplateResponse(
@@ -1555,6 +1625,7 @@ def create_app(
                 conflict=_flag(conflict),
                 needs_extract=_flag(needs_extract),
                 missing_device=_flag(missing_device),
+                over_15gb=_flag(over_15gb),
             ),
         )
 
@@ -1571,6 +1642,7 @@ def create_app(
         conflict: str = "",
         needs_extract: str = "",
         missing_device: str = "",
+        over_15gb: str = "",
     ) -> HTMLResponse:
         template = (
             "partials/archive.html"
@@ -1592,6 +1664,7 @@ def create_app(
                 conflict=_flag(conflict),
                 needs_extract=_flag(needs_extract),
                 missing_device=_flag(missing_device),
+                over_15gb=_flag(over_15gb),
             ),
         )
 
@@ -1739,48 +1812,9 @@ def create_app(
         except Exception as exc:  # noqa: BLE001
             log.exception("could not update USB flag for %s: %s", path, exc)
             raise HTTPException(status_code=500, detail="entry update failed") from exc
-        if (
-            request.headers.get("HX-Request") == "true"
-            and origin in ("archive", "search")
-        ):
-            context_path, params = _parse_local_context_url(clean_return)
-            if origin == "archive" and context_path == "/archive":
-                platform = params["platform"] if "platform" in params else None
-                return templates.TemplateResponse(
-                    request,
-                    "partials/archive.html",
-                    _archive_context(
-                        request,
-                        _query_offset(params),
-                        group=params.get("group", ""),
-                        platform=platform,
-                        usb=params.get("usb", ""),
-                        location=params.get("location", ""),
-                        no_guide=_flag(params.get("no_guide", "")),
-                        conflict=_flag(params.get("conflict", "")),
-                        needs_extract=_flag(params.get("needs_extract", "")),
-                        missing_device=_flag(params.get("missing_device", "")),
-                    ),
-                )
-            if origin == "search" and context_path == "/search":
-                return templates.TemplateResponse(
-                    request,
-                    "partials/search.html",
-                    _search_context(
-                        cfg,
-                        params.get("q", ""),
-                        params.get("platform", ""),
-                        params.get("kind", ""),
-                        params.get("device", ""),
-                        params.get("usb", ""),
-                        _query_offset(params),
-                        params.get("location", ""),
-                        no_guide=_flag(params.get("no_guide", "")),
-                        conflict=_flag(params.get("conflict", "")),
-                        needs_extract=_flag(params.get("needs_extract", "")),
-                        missing_device=_flag(params.get("missing_device", "")),
-                    ),
-                )
+        partial = _list_partial_response(request, cfg, origin, clean_return)
+        if partial is not None:
+            return partial
         if origin in ("archive", "search") and clean_return:
             return RedirectResponse(clean_return, status_code=303)
         redirect_params: list[tuple[str, str]] = [
@@ -1805,7 +1839,12 @@ def create_app(
     ):
         cfg = request.app.state.settings
         clean_return = _clean_return_to(return_to)
-        clean_origin = "edit" if origin == "edit" else "entry"
+        if origin == "edit":
+            clean_origin = "edit"
+        elif origin in ("archive", "search"):
+            clean_origin = origin
+        else:
+            clean_origin = "entry"
 
         def edit_move_error(message: str, status: int, error_location: str):
             entry = None
@@ -1838,12 +1877,22 @@ def create_app(
         except LocationError as exc:
             if clean_origin == "edit":
                 return edit_move_error(str(exc), 400, LOCAL)
+            partial = _list_partial_response(
+                request, cfg, clean_origin, clean_return, error=str(exc)
+            )
+            if partial is not None:
+                return partial
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         try:
             moved_entry = move_entry(cfg, source_location, path, target_location)
         except EntryNotFound as exc:
             if clean_origin == "edit":
                 return edit_move_error(str(exc), 404, source_location)
+            partial = _list_partial_response(
+                request, cfg, clean_origin, clean_return, error=str(exc)
+            )
+            if partial is not None:
+                return partial
             context, status = await _entry_detail_context(
                 cfg,
                 path,
@@ -1858,6 +1907,11 @@ def create_app(
         except EntryValidationError as exc:
             if clean_origin == "edit":
                 return edit_move_error(str(exc), 400, source_location)
+            partial = _list_partial_response(
+                request, cfg, clean_origin, clean_return, error=str(exc)
+            )
+            if partial is not None:
+                return partial
             context, status = await _entry_detail_context(
                 cfg,
                 path,
@@ -1883,6 +1937,11 @@ def create_app(
             return RedirectResponse(
                 f"/archive/edit?{urlencode(edit_params)}", status_code=303
             )
+        partial = _list_partial_response(request, cfg, clean_origin, clean_return)
+        if partial is not None:
+            return partial
+        if clean_origin in ("archive", "search") and clean_return:
+            return RedirectResponse(clean_return, status_code=303)
         redirect_params: list[tuple[str, str]] = [
             ("path", str(moved_entry["path"])),
             ("location", str(moved_entry["location"])),
@@ -2301,6 +2360,7 @@ def create_app(
         conflict: str = "",
         needs_extract: str = "",
         missing_device: str = "",
+        over_15gb: str = "",
     ) -> HTMLResponse:
         return templates.TemplateResponse(
             request,
@@ -2316,6 +2376,7 @@ def create_app(
                 conflict=_flag(conflict),
                 needs_extract=_flag(needs_extract),
                 missing_device=_flag(missing_device),
+                over_15gb=_flag(over_15gb),
             ),
         )
 

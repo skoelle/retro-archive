@@ -317,6 +317,8 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 
 - **Entry actions are compact status buttons and location moves always confirm.** Reason: long action labels cluttered cards and moving between Local and Cloud had no confirmation on the edit page. USB toggles now read `USB ✓` / `USB ✕` with the action in `title`/`aria-label`, and entry/edit pages show a `Local ⇄` / `Cloud ⇄` status switch whose first click reveals an inline `Move to …? [Move] [Cancel]` step; edit moves warn about unsaved changes and redirect back to the edit page at the new location. **Edit metadata** is shortened to **Edit**.
 
+- **Archive and search cards expose the location switch directly, and large entries get a quick filter.** Reason: moving between Local and Cloud should not require opening the entry page, so cards reuse the inline-confirmed `Local ⇄` / `Cloud ⇄` switch with HTMX list refresh (and inline conflict errors). The `over_15gb` quick filter (`size_bytes > 15 GiB`) makes oversized entries easy to find in both views while reusing group counts, chips, pagination and hidden-flag sync.
+
 ## Open
 
 1. **Mail ingest — not started (stub only).** `app/mailpoll.py` contains only a module docstring; the optional IMAP fallback is not wired into the app.

@@ -2005,6 +2005,46 @@ def test_quick_filters_active_chips_and_badges(sample_client):
     ]
 
 
+def test_over_15gb_quick_filter_in_search_and_archive(sample_client):
+    client, _cfg, _fake = sample_client
+    threshold = 15 * 1024**3
+    with db.session_scope() as conn:
+        conn.execute(
+            "UPDATE entries SET size_bytes = ? WHERE title = 'AmigaVision 2024'",
+            (threshold + 1,),
+        )
+        conn.execute(
+            "UPDATE entries SET size_bytes = ? WHERE title = 'ReDream'",
+            (threshold,),
+        )
+        conn.execute(
+            "UPDATE entries SET size_bytes = ? WHERE title = 'MiSTer Image Pack'",
+            (20 * 1024**3,),
+        )
+
+    search_page = client.get("/search", params={"over_15gb": "1"})
+    assert "AmigaVision 2024" in search_page.text
+    assert "MiSTer Image Pack" in search_page.text
+    assert "ReDream" not in search_page.text
+    assert "Over 15 GB" in search_page.text
+    assert 'aria-pressed="true"' in search_page.text
+    assert 'aria-label="Remove Over 15 GB filter"' in search_page.text
+    assert 'name="over_15gb" value="1"' in search_page.text
+    assert "return_to=/search%3Fover_15gb%3D1" in search_page.text
+
+    archive_page = client.get("/archive", params={"over_15gb": "1"})
+    assert "AmigaVision 2024" in archive_page.text
+    assert "MiSTer Image Pack" in archive_page.text
+    assert "ReDream" not in archive_page.text
+    assert 'aria-pressed="true"' in archive_page.text
+    assert 'aria-label="Remove Over 15 GB filter"' in archive_page.text
+    assert 'name="over_15gb" value="1"' in archive_page.text
+    assert "&amp;over_15gb=1" in archive_page.text
+    assert "return_to=/archive%3Fover_15gb%3D1%23archive-entries" in archive_page.text
+    assert 'data-group="02_Games"' not in archive_page.text
+    assert 'data-group="01_Collections"' in archive_page.text
+
+
 def test_usb_toggle_redirect_fallback_and_errors(sample_client):
     client, cfg, _fake = sample_client
     path = "02_Games/Dreamcast/ReDream"

@@ -151,6 +151,54 @@ def test_device_filter_and_fts_index(tmp_path, sample_archive):
     assert search.search_entries("Pi400", device="Pi400")["total"] == 1
 
 
+def test_over_15gb_filter_in_search_and_archive(tmp_path, sample_archive):
+    _indexed(tmp_path, sample_archive)
+    threshold = search.OVER_15GB_BYTES
+    with db.session_scope() as conn:
+        conn.execute(
+            "UPDATE entries SET size_bytes = ? WHERE title = 'AmigaVision 2024'",
+            (threshold + 1,),
+        )
+        conn.execute(
+            "UPDATE entries SET size_bytes = ? WHERE title = 'ReDream'",
+            (threshold,),
+        )
+        conn.execute(
+            "UPDATE entries SET size_bytes = ? WHERE title = 'MiSTer Image Pack'",
+            (20 * 1024**3,),
+        )
+    result = search.search_entries(over_15gb=True)
+    assert result["total"] == 2
+    assert [item["title"] for item in result["items"]] == [
+        "AmigaVision 2024",
+        "MiSTer Image Pack",
+    ]
+    archive_result = search.archive_entries(over_15gb=True)
+    assert archive_result["total"] == 2
+    assert [item["title"] for item in archive_result["items"]] == [
+        "AmigaVision 2024",
+        "MiSTer Image Pack",
+    ]
+    assert [section["group"] for section in archive_result["sections"]] == [
+        "01_Collections",
+        "11_Device_Images",
+    ]
+    assert search.archive_groups(over_15gb=True) == [
+        {
+            "group": "01_Collections",
+            "platform": "Amiga",
+            "entry_count": 1,
+            "total_bytes": threshold + 1,
+        },
+        {
+            "group": "11_Device_Images",
+            "platform": "MiSTer",
+            "entry_count": 1,
+            "total_bytes": 20 * 1024**3,
+        },
+    ]
+
+
 def test_usb_filter_in_search_and_archive(tmp_path, sample_archive):
     _indexed(tmp_path, sample_archive)
     excluded = search.search_entries(no_usb=True)
