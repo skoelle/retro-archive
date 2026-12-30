@@ -9,7 +9,7 @@
 {% endif %}
 {% if result["items"] %}
 {% set shown_count = result["items"]|length %}
-<p class="result-count">{{ result.total }} result{{ '' if result.total == 1 else 's' }} found.{% if offset > 0 or result.total > shown_count %} Showing {{ offset + 1 }}&ndash;{{ offset + shown_count }} of {{ result.total }}.{% endif %}</p>
+<p class="result-count">{{ result.total }} result{{ '' if result.total == 1 else 's' }} found.{% if offset > 0 or result.total > shown_count %} Showing {{ offset + 1 }}&ndash;{{ offset + shown_count }} of {{ result.total }}.{% endif %} &middot; {{ result.total_bytes | human_bytes }} total.</p>
 <ul class="entry-list">
   {% for entry in result["items"] %}
   <li class="entry">

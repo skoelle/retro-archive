@@ -560,6 +560,7 @@ def test_search_page_and_filters(sample_client):
     assert r.status_code == 200
     assert '<html lang="en">' in r.text
     assert "4 results found." in r.text
+    assert "117.7 MB total." in r.text
     for title in ("AmigaVision 2024", "DOSBox Staging", "MiSTer Image Pack", "ReDream"):
         assert title in r.text
     assert 'hx-get="/search"' in r.text

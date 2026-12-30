@@ -17,6 +17,7 @@ def test_empty_query_lists_all_sorted(tmp_path, sample_archive):
     _indexed(tmp_path, sample_archive)
     result = search.search_entries()
     assert result["total"] == 4
+    assert result["total_bytes"] == 123456789
     assert [item["title"] for item in result["items"]] == [
         "AmigaVision 2024",
         "DOSBox Staging",
@@ -32,6 +33,7 @@ def test_prefix_and_multi_token_search(tmp_path, sample_archive):
     _indexed(tmp_path, sample_archive)
     result = search.search_entries("Ami")
     assert result["total"] == 1 and result["items"][0]["title"] == "AmigaVision 2024"
+    assert result["total_bytes"] == 123456789
     result = search.search_entries("ami")
     assert result["total"] == 1
     result = search.search_entries("Amiga 2024")
@@ -39,7 +41,7 @@ def test_prefix_and_multi_token_search(tmp_path, sample_archive):
     result = search.search_entries("aga demo")
     assert result["total"] == 1 and result["items"][0]["title"] == "AmigaVision 2024"
     result = search.search_entries("amiga dreamcast")
-    assert result["total"] == 0
+    assert result["total"] == 0 and result["total_bytes"] == 0
 
 
 def test_search_covers_indexed_fields(tmp_path, sample_archive):
@@ -69,6 +71,7 @@ def test_pagination_and_bounds(tmp_path, sample_archive):
     second = search.search_entries(limit=2, offset=2)
     assert first["total"] == 4 and len(first["items"]) == 2
     assert second["total"] == 4 and len(second["items"]) == 2
+    assert first["total_bytes"] == second["total_bytes"] == 123456789
     titles = [item["title"] for item in first["items"] + second["items"]]
     assert len(set(titles)) == 4
     assert search.search_entries(limit=2, offset=4)["items"] == []
@@ -169,6 +172,7 @@ def test_over_15gb_filter_in_search_and_archive(tmp_path, sample_archive):
         )
     result = search.search_entries(over_15gb=True)
     assert result["total"] == 2
+    assert result["total_bytes"] == threshold + 1 + 20 * 1024**3
     assert [item["title"] for item in result["items"]] == [
         "AmigaVision 2024",
         "MiSTer Image Pack",

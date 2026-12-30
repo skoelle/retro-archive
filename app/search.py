@@ -90,7 +90,7 @@ def search_entries(
     missing_device: bool = False,
     over_15gb: bool = False,
 ) -> dict[str, Any]:
-    """Search indexed entries. Returns {"total": int, "items": [...]}."""
+    """Search indexed entries. Returns {"total": int, "total_bytes": int, "items": [...]}."""
     limit = _bounded_int(limit, DEFAULT_LIMIT, 1, MAX_LIMIT)
     offset = _bounded_int(offset, 0, 0)
     platform = platform.strip() if isinstance(platform, str) else ""
@@ -138,9 +138,10 @@ def search_entries(
         order = "entries.title COLLATE NOCASE, entries.path, entries.location"
     try:
         with session_scope() as conn:
-            total = conn.execute(
-                f"SELECT COUNT(*) {base}{where_sql}", params
-            ).fetchone()[0]
+            totals = conn.execute(
+                f"SELECT COUNT(*), COALESCE(SUM(entries.size_bytes), 0) {base}{where_sql}",
+                params,
+            ).fetchone()
             rows = conn.execute(
                 f"SELECT {columns} {base}{where_sql} ORDER BY {order} LIMIT ? OFFSET ?",
                 (*params, limit, offset),
@@ -148,13 +149,13 @@ def search_entries(
             conflicts = _conflict_keys(conn)
     except sqlite3.Error as exc:
         log.warning("archive search failed: %s", exc)
-        return {"total": 0, "items": []}
+        return {"total": 0, "total_bytes": 0, "items": []}
     items = []
     for row in rows:
         item = entry_to_dict(row)
         item["conflict"] = (item["location"], item["path"]) in conflicts
         items.append(item)
-    return {"total": int(total), "items": items}
+    return {"total": int(totals[0]), "total_bytes": int(totals[1]), "items": items}
 
 
 def entry_neighbors(
