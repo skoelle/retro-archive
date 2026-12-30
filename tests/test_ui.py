@@ -327,6 +327,8 @@ def test_request_feedback_markup_script_and_styles(client):
     assert ".page-progress.htmx-request" in css
     assert "transition-delay: 0.15s" in css
     assert "button:disabled" in css
+    for desktop_css in css.split("@media (min-width: 1000px)")[1:]:
+        assert ".search-form .search-actions" not in desktop_css.split("@media", 1)[0]
     js = client.get("/static/ui.js").text
     assert 'addEventListener("submit"' in js
     assert 'addEventListener("pageshow"' in js

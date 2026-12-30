@@ -1173,8 +1173,7 @@ kbd {
     grid-template-columns: 2fr 1fr 1fr 1fr 1fr auto;
   }
 
-  .search-form .search-query,
-  .search-form .search-actions {
+  .search-form .search-query {
     grid-column: auto;
   }
 }
