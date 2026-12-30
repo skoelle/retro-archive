@@ -356,7 +356,7 @@ def test_mode_launcher_cmd_files_start_interactive_tool_and_pause():
 
 
 def test_readme_documents_tool_launchers_progress_and_checklist():
-    assert "## USB mirror (Windows)" in README
+    assert "## 🔌 USB mirror (Windows)" in README
     for token in (
         "usb-mirror.ps1",
         "usb-mirror-tool.cmd",

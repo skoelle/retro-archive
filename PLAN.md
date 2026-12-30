@@ -4,7 +4,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 
 ## Status
 
-- **Done:** SPEC v0.21, repository created. Phase 0 skeleton: infrastructure, app
+- **Done:** SPEC v0.98, repository created. Phase 0 skeleton: infrastructure, app
   skeleton with plain `sqlite3` index layer, `/healthz`, tests, README, MIT license.
   Phase 0b minimal UI: landing page on `/`, retro joystick favicon, and a live status
   badge (`ok`/`degraded`) derived from the database and archive folder checks.
@@ -167,6 +167,17 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
   startup synchronizes managed `_tools` into local and cloud roots; the USB mirror
   includes root `_logos` and `_tools` with cloud precedence while `_inbound` stays
   local-only and `-UsbOnly` leaves loose files untouched.
+  Archive filter scope and search comfort: the Location/USB filter bar sits above the
+  group overview and drives group/platform counts, family totals and summary; both
+  `/archive` and `/search` add maintenance quick filters, removable active-filter chips,
+  highlighted query terms, visible result ranges and the `/` search shortcut.
+  Download and entry workflow polish: job cards show worker queue position, speed/ETA,
+  expandable per-URL state, direct **Download again** for done duplicates, and entry pages
+  gain copy buttons, previous/next links, guide version counts and formatted dates;
+  compact USB/location status buttons always confirm location moves.
+  Card location switch and large-entry filter: archive and search cards move entries
+  between Local and Cloud with inline confirmation and HTMX refresh, and an `over_15gb`
+  quick filter finds entries larger than 15 GiB in both views.
 - **Next:** No feature is currently scheduled. Remaining work is tracked in Open;
   Phase 4 continues through the manual workflow.
 
@@ -304,7 +315,7 @@ Status and decision document. Behavior is defined in `SPEC.md`. Deviations are r
 - **List edit actions preserve filter context and requests give immediate feedback.** Reason: editing an entry from a filtered archive/list search previously dropped the return context and search had no edit action at all, while double clicks could queue duplicate actions and pending requests looked frozen. Archive/search edit links now pass the existing validated `return_to`, search cards include **Edit metadata**, HTMX action forms/buttons use `hx-disabled-elt` plus a delayed top progress bar that ignores polling, and a shared `ui.js` disables classic POST submit buttons and resets them on `pageshow`.
 - **`devices.yaml` is removed and its earlier entries are historical.** Reason: commit `c8cb750` replaced the configurable device catalog with explicit `target_device` metadata canonicalized against indexed values; `devices.yaml` is ignored and never read, so derivation, aliases and backfill through that file no longer exist.
 - **Migration runs manually; the importer is likely no longer needed.** Reason: collections are copied into `_inbound/` and categorized through the UI, and the migration is nearly complete; no `migration-plan.csv` import and no dry-run are planned while the manual workflow suffices. `app/importer.py` remains a stub.
-- **Backups are manual.** Reason: the archive is the source of truth, including `meta.yaml`, guides, `_tools` and `_logos`; the SQLite `entries` index is disposable. `CONFIG_DIR/archive.db` only needs backup to keep the jobs table and download history; there is no backup code.
+- **Backups are manual.** (Historical; superseded by the nightly SQLite backup decision below.) Reason: the archive is the source of truth, including `meta.yaml`, guides, `_tools` and `_logos`; the SQLite `entries` index is disposable. `CONFIG_DIR/archive.db` only needs backup to keep the jobs table and download history; there is no backup code.
 - **Nightly SQLite backups replace the manual database copy while the archive tree stays externally backed up.** Reason: the archive roots live on the NAS and are backed up there, so the in-app job only needs `CONFIG_DIR/archive.db` to preserve jobs and download history. The online backup API handles WAL safely, a temp file plus integrity check and atomic rename avoid partial copies, rotation deletes only exact `archive-*.db` backup files, and a small asyncio lifespan task provides 00:30 scheduling and catch-up without adding APScheduler; failures are logged and never block the service.
 - **Backup rotation counts days and Admin exposes backup state and manual runs.** Reason: multiple runs per day should not reduce retention below `BACKUP_KEEP` days, so only the newest file per local day survives and `BACKUP_KEEP=0` means unlimited days with one file per day. The scheduler and `Backup now` share a lock to reject overlapping runs, status is kept in memory with the last success derived from `BACKUP_DIR` at startup, and `BACKUP_DIR` must not overlap archive/cloud/config paths.
 - **Cloud keeps `_logos` and `_tools` backed up while local remains the launcher root.** Reason: moving `_logos` into the synced cloud root backs up artwork without bloating the repository, and cloud-first loading with local fallback keeps existing local logos working during migration. Managed `_tools` scripts are synchronized into both roots because the USB mirror launchers rely on their parent folder as the default local source; the USB mirror includes both metadata folders from source and target scans with cloud precedence on duplicate paths, while `_inbound` stays local-only. Moving existing `_logos` and custom `_tools` files between roots remains a manual step.

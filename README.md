@@ -1,11 +1,11 @@
-# retro-archive
+# 🕹️ retro-archive
 
 Self-hosted retro download manager and archive catalog (FastAPI, aria2, SQLite FTS5).
 
-One container, one Python process. Downloads land in `_inbound/`, the user categorizes
-them into a fixed folder taxonomy, and the archive stays searchable. The filesystem is
-the single source of truth: every entry is a folder with a `meta.yaml`, and the SQLite
-index can be rebuilt from the tree at any time.
+One container, one Python process. Downloads land in `_inbound/`, you categorize them
+into a fixed folder taxonomy, and the archive stays searchable. The filesystem is the
+single source of truth: every entry is a folder with a `meta.yaml`, and the SQLite index
+can be rebuilt from the tree at any time.
 
 The archive can be presented as one merged tree across a local root (`Local`) and an
 optional cloud root (`Cloud`, for example a Dropbox-synced directory). Entry folders can
@@ -14,7 +14,26 @@ same filesystem and inside one parent Docker bind mount so the move is an atomic
 
 Normative behavior lives in `SPEC.md`, project status and decisions in `PLAN.md`.
 
-## Quick start
+## ✨ Highlights
+
+- ⬇️ **Downloads:** one sequential aria2 worker with progress, speed/ETA, multi-URL jobs,
+  torrent support, retries, hide/show and optional automatic categorization.
+- 🗂️ **Fixed taxonomy:** retro collections, games, ROMs, device images/installations,
+  documentation, media, event photos, PC savegames, tools, mods and 3D prints.
+- 🔎 **Search & browse:** full-text search, grouped archive overview, quick filters,
+  removable filter chips and location/USB filters that apply to counts and results.
+- 📥 **Inbox workflow:** categorize `_inbound/` items, write `meta.yaml` atomically and
+  refresh the index immediately.
+- 🧭 **Local + Cloud:** one merged catalog across two roots, conflict detection and
+  atomic entry moves between them.
+- 📖 **Guides & logos:** per-entry getting-started guides and archive-local platform and
+  device logos.
+- 💾 **Operations:** nightly SQLite backups with rotation, Admin status/maintenance,
+  device backfill and an interactive Windows USB mirror with managed launchers.
+- 🧱 **Simple data model:** plain `meta.yaml` files, disposable SQLite/FTS5 index, no
+  hidden state in the database.
+
+## 🚀 Quick start
 
 ```bash
 cp .env.example .env
@@ -26,15 +45,17 @@ docker compose up -d
 The UI and API listen on port `8049`; `GET /healthz` returns `{"status": "ok"}`.
 `docker-compose.example.yml` is a template only; the real `docker-compose.yml` is not
 part of the repository. The example includes an `aria2` sidecar that mounts the local
-archive root at the same container path as the app (not the cloud root). Use a dedicated aria2 instance exclusively for
-retro-archive: on worker startup, all active/waiting aria2 downloads that do not belong
-to one of its queued or running jobs are forcibly removed. Never point `ARIA2_RPC_URL`
-at an aria2 shared with other clients or downloads.
+archive root at the same container path as the app (not the cloud root).
+
+> ⚠️ **Use a dedicated aria2 instance exclusively for retro-archive.** On worker startup,
+> all active or waiting aria2 downloads that do not belong to one of its queued or
+> running jobs are forcibly removed. Never point `ARIA2_RPC_URL` at an aria2 shared with
+> other clients or downloads.
 
 The app has no login. Put it behind a reverse proxy (for example nginx with Authelia)
 or keep it on the LAN/VPN; `POST /api/inbox` is open inside that boundary.
 
-## Access and security
+## 🔐 Access and security
 
 The app deliberately has no authentication of its own. Run it behind a reverse proxy
 with Authelia, or inside your LAN/VPN; never expose it directly to the internet.
@@ -56,7 +77,7 @@ The iPhone Shortcut must pass through Authelia as well:
 Examples use placeholders such as `https://retro.example.org`; keep real hostnames,
 addresses and credentials out of the repository.
 
-## Configuration (ENV)
+## ⚙️ Configuration (ENV)
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -72,7 +93,7 @@ addresses and credentials out of the repository.
 | `TZ` | `Europe/Berlin` | timezone |
 | `LOG_LEVEL` | `INFO` | log level |
 
-## Volumes
+## 💾 Volumes
 
 | Container path | Purpose |
 |---|---|
@@ -89,7 +110,7 @@ so the local and optional cloud roots share one parent mount.
 Folders starting with `_` (for example `_inbound`, `_workbench`) and Synology metadata
 folders (`@eaDir`) are ignored by the scanner.
 
-## Backups
+## 🛟 Backups
 
 The app writes one backup of `CONFIG_DIR/archive.db` per day at `00:30` local time
 (`TZ`) to `BACKUP_DIR` (default `/backup`), named `archive-YYYYMMDD-HHMMSS.db` in local
@@ -122,7 +143,7 @@ container.
 Your own `docker-compose.yml` and `.env` are not stored in the repository and are not
 included in these backups; keep a separate backup of them. `.env` contains `ARIA2_SECRET`.
 
-### Restore
+### ♻️ Restore
 
 1. Stop the `retro-archive` container.
 2. Replace `/config/archive.db` with the chosen `archive-YYYYMMDD-HHMMSS.db` file
@@ -131,54 +152,70 @@ included in these backups; keep a separate backup of them. `.env` contains `ARIA
 4. Start the container. The index is rebuilt from `meta.yaml` as needed, while the
    restored database keeps the jobs table and download history.
 
-## Downloads
+## ⬇️ Downloads
 
 Jobs are stored in SQLite and processed by one worker through aria2. Each job moves
-through `queued`, `running`, `done`, `failed` or `cancelled`, and the landing page shows
-the latest jobs with status, a progress bar, error text and classification outcome,
-refreshed by local HTMX polling. Multi-URL jobs also show which URL is currently
-downloading (`URL 2 of 5`) and how many URLs are done. Downloads use
-`file-allocation=none`, so NFS/SMB/share mounts
-without `fallocate` support are accepted. aria2 RPC calls time out after 120 seconds;
-progress polling asks only for status and byte fields (the full file list is fetched on
-completion), follows aria2's `followedBy` child GID when a magnet/`.torrent` metadata
-download starts the actual torrent, and retries transport errors during status polling
-every 10 seconds for up to 5 minutes. After that budget is exhausted the job is marked
-failed without deleting partial files or `.aria2` control files; the aria2 GID is
-removed and a second job is prevented from starting while cleanup is pending. At worker
-startup, active/waiting aria2 downloads that belong to no queued or running job are
-removed so restored aria2 sessions cannot continue untracked or parallel downloads.
-Finished jobs can be cleaned up with **Hide** or **Hide finished**; **Show hidden**
-switches to a hidden-only list with **Restore** and **Back to visible jobs**. Hiding only sets a UI timestamp: the job row stays
-for duplicate checks and Inbound source matching, and no files are deleted. Failed and
-cancelled jobs can be retried with **Retry** (same URLs, title, note, guide URL and
-classification target; the old row stays) or removed with **Dismiss**; Dismiss only
-deletes the job entry and never files. A completed download whose categorization
-failed offers **Open inbound** for manual handling. Queued and running jobs offer **Cancel** (running asks for confirmation);
-cancelling stops aria2 cooperatively but never deletes partial files, `.aria2` files
-or `_inbound/` folders. Categorized jobs show **Open entry**, and job times are shown
-as relative ages. The header stays sticky at the top while scrolling and uses a warm,
-theme-aware surface that separates it from the page background.
+through `queued`, `running`, `done`, `failed` or `cancelled`. The landing page shows the
+latest jobs with status, a progress bar (indeterminate until the total size is known),
+age, error text and classification outcome.
 
-### Web form
+- ⏳ **Queued** jobs show their 1-based worker queue position.
+- 🚀 **Running** jobs show aria2 download speed (bytes/s) and a computed ETA when total
+  size and speed are known.
+- 🧵 **Multi-URL** jobs show the current URL and position (`URL 2 of 5`), the done-URL
+  count and an expandable list of all URLs with per-URL status and errors.
+- 🔄 The list polls `/partials/jobs/list` every 5 seconds via local HTMX. Unchanged
+  responses are not swapped; the scroll position and open URL lists survive polling.
+
+Downloads use `file-allocation=none`, so NFS/SMB/share mounts without `fallocate`
+support are accepted. aria2 RPC calls time out after 120 seconds; progress polling asks
+only for status and byte fields (the full file list is fetched on completion), follows
+aria2's `followedBy` child GID when a magnet/`.torrent` metadata download starts the
+actual torrent, and retries transport errors during status polling every 10 seconds for
+up to 5 minutes. After that budget is exhausted the job is marked failed without
+deleting partial files or `.aria2` control files; the aria2 GID is removed and a second
+job is prevented from starting while cleanup is pending. At worker startup, active or
+waiting aria2 downloads that belong to no queued or running job are removed so restored
+aria2 sessions cannot continue untracked or parallel downloads.
+
+Finished jobs can be cleaned up with **Hide** or **Hide finished**; **Show hidden**
+switches to a hidden-only list with **Restore** and **Back to visible jobs**. Hiding only
+sets a UI timestamp: the job row stays for duplicate checks and Inbound source matching,
+and no files are deleted. Failed and cancelled jobs can be retried with **Retry** (same
+URLs, title, note, guide URL and classification target; the old row stays) or removed
+with **Dismiss**; Dismiss only deletes the job entry and never files. A completed download
+whose categorization failed offers **Open inbound** for manual handling. Queued and
+running jobs offer **Cancel** (running asks for confirmation); cancelling stops aria2
+cooperatively but never deletes partial files, `.aria2` files or `_inbound/` folders.
+Categorized jobs show **Open entry**, and job times are shown as relative ages.
+
+The header stays sticky at the top while scrolling and uses a warm, theme-aware surface
+that separates it from the page background. A delayed top progress bar gives feedback
+for HTMX actions and filters (polling stays silent), action buttons are disabled while a
+request is pending, and classic POST forms are guarded against double submission.
+
+### 🌐 Web form
 
 On `/`, the downloads area is a two-column grid: the left column has the **Downloads**
 heading above the form, and the right column has **Latest downloads** on the same row
 above the job cards. On narrow screens both columns stack.
 
-Enter the download URL; optionally add a title, note and a **Getting
-started URL**. The guide URL is stored on the job and, after automatic or manual
-categorization, becomes the entry's guide source URL; its text is fetched in the
-background. For a multi-file entry, enter **one URL per line** in the URL field (or
-send an array as `urls` to `POST /api/inbox`): all files are downloaded sequentially
-into `_inbound/<title>/`, the title is required as a safe folder name, and the folder
-is categorized as one entry. `source.url` stays empty for multi-URL entries. For a
-torrent, submit a single `magnet:?xt=urn:btih:...` URI or a direct `http(s)`/`ftp` URL
-ending in `.torrent` (not mixed with other URLs or lines); the existing aria2 sidecar
-downloads it with `seed-time=0`, `bt-save-metadata=false` and, for `.torrent` URLs,
-`follow-torrent=mem`, so no seeding or leftover `.torrent` metadata remains after
-completion, and the torrent's top-level folder is categorized as one entry. The form is
-split into clear sections for the URL, optional title/note/guide details,
+Enter the download URL; optionally add a title, note and a **Getting started URL**. The
+guide URL is stored on the job and, after automatic or manual categorization, becomes
+the entry's guide source URL; its text is fetched in the background.
+
+For a multi-file entry, enter **one URL per line** in the URL field (or send an array
+as `urls` to `POST /api/inbox`): all files are downloaded sequentially into
+`_inbound/<title>/`, the title is required as a safe folder name, and the folder is
+categorized as one entry. `source.url` stays empty for multi-URL entries.
+
+For a torrent, submit a single `magnet:?xt=urn:btih:...` URI or a direct `http(s)`/`ftp`
+URL ending in `.torrent` (not mixed with other URLs or lines). The existing aria2
+sidecar downloads it with `seed-time=0`, `bt-save-metadata=false` and, for `.torrent`
+URLs, `follow-torrent=mem`, so no seeding or leftover `.torrent` metadata remains after
+completion. The torrent's top-level folder is categorized as one entry.
+
+The form is split into clear sections for the URL, optional title/note/guide details,
 **Download again**, optional classification and the submit action. Group choices show
 readable labels grouped by digit family (`01 Collections` instead of raw
 `01_Collections`), kind labels are readable, and the same classification script as
@@ -204,7 +241,7 @@ device hint. The form offers optional classification (`platform`, `kind`, `targe
   URL whose previous job is `done`; active `queued` or `running` jobs still return a
   conflict. The same `force` behavior is available on `POST /api/inbox`.
 
-### iPhone Shortcut
+### 📱 iPhone Shortcut
 
 1. Create a new Shortcut and enable **Show in Share Sheet** (input: URLs).
 2. Add the action **Get Contents of URL**:
@@ -233,7 +270,7 @@ Example request body:
 }
 ```
 
-### API
+### 🧩 API
 
 `POST /api/inbox` accepts a JSON body:
 
@@ -285,7 +322,7 @@ Example request body:
 HTMX 2.0.11 is vendored locally under `app/static/vendor/` (Zero-Clause BSD, no CDN);
 version and license are documented in `app/static/vendor/README.md`.
 
-## Inbound and archive
+## 📥 Inbound and archive
 
 Open `/inbound` to categorize items in `_inbound/`:
 
@@ -329,7 +366,7 @@ Open `/inbound` to categorize items in `_inbound/`:
 The index is rebuilt from all `meta.yaml` files on startup. Folders starting with `_` or
 `.` and `@eaDir` are skipped. Invalid `meta.yaml` files are logged and skipped.
 
-### Getting started guides
+### 📖 Getting started guides
 
 Click an entry in `/archive` or `/search` (or open `/archive/entry?path=...`) to read
 its getting started or installation guide and add one later.
@@ -354,23 +391,25 @@ its getting started or installation guide and add one later.
 - Guide content is plain text (HTML is never rendered) and is not part of full-text
   search.
 
-## Search
+## 🔎 Search
 
 Open `/search` to search titles, platforms, kinds, target devices, tags, notes and
-folder names. Each word is a prefix term and all words must match. Platform, kind,
-device, location (**All** / **Local** / **Cloud**) and USB mirror filters (**All** /
-**Included** / **Excluded**) can be combined; quick-filter toggles include **No guide**,
-**Conflict**, **Needs extraction**, **No target device** and **Over 15 GB** (entries
-strictly larger than 15 GiB). An empty query lists all indexed entries.
-Results show a location badge, a `Conflict` badge when the same relative entry path exists
-in both locations, a device badge when `target_device` is set, a `No USB` badge when the
-entry is excluded from the USB mirror, a `Guide`/`No guide` badge, and are paginated
-(50 per page) with Previous/Next controls.
-Typing and filter changes update the results via HTMX and keep the browser URL in sync;
-**Clear filters** resets the search. Clicking an entry opens its detail page and
-remembers the search as **Back to results**.
+folder names. Each word is a prefix term and all words must match; matching query terms
+are highlighted in the results. An empty query lists all indexed entries.
 
-## Platform and device logos
+Platform, kind, device, location (**All** / **Local** / **Cloud**) and USB mirror
+filters (**All** / **Included** / **Excluded**) can be combined with quick-filter
+toggles: **No guide**, **Conflict**, **Needs extraction**, **No target device** and
+**Over 15 GB** (entries strictly larger than 15 GiB). Active filters appear as removable
+chips, and quick-flag state survives live requests and pagination.
+
+Results show location, conflict, device, USB (`No USB`) and guide badges and are
+paginated (50 per page) with Previous/Next controls and a visible result range. Typing
+and filter changes update the results via HTMX and keep the browser URL in sync;
+**Clear filters** resets the search, and `/` focuses the search field. Clicking an entry
+opens its detail page and remembers the search as **Back to results**.
+
+## 🖼️ Platform and device logos
 
 Logos live in the archive, never in the repository or container image. Drop them into
 `<ARCHIVE_CLOUD_ROOT>/_logos/` when cloud is configured (preferred), or into
@@ -403,7 +442,7 @@ _logos/
 - To migrate existing logos, move `_logos/` from the local root into the cloud root after
   deploying the cloud-aware version; the app does not move it automatically.
 
-## Device images
+## 💿 Device images
 
 `device_image` entries can carry a `target_device` (for example `MiSTer`, `Pi400` or
 `The A1200`). Target devices are ordinary entry metadata just like platforms: the
@@ -418,7 +457,7 @@ value already exists; the first spelling of a new device is kept. Missing
 URLs. The download and inbound forms offer indexed devices as suggestions, and
 `/archive/edit` can always change the value later.
 
-### Device installations
+### 🧰 Device installations
 
 `12_Device_Installations` holds complete emulator or tool installations with their data
 on a target device rather than disk images. Entries use
@@ -428,7 +467,7 @@ system where applicable (for example `Amiga` or `Arcade`). The target device is 
 level-2 folder; changing the platform metadata leaves the entry in place, while
 changing `target_device` moves it to the new device folder.
 
-### Device backfill
+### 🧱 Device backfill
 
 Existing entries are not changed automatically. Open **Admin** (`/admin`) and click
 **Preview device backfill** to scan `meta.yaml` files without writing anything. The
@@ -439,7 +478,7 @@ values, preserves unknown `meta.yaml` keys, never overwrites an existing
 `target_device`, reports per-entry failures and updates the index. Startup and **Rescan**
 never write metadata.
 
-## Admin
+## 🛠️ Admin
 
 Open `/admin` for operational status and maintenance:
 
@@ -464,30 +503,41 @@ Open `/admin` for operational status and maintenance:
   conflict-safely when needed. Errors are reported per entry and no files are deleted.
 - **Device backfill** lives here as described under **Device images**.
 
-## Archive
+## 📚 Archive
 
 Open `/archive` for the indexed catalog overview merging `Local` and `Cloud`. It groups
 indexed entries by top-level group and platform with entry counts and accumulated size,
-and lists entries with title, location badge, conflict badge when the same path exists in
-both roots, device badge (when set), guide badge, path, size, tags and notes (50 per page
-with Previous/Next controls). The entry list offers an **All / Local / Cloud** location
-filter. Each entry card and the entry page show a compact `Local ⇄` / `Cloud ⇄` switch
-when both roots are configured; it asks for inline confirmation, updates an archive or
-search card in place, and atomically moves the entry folder on the same filesystem inside
-the same container mount. Existing target entries are never overwritten, and conflicts
-are reported without moving anything. The archive filter bar also offers quick-filter
-toggles such as **No guide**, **Conflict**, **Needs extraction**, **No target device** and
-**Over 15 GB** (entries strictly larger than 15 GiB); active filters appear as removable
-chips and apply to the group counts and entry list. Clicking a group card filters the listing to that group with an
-**All entries** reset link. Opening an entry from a filtered archive keeps that view in
-the entry's **Back to results** link, including the highlighted platform anchor or
-entries-section anchor. Clicking a group name filters to the whole group; clicking a
-platform row keeps all group entries visible, highlights that platform in the overview
-and entry list, and jumps directly to its heading (including the correct later page for
-large groups). The highlight stays active through pagination and can be
-removed with **Clear highlight** while keeping the group, or together with the group via
-**All entries**. Clicking an entry opens its detail page with metadata, the contents
-browser and the getting started guide; **Edit** remains its own action.
+and lists entries with title, location/conflict/device/guide badges, path, size, tags and
+notes (50 per page with Previous/Next controls).
+
+The filter bar sits above the group overview and combines **Location**
+(**All** / **Local** / **Cloud**) and **USB mirror** (**All** / **Included** /
+**Excluded**) selects with quick-filter toggles: **No guide**, **Conflict**,
+**Needs extraction**, **No target device** and **Over 15 GB** (entries strictly larger
+than 15 GiB). Active filters appear as removable chips, reset pagination, keep the URL
+in sync via HTMX and apply to the group counts, family totals, archive summary and entry
+list.
+
+Clicking a group card or group name filters to the whole group with an **All entries**
+reset link. A platform row keeps all group entries visible, highlights that platform in
+the overview and entry list, and jumps directly to its heading (including the correct
+later page for large groups). The highlight stays active through pagination and can be
+removed with **Clear highlight** while keeping the group. Opening an entry from a
+filtered archive keeps that view in the entry's **Back to results** link, including the
+highlighted platform anchor or entries-section anchor.
+
+Each entry card and the entry page show a compact `Local ⇄` / `Cloud ⇄` switch when both
+roots are configured. Its first click reveals an inline **Move to …?** confirmation;
+after confirmation the entry folder is atomically moved on the same filesystem inside the
+same container mount and archive/search cards refresh in place. Existing target entries
+are never overwritten, and conflicts are reported without moving anything.
+
+The entry detail page shows metadata, the contents browser and the getting started
+guide. **Copy path** and **Copy URL** buttons copy values to the clipboard, `source.added`
+is shown as a formatted date (raw ISO remains in `datetime`), previous/next links navigate
+within the same group and platform in title order while preserving location and
+**Back to results**, and the page reports how many `GETTING_STARTED*.txt` versions exist.
+**Edit** remains its own action.
 
 The entry **Contents** section is a read-only browser of the entry folder: directories
 are navigable with breadcrumbs, files show sizes, and only `.DS_Store`, `@eaDir`,
@@ -533,7 +583,7 @@ The archive page focuses on browsing and group filters. Index **Rescan** and dev
 backfill live under **Admin** (`/admin`). Group filters stay active through pagination
 and HTMX polling.
 
-## Edit
+## ✏️ Edit
 
 Opening **Edit** from an entry keeps its validated search/filtered-archive
 `return_to` context. Cancel returns to the entry page with that context, and a successful
@@ -561,7 +611,7 @@ to the updated entry with **Entry updated.** and the preserved **Back to results
 context. Categorizing new items reuses an existing platform's spelling
 case-insensitively; there is no bulk rename tool for existing platform folders.
 
-## USB mirror (Windows)
+## 🔌 USB mirror (Windows)
 
 Entries are included in the mirror by default. Exclude one directly from `/archive`,
 `/search` or `/archive/entry` with the compact `USB ✓` / `USB ✕` toggle button (this
@@ -580,7 +630,7 @@ root, `-NoDelete` for copy/update only, and `-UsbOnly` for entry folders without
 files. Entries with `no_usb: true` in `meta.yaml` are skipped by default; pass
 `-IncludeNoUsb` to mirror them as well.
 
-### Setup
+### 🧰 Setup
 
 1. Start or update the container. The image includes `scripts/usb-mirror.ps1` and the
    managed tool launchers `scripts/usb-mirror-tool.cmd`, `usb-mirror-tool-all.cmd`,
@@ -624,7 +674,7 @@ The default target folder is `<DriveRoot>\RetroArchive`; all mirrored paths, inc
 `-UsbOnly` entries, live below it. The marker stays in the drive root. Every launcher
 pauses at the end so messages and errors remain visible.
 
-### Mode launchers (double-click)
+### 🎛️ Mode launchers (double-click)
 
 The synchronized `.cmd` files start the interactive tool with a preset mode; double-click
 one, or pass extra options such as `-Drive E`, `-NoDelete`, `-IncludeNoUsb`,
@@ -642,7 +692,7 @@ the launcher name. Without `-Drive`, they ask for the drive.
 All launchers use the same review flow below. The older `usb-mirror.cmd`,
 `usb-mirror-all/local/cloud/usbonly/analyze.cmd` launchers are no longer shipped.
 
-### Interactive analysis and apply
+### 🚦 Interactive analysis and apply
 
 - **One analysis pass:** the tool reads the selected roots and the target with live
   progress (`Local entries: 12/324 (4%), 4567 files - entry: path`, updating every 250
@@ -718,7 +768,7 @@ All launchers use the same review flow below. The older `usb-mirror.cmd`,
   wildcards, `..` or reserved Windows device names (`CON`, `PRN`, `AUX`, `NUL`,
   `COM1`-`COM9`, `LPT1`-`LPT9`).
 
-### Manual Windows test checklist
+### ✅ Manual Windows test checklist
 
 Use a temporary test folder as `<archive-root>` and an expendable exFAT USB drive:
 
@@ -754,7 +804,7 @@ Use a temporary test folder as `<archive-root>` and an expendable exFAT USB driv
    empty source, and `-UsbOnly` when all entries have `no_usb: true` (message, exit 0, no
    deletion). Also check every launcher pauses at the end so errors stay readable.
 
-## Troubleshooting
+## 🩺 Troubleshooting
 
 Robocopy error 87 (`Falscher Parameter` / invalid parameter) while changing file
 attributes on the USB mirror is avoided by the current data-only copy engine: file data
@@ -782,7 +832,7 @@ starts but stays at a few KB/s while the same URL is fast in a browser, set a
 and submit the URL again. The partial file and `.aria2` control file are kept, so
 aria2 resumes the download; the app never overrides the User-Agent per request.
 
-## Run locally
+## 💻 Run locally
 
 ```bash
 python3 -m venv .venv
@@ -796,7 +846,7 @@ Open `http://localhost:8049/` for the landing page and `http://localhost:8049/he
 for the health check. Keep `CONFIG_DIR` on a local volume, never NFS: SQLite locking
 does not work reliably over NFS.
 
-## Development
+## 🧪 Development
 
 ```bash
 .venv/bin/ruff check .
@@ -830,6 +880,6 @@ status, `summary.updated` and `summary.failed` are reported. A non-200 response 
 `summary.failed > 0` fails the step, while `summary.updated = 0` emits a warning.
 Secrets are never printed. Without the secrets nothing is sent.
 
-## License
+## 📄 License
 
 MIT. See `LICENSE`.
