@@ -27,10 +27,8 @@
       {% if shown_count and (offset > 0 or result.total > shown_count) %} &middot; Showing {{ offset + 1 }}&ndash;{{ offset + shown_count }} of {{ result.total }}.{% endif %}
       &middot; Archive total: {{ archive_total_bytes | human_bytes }}.
       {% if current_group %} &middot; group {{ current_group }}{% endif %}
-      {% if current_platform is not none %} &middot; highlighted platform {{ current_platform or "Unassigned" }}{% endif %}
       {% if usb %} &middot; USB {{ "included" if usb == "on" else "excluded" }}{% endif %}
       {% if location %} &middot; location {{ location | location_label }}{% endif %}
-      {% if current_group and current_platform is not none %} &middot; <a href="/archive?group={{ current_group | urlencode }}{{ usb_query }}{{ location_query }}{{ quick_query }}#archive-entries">Clear highlight</a>{% endif %}
       {% if current_group %} &middot; <a href="/archive{{ page_query }}#archive-entries">All entries</a>{% endif %}
     </p>
   </div>
@@ -93,6 +91,12 @@
     </form>
     {{ quick_filter_links(quick_filters, "#archive-panel", "outerHTML") }}
     {{ filter_chips(active_filters, "#archive-panel", "outerHTML") }}
+    {% if current_group and current_platform is not none %}
+    <div class="filter-highlight">
+      <span>highlighted platform {{ current_platform or "Unassigned" }}</span>
+      <a href="/archive?group={{ current_group | urlencode }}{{ usb_query }}{{ location_query }}{{ quick_query }}#archive-entries">Clear highlight</a>
+    </div>
+    {% endif %}
   </div>
 
   <section class="archive-group-overview" aria-labelledby="archive-groups-heading">

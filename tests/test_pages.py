@@ -918,6 +918,11 @@ def test_archive_platform_highlight_without_filtering(sample_client):
     assert "group 01_Collections" in highlighted.text
     assert "highlighted platform Amiga" in highlighted.text
     assert "Clear highlight" in highlighted.text
+    assert (
+        highlighted.text.index('class="archive-filter-bar"')
+        < highlighted.text.index('class="filter-highlight"')
+        < highlighted.text.index('id="archive-groups-heading"')
+    )
     assert 'href="/archive?group=01_Collections#archive-entries"' in highlighted.text
     assert f'id="{amiga_anchor}"' in highlighted.text
     assert highlighted.text.count('aria-current="true"') == 1
@@ -1947,8 +1952,9 @@ def test_quick_filters_active_chips_and_badges(sample_client):
     assert "ReDream" in search_no_guide.text
     assert "Conflict Game" in search_no_guide.text
     assert "<mark>" not in search_no_guide.text
-    assert 'aria-label="Active filters"' in search_no_guide.text
-    assert 'aria-label="Remove No guide filter"' in search_no_guide.text
+    assert 'aria-label="Active filters"' not in search_no_guide.text
+    assert 'aria-label="Remove No guide filter"' not in search_no_guide.text
+    assert 'aria-pressed="true"' in search_no_guide.text
     assert 'name="no_guide" value="1"' in search_no_guide.text
     assert "return_to=/search%3Fno_guide%3D1" in search_no_guide.text
 
@@ -1973,18 +1979,14 @@ def test_quick_filters_active_chips_and_badges(sample_client):
     search_combo = client.get("/search", params={"platform": "Amiga", "no_guide": "1"})
     assert "No entries match this search." in search_combo.text
     assert 'aria-label="Remove Platform filter"' in search_combo.text
-    assert 'aria-label="Remove No guide filter"' in search_combo.text
+    assert 'aria-label="Remove No guide filter"' not in search_combo.text
     assert 'href="/search?no_guide=1"' in search_combo.text
-    assert 'href="/search?platform=Amiga"' in search_combo.text
-    assert (
-        'href="/search?platform=Amiga&amp;no_guide=1&amp;conflict=1"'
-        in search_combo.text
-    )
 
     archive_no_guide = client.get("/archive", params={"no_guide": "1"})
     assert "AmigaVision 2024" not in archive_no_guide.text
     assert 'name="no_guide" value="1"' in archive_no_guide.text
-    assert '<ul class="filter-chips" aria-label="Active filters">' in archive_no_guide.text
+    assert 'aria-label="Active filters"' not in archive_no_guide.text
+    assert 'aria-label="Remove No guide filter"' not in archive_no_guide.text
     assert 'aria-pressed="true"' in archive_no_guide.text
     assert 'data-group="01_Collections"' not in archive_no_guide.text
     assert 'data-group="02_Games"' in archive_no_guide.text
@@ -1993,7 +1995,7 @@ def test_quick_filters_active_chips_and_badges(sample_client):
 
     archive_combo = client.get("/archive", params={"usb": "on", "no_guide": "1"})
     assert 'aria-label="Remove USB mirror filter"' in archive_combo.text
-    assert 'aria-label="Remove No guide filter"' in archive_combo.text
+    assert 'aria-label="Remove No guide filter"' not in archive_combo.text
     assert 'href="/archive?no_guide=1"' in archive_combo.text
     assert 'href="/archive?usb=on"' in archive_combo.text
 
@@ -2029,7 +2031,7 @@ def test_over_15gb_quick_filter_in_search_and_archive(sample_client):
     assert "ReDream" not in search_page.text
     assert "Over 15 GB" in search_page.text
     assert 'aria-pressed="true"' in search_page.text
-    assert 'aria-label="Remove Over 15 GB filter"' in search_page.text
+    assert 'aria-label="Remove Over 15 GB filter"' not in search_page.text
     assert 'name="over_15gb" value="1"' in search_page.text
     assert "return_to=/search%3Fover_15gb%3D1" in search_page.text
 
@@ -2038,7 +2040,7 @@ def test_over_15gb_quick_filter_in_search_and_archive(sample_client):
     assert "MiSTer Image Pack" in archive_page.text
     assert "ReDream" not in archive_page.text
     assert 'aria-pressed="true"' in archive_page.text
-    assert 'aria-label="Remove Over 15 GB filter"' in archive_page.text
+    assert 'aria-label="Remove Over 15 GB filter"' not in archive_page.text
     assert 'name="over_15gb" value="1"' in archive_page.text
     assert "&amp;over_15gb=1" in archive_page.text
     assert "return_to=/archive%3Fover_15gb%3D1%23archive-entries" in archive_page.text

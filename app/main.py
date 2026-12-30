@@ -443,9 +443,6 @@ def _archive_context(
         )
     if location_filter:
         active_entries.append(("location", "Location", label_for(location_filter)))
-    for key, label in _QUICK_FILTERS:
-        if quick[key]:
-            active_entries.append((key, label, ""))
     active_filters, quick_filters = _filter_view(
         "/archive",
         base_params,
@@ -1052,9 +1049,6 @@ def _search_context(
         )
     if location_filter:
         active_entries.append(("location", "Location", label_for(location_filter)))
-    for key, label in _QUICK_FILTERS:
-        if quick[key]:
-            active_entries.append((key, label, ""))
     active_filters, quick_filters = _filter_view(
         "/search",
         base_params,

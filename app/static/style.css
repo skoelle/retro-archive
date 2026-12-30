@@ -929,8 +929,10 @@ footer .build-info {
 }
 
 .archive-filter-bar {
-  display: grid;
-  gap: 0.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
   margin-bottom: 0.75rem;
 }
 
@@ -1015,6 +1017,29 @@ footer .build-info {
 .filter-chip-remove:hover {
   background: var(--warn-bg);
   color: var(--warn-fg);
+}
+
+.filter-highlight {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0.65rem;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.filter-highlight a {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.filter-highlight a:hover,
+.filter-highlight a:focus-visible {
+  text-decoration: underline;
 }
 
 mark {
