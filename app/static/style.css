@@ -1141,6 +1141,13 @@ kbd {
   gap: 0.5rem;
 }
 
+.search-filter-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
 @media (min-width: 640px) {
   .inbound-form-fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2085,10 +2092,6 @@ kbd {
   color: var(--warn-fg);
 }
 
-.search-shortcut-hint {
-  margin: -0.75rem 0 0.85rem;
-  font-size: 0.8rem;
-}
 
 .back-link {
   margin: 0 0 0.5rem;

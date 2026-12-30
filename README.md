@@ -20,8 +20,8 @@ Normative behavior lives in `SPEC.md`, project status and decisions in `PLAN.md`
   torrent support, retries, hide/show and optional automatic categorization.
 - 🗂️ **Fixed taxonomy:** retro collections, games, ROMs, device images/installations,
   documentation, media, event photos, PC savegames, tools, mods and 3D prints.
-- 🔎 **Search & browse:** full-text search, grouped archive overview, quick filters,
-  removable filter chips and location/USB filters that apply to counts and results.
+- 🔎 **Search & browse:** full-text search, grouped archive overview, quick-filter
+  toggles and location/USB filters that apply to counts and results.
 - 📥 **Inbox workflow:** categorize `_inbound/` items, write `meta.yaml` atomically and
   refresh the index immediately.
 - 🧭 **Local + Cloud:** one merged catalog across two roots, conflict detection and
@@ -400,8 +400,9 @@ are highlighted in the results. An empty query lists all indexed entries.
 Platform, kind, device, location (**All** / **Local** / **Cloud**) and USB mirror
 filters (**All** / **Included** / **Excluded**) can be combined with quick-filter
 toggles: **No guide**, **Conflict**, **Needs extraction**, **No target device** and
-**Over 15 GB** (entries strictly larger than 15 GiB). Active filters appear as removable
-chips, and quick-flag state survives live requests and pagination.
+**Over 15 GB** (entries strictly larger than 15 GiB). The quick-filter toggles sit next to
+**Search** and **Clear filters**; their state survives live requests and pagination, and
+the form controls show the remaining active filters.
 
 Results show location, conflict, device, USB (`No USB`) and guide badges and are
 paginated (50 per page) with Previous/Next controls and a visible result range. Typing

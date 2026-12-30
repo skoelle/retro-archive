@@ -578,6 +578,10 @@ def test_search_page_and_filters(sample_client):
     assert htmx.status_code == 200
     assert "<html" not in htmx.text
     assert "1 result found." in htmx.text and "<mark>Ami</mark>gaVision 2024" in htmx.text
+    assert 'id="search-filter-controls"' in htmx.text
+    assert 'hx-swap-oob="innerHTML"' in htmx.text
+    assert 'aria-label="Quick filters"' in htmx.text
+    assert 'aria-label="Active filters"' not in htmx.text
 
     q = client.get("/search?q=Ami")
     assert "1 result found." in q.text and "<mark>Ami</mark>gaVision 2024" in q.text
@@ -1973,9 +1977,10 @@ def test_quick_filters_active_chips_and_badges(sample_client):
 
     search_combo = client.get("/search", params={"platform": "Amiga", "no_guide": "1"})
     assert "No entries match this search." in search_combo.text
-    assert 'aria-label="Remove Platform filter"' in search_combo.text
+    assert 'aria-label="Active filters"' not in search_combo.text
+    assert 'aria-label="Remove Platform filter"' not in search_combo.text
     assert 'aria-label="Remove No guide filter"' not in search_combo.text
-    assert 'href="/search?no_guide=1"' in search_combo.text
+    assert 'href="/search?platform=Amiga"' in search_combo.text
 
     archive_no_guide = client.get("/archive", params={"no_guide": "1"})
     assert "AmigaVision 2024" not in archive_no_guide.text

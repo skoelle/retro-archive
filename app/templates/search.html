@@ -1,9 +1,9 @@
 {% extends "base.html" %}
+{% from "partials/filter_chips.html" import quick_filter_links %}
 
 {% block content %}
 <section class="intro">
   <h1>Search</h1>
-  <p>Search titles, platforms, kinds, tags, notes and folder names.</p>
 </section>
 
 <form id="search-form" class="search-form" action="/search" method="get" hx-indicator="#page-progress">
@@ -119,9 +119,11 @@
   <div class="search-actions">
     <button type="submit" class="button">Search</button>
     <a class="button secondary" href="/search">Clear filters</a>
+    <div id="search-filter-controls" class="search-filter-controls">
+      {{ quick_filter_links(quick_filters, "#search-results", "innerHTML") }}
+    </div>
   </div>
 </form>
-<p class="muted search-shortcut-hint">Press <kbd>/</kbd> to focus the search field.</p>
 
 <div id="search-results" hx-indicator="#page-progress">
   {% include "partials/search.html" %}

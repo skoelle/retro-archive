@@ -1034,27 +1034,7 @@ def _search_context(
     if offset > 0:
         return_params.append(("offset", str(offset)))
     return_to = _filter_url("/search", return_params)
-    active_entries: list[tuple[str, str, str]] = []
-    if q:
-        active_entries.append(("q", "Search", q))
-    if platform:
-        active_entries.append(("platform", "Platform", platform))
-    if kind:
-        active_entries.append(("kind", "Kind", kind))
-    if device:
-        active_entries.append(("device", "Device", device))
-    if usb_filter:
-        active_entries.append(
-            ("usb", "USB mirror", "Included" if usb_filter == "on" else "Excluded")
-        )
-    if location_filter:
-        active_entries.append(("location", "Location", label_for(location_filter)))
-    active_filters, quick_filters = _filter_view(
-        "/search",
-        base_params,
-        quick,
-        active_entries,
-    )
+    _, quick_filters = _filter_view("/search", base_params, quick, [])
     return {
         "title": "Retro Archive",
         "q": q,
@@ -1069,7 +1049,6 @@ def _search_context(
         "missing_device": missing_device,
         "over_15gb": over_15gb,
         "quick_filters": quick_filters,
-        "active_filters": active_filters,
         "locations": configured_locations(cfg),
         "result": result,
         "platforms": search.list_platforms(),

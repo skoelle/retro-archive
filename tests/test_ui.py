@@ -345,8 +345,15 @@ def test_request_feedback_markup_script_and_styles(client):
     assert '<form id="search-form" class="search-form" action="/search" method="get"' in search.text
     assert 'hx-indicator="#page-progress"' in search.text
     assert '<div id="search-results" hx-indicator="#page-progress">' in search.text
-    assert "Press <kbd>/</kbd> to focus the search field." in search.text
-    assert 'aria-label="Quick filters"' in search.text
+    assert "Press <kbd>/</kbd>" not in search.text
+    assert "Search titles, platforms, kinds, tags, notes and folder names." not in search.text
+    assert (
+        search.text.index('class="search-actions"')
+        < search.text.index('aria-label="Quick filters"')
+        < search.text.index('id="search-results"')
+    )
+    assert search.text.count('aria-label="Quick filters"') == 1
+    assert 'aria-label="Active filters"' not in search.text
 
 
 def test_build_info_footer_admin_and_asset_version(tmp_path, clean_env, fake_aria2):
