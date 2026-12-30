@@ -91,12 +91,6 @@
     </form>
     {{ quick_filter_links(quick_filters, "#archive-panel", "outerHTML") }}
     {{ filter_chips(active_filters, "#archive-panel", "outerHTML") }}
-    {% if current_group and current_platform is not none %}
-    <div class="filter-highlight">
-      <span>highlighted platform {{ current_platform or "Unassigned" }}</span>
-      <a href="/archive?group={{ current_group | urlencode }}{{ usb_query }}{{ location_query }}{{ quick_query }}#archive-entries">Clear highlight</a>
-    </div>
-    {% endif %}
   </div>
 
   <section class="archive-group-overview" aria-labelledby="archive-groups-heading">

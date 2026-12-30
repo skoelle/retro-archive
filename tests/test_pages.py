@@ -916,13 +916,8 @@ def test_archive_platform_highlight_without_filtering(sample_client):
     assert "Atari Demo" in highlighted.text
     assert "No Platform" in highlighted.text
     assert "group 01_Collections" in highlighted.text
-    assert "highlighted platform Amiga" in highlighted.text
-    assert "Clear highlight" in highlighted.text
-    assert (
-        highlighted.text.index('class="archive-filter-bar"')
-        < highlighted.text.index('class="filter-highlight"')
-        < highlighted.text.index('id="archive-groups-heading"')
-    )
+    assert "<strong>Highlighted platform</strong>: Amiga" in highlighted.text
+    assert "Clear highlight" not in highlighted.text
     assert 'href="/archive?group=01_Collections#archive-entries"' in highlighted.text
     assert f'id="{amiga_anchor}"' in highlighted.text
     assert highlighted.text.count('aria-current="true"') == 1
@@ -936,7 +931,7 @@ def test_archive_platform_highlight_without_filtering(sample_client):
     assert "AmigaVision 2024" in group_only.text
     assert "Atari Demo" in group_only.text
     assert "No Platform" in group_only.text
-    assert "highlighted platform" not in group_only.text
+    assert "Highlighted platform" not in group_only.text
     assert "Clear highlight" not in group_only.text
     assert group_only.text.count('aria-current="true"') == 1
     assert "platform-highlight" not in group_only.text
@@ -947,8 +942,8 @@ def test_archive_platform_highlight_without_filtering(sample_client):
     assert "3 entries indexed." in unassigned.text
     assert "AmigaVision 2024" in unassigned.text
     assert "No Platform" in unassigned.text
-    assert "highlighted platform Unassigned" in unassigned.text
-    assert "Clear highlight" in unassigned.text
+    assert "<strong>Highlighted platform</strong>: Unassigned" in unassigned.text
+    assert "Clear highlight" not in unassigned.text
     assert f'id="{unassigned_anchor}"' in unassigned.text
     assert unassigned.text.count('aria-current="true"') == 1
     assert unassigned.text.count("platform-highlight") == 1
@@ -956,7 +951,7 @@ def test_archive_platform_highlight_without_filtering(sample_client):
     platform_only = client.get("/partials/archive", params={"platform": "Atari ST"})
     assert "6 entries indexed." in platform_only.text
     assert "Atari Demo" in platform_only.text
-    assert "highlighted platform" not in platform_only.text
+    assert "Highlighted platform" not in platform_only.text
 
     empty = client.get(
         "/partials/archive", params={"group": "99_Other", "platform": "Amiga"}

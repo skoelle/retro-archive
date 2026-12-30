@@ -514,15 +514,15 @@ The filter bar sits above the group overview and combines **Location**
 (**All** / **Local** / **Cloud**) and **USB mirror** (**All** / **Included** /
 **Excluded**) selects with quick-filter toggles: **No guide**, **Conflict**,
 **Needs extraction**, **No target device** and **Over 15 GB** (entries strictly larger
-than 15 GiB). Active filters appear as removable chips, reset pagination, keep the URL
-in sync via HTMX and apply to the group counts, family totals, archive summary and entry
-list.
+than 15 GiB). Active exact filters appear as removable chips while quick-filter toggles
+stay pressed (click again to turn them off), reset pagination, keep the URL in sync via
+HTMX and apply to the group counts, family totals, archive summary and entry list.
 
 Clicking a group card or group name filters to the whole group with an **All entries**
 reset link. A platform row keeps all group entries visible, highlights that platform in
 the overview and entry list, and jumps directly to its heading (including the correct
 later page for large groups). The highlight stays active through pagination and can be
-removed with **Clear highlight** while keeping the group. Opening an entry from a
+removed with the × on the **Highlighted platform** chip while keeping the group. Opening an entry from a
 filtered archive keeps that view in the entry's **Back to results** link, including the
 highlighted platform anchor or entries-section anchor.
 

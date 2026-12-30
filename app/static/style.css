@@ -1019,28 +1019,6 @@ footer .build-info {
   color: var(--warn-fg);
 }
 
-.filter-highlight {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.2rem 0.65rem;
-  border: 1px solid var(--accent);
-  border-radius: 999px;
-  background: var(--card);
-  color: var(--muted);
-  font-size: 0.78rem;
-}
-
-.filter-highlight a {
-  color: var(--accent);
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.filter-highlight a:hover,
-.filter-highlight a:focus-visible {
-  text-decoration: underline;
-}
 
 mark {
   padding: 0 0.12em;
