@@ -253,6 +253,7 @@ _KIND_LABELS = {
     "game": "Game",
     "roms": "ROMs",
     "device_image": "Device image",
+    "device_pack": "Device pack",
     "device_installation": "Device installation",
     "emulator": "Emulator",
     "magazine": "Magazine",

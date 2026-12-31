@@ -59,6 +59,13 @@ def test_group_info_maps_codes_names_icons_and_families():
     assert device_installations["icon"] == "device"
     assert device_installations["key"] == "1x"
 
+    device_packs = archive_view.group_info("13_Device_Packs")
+    assert device_packs["code"] == "13"
+    assert device_packs["name"] == "Device Packs"
+    assert device_packs["icon"] == "device_pack"
+    assert device_packs["key"] == "1x"
+    assert device_packs["title"] == "Groups 10–19"
+
     unknown = archive_view.group_info("99_Extra")
     assert unknown["code"] == "99"
     assert unknown["name"] == "Extra"

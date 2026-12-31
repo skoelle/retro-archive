@@ -627,6 +627,7 @@ def test_taxonomy_groups_include_software_groups():
     assert "55_Cheats" in TAXONOMY_GROUPS
     assert "56_Retro_Literature" in TAXONOMY_GROUPS
     assert "57_Novels" in TAXONOMY_GROUPS
+    assert "13_Device_Packs" in TAXONOMY_GROUPS
     assert "93_Retro_Toys" in TAXONOMY_GROUPS
     assert "book" in ENTRY_KINDS
     assert "documentation" in ENTRY_KINDS
@@ -638,6 +639,7 @@ def test_taxonomy_groups_include_software_groups():
     assert "model" in ENTRY_KINDS
     assert "12_Device_Installations" in TAXONOMY_GROUPS
     assert "device_installation" in ENTRY_KINDS
+    assert "device_pack" in ENTRY_KINDS
     assert "savegame" in ENTRY_KINDS
 
 
@@ -742,6 +744,32 @@ def test_categorize_retro_toys_direct_group(tmp_path, sample_archive, fake_aria2
     assert (target / "tomy.zip").is_file()
     meta = sidecar.read_meta(target)
     assert meta["platform"] == "Tomy" and meta["kind"] == "collection"
+
+
+def test_categorize_device_packs_group_and_kind(tmp_path, sample_archive, fake_aria2):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    source = sample_archive / "_inbound" / "aibo-pack.zip"
+    source.write_bytes(b"pack")
+    result = asyncio.run(
+        _categorize(
+            cfg,
+            fake_aria2,
+            "aibo-pack.zip",
+            "AiBO",
+            "device_pack",
+            "13_Device_Packs",
+            "AiBO",
+        )
+    )
+    target = sample_archive / "13_Device_Packs" / "AiBO" / "aibo-pack"
+    assert result["path"] == "13_Device_Packs/AiBO/aibo-pack"
+    assert result["kind"] == "device_pack"
+    assert result["platform"] == "AiBO"
+    assert result["packaging"] == "archive"
+    meta = sidecar.read_meta(target)
+    assert meta["kind"] == "device_pack"
+    assert meta["target_device"] == "AiBO"
 
 
 def test_taxonomy_includes_media_group_and_kinds():

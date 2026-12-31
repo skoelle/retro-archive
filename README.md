@@ -19,7 +19,7 @@ Normative behavior lives in `SPEC.md`, project status and decisions in `PLAN.md`
 - ⬇️ **Downloads:** one sequential aria2 worker with progress, speed/ETA, multi-URL jobs,
   torrent support, retries, hide/show and optional automatic categorization.
 - 🗂️ **Fixed taxonomy:** retro collections, games, ROMs, device images/installations,
-  documentation, retro cheats, retro literature, novels, media, event photos, retro toys, PC savegames, tools, mods and 3D prints.
+  documentation, retro cheats, retro literature, novels, media, event photos, retro toys, handheld/robot device packs, PC savegames, tools, mods and 3D prints.
 - 🔎 **Search & browse:** full-text search, grouped archive overview, quick-filter
   toggles and location/USB filters that apply to counts and results.
 - 📥 **Inbox workflow:** categorize `_inbound/` items, write `meta.yaml` atomically and
@@ -467,6 +467,15 @@ a required `target_device` (for example `macOS`) and `platform` naming the emula
 system where applicable (for example `Amiga` or `Arcade`). The target device is the
 level-2 folder; changing the platform metadata leaves the entry in place, while
 changing `target_device` moves it to the new device folder.
+
+### 🕹️ Device packs
+
+`13_Device_Packs` holds standalone consumer device packs for handhelds and robots
+(for example AIBO, RG35XX, Pocket GO and Odroid GO). Entries use
+`13_Device_Packs/<platform>/<entry>` where `platform` names the device family;
+firmware, software and SD-card/memory-stick packs use `kind: device_pack`, while
+accompanying cards or manuals may use `collection` or `documentation`.
+Computer-, FPGA- and software images remain in `11_Device_Images`.
 
 ### 🧱 Device backfill
 

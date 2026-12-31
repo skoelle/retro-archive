@@ -13,6 +13,7 @@ _GROUP_ICONS = {
     "07": "metadata",
     "11": "device",
     "12": "device",
+    "13": "device_pack",
     "51": "bbs",
     "52": "sound",
     "53": "graphics",
