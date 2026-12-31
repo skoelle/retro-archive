@@ -625,6 +625,8 @@ def test_taxonomy_groups_include_software_groups():
     assert "53_Graphics" in TAXONOMY_GROUPS
     assert "54_Documentation" in TAXONOMY_GROUPS
     assert "55_Cheats" in TAXONOMY_GROUPS
+    assert "56_Retro_Literature" in TAXONOMY_GROUPS
+    assert "57_Novels" in TAXONOMY_GROUPS
     assert "book" in ENTRY_KINDS
     assert "documentation" in ENTRY_KINDS
     assert "82_System_Software" in TAXONOMY_GROUPS
@@ -698,6 +700,27 @@ def test_categorize_cheats_group_and_kinds(tmp_path, sample_archive, fake_aria2)
         assert result["path"] == f"55_Cheats/{platform}/{source.stem}"
         assert result["kind"] == kind
         assert result["packaging"] == ("file" if item.endswith(".html") else "archive")
+        assert (target / item).is_file()
+        meta = sidecar.read_meta(target)
+        assert meta["platform"] == platform and meta["kind"] == kind
+
+
+def test_categorize_retro_literature_and_novels_groups(tmp_path, sample_archive, fake_aria2):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    cases = (
+        ("retro-book.pdf", "General", "book", "56_Retro_Literature"),
+        ("load-magazine.iso", "General", "magazine", "56_Retro_Literature"),
+        ("novel.epub", "General", "book", "57_Novels"),
+    )
+    for item, platform, kind, group in cases:
+        source = sample_archive / "_inbound" / item
+        source.write_bytes(b"content")
+        result = asyncio.run(_categorize(cfg, fake_aria2, item, platform, kind, group))
+        target = sample_archive / group / platform / source.stem
+        assert result["path"] == f"{group}/{platform}/{source.stem}"
+        assert result["kind"] == kind
+        assert result["packaging"] == ("image" if item.endswith(".iso") else "file")
         assert (target / item).is_file()
         meta = sidecar.read_meta(target)
         assert meta["platform"] == platform and meta["kind"] == kind

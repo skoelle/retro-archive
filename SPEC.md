@@ -27,6 +27,7 @@ Retro content, retro books and documentation in `54_Documentation`, retro cheats
 - Per-file metadata.
 - Launching emulators.
 - Films, series, concerts and other non-retro media, even inside `91_media`.
+- General non-retro non-fiction books and documentation outside `57_Novels`.
 - Private retro photo collections, museum photos and general non-event photos outside `92_Event_Photos`.
 - Non-PC savegames outside the dedicated `84_PC_Savegames` group.
 
@@ -48,6 +49,8 @@ The numeric prefixes are real folder names (on the NAS and on the USB disk). Gap
   53_Graphics/         graphics and pixel-art software
   54_Documentation/    retro books, manuals and documentation about computers and games
   55_Cheats/           retro cheat codes, cheat sheets and cheat collections
+  56_Retro_Literature/ retro non-fiction books and magazines about retro computing and gaming
+  57_Novels/           novels, novellas and other fiction
   81_Misc_Emulators/   emulators and emulator-related tools
   82_System_Software/  OS, firmware, AI and general utility software (never games)
   83_Tools_PC_Games/   tools and utilities for modern Windows 10+ PC games
@@ -60,15 +63,17 @@ The numeric prefixes are real folder names (on the NAS and on the USB disk). Gap
 
 Rules:
 
-- Level 2 is the platform or device (e.g. `Atari ST`, `Amiga`, `DOS_WIN`, `Dreamcast`, `MiSTer`); for `12_Device_Installations` it is the target device (for example `macOS`), for `54_Documentation` and `55_Cheats` it is the subject platform the work is about (or `General`), for `84_PC_Savegames` it is `Windows`, for `91_media` the media type (`Music` or `Video`) and for `92_Event_Photos` the event type (`Fairs` or `Meetups`). `83_Tools_PC_Games`, `85_PC_Mods` and `86_3D_Print` have no level-2 folder; their entries live directly under the group.
+- Level 2 is the platform or device (e.g. `Atari ST`, `Amiga`, `DOS_WIN`, `Dreamcast`, `MiSTer`); for `12_Device_Installations` it is the target device (for example `macOS`), for `54_Documentation`, `55_Cheats`, `56_Retro_Literature` and `57_Novels` it is the subject platform the work is about (or `General`), for `84_PC_Savegames` it is `Windows`, for `91_media` the media type (`Music` or `Video`) and for `92_Event_Photos` the event type (`Fairs` or `Meetups`). `83_Tools_PC_Games`, `85_PC_Mods` and `86_3D_Print` have no level-2 folder; their entries live directly under the group.
 - `12_Device_Installations` holds complete emulator or tool installations and their data on a target device rather than disk images. Entries live under `<group>/<target_device>/<entry>` with `kind: device_installation`, a required explicit `target_device` and `platform` naming the emulated system where applicable (for example `Amiga` or `Arcade`); platform edits do not move these entries, while a different `target_device` moves them to the new device folder.
 - Canonical platform names:
   - `DOS_WIN` covers retro DOS and Windows through Windows 98 (including Windows 95/98 and DOS-era PC content); it is never used for modern Windows content.
   - `Windows` is the platform for modern Windows (Windows 10/11-era) games, mods, tools, software and savegames; it is used for all modern Windows content (not `Windows 11`). No platform-folder rename is planned.
   - `Atari ST` is the canonical spelling, including the space.
   - `GameCube_Wii` is the combined platform for emulator content covering both GameCube and Wii; it avoids a separate multiplatform label. Single-console-specific entries may use `GameCube` or `Wii` when appropriate.
-- The `5x` groups hold non-emulator software, documentation and cheats by topic: `51_BBS` (BBS software and terminal tools), `52_Sound` (audio/music software), `53_Graphics` (graphics/pixel-art software), `54_Documentation` (retro books, manuals and documentation about computers and games) and `55_Cheats` (retro cheat codes, cheat sheets and cheat collections). Entries use `<group>/<platform>/<entry>`; for the software groups `platform` is the actual target platform (for example `Windows`) and `kind` is `tool` unless a more specific non-game kind applies.
-- `54_Documentation` holds retro books (`kind: book`), manuals and hardware/software documentation (`kind: documentation`), and retro magazines (existing `kind: magazine`); the level-2 folder is the platform the work is about (for example `Amiga` or `DOS_WIN`), or `General` for cross-platform works. General non-retro books and documentation do not belong in the archive.
+- The `5x` groups hold non-emulator software, documentation and cheats by topic: `51_BBS` (BBS software and terminal tools), `52_Sound` (audio/music software), `53_Graphics` (graphics/pixel-art software), `54_Documentation` (retro manuals and platform documentation about computers and games), `55_Cheats` (retro cheat codes, cheat sheets and cheat collections), `56_Retro_Literature` (retro non-fiction books and magazines about retro computing and gaming) and `57_Novels` (novels, novellas and other fiction). Entries use `<group>/<platform>/<entry>`; for the software groups `platform` is the actual target platform (for example `Windows`) and `kind` is `tool` unless a more specific non-game kind applies.
+- `54_Documentation` holds retro manuals, hardware/software documentation and platform-specific technical/reference books (`kind: documentation` or `book`); the level-2 folder is the platform the work is about (for example `Amiga` or `DOS_WIN`), or `General` for cross-platform works. Retro non-fiction books and retro magazines live in `56_Retro_Literature`; novels and other fiction live in `57_Novels`; general non-retro non-fiction books and documentation do not belong in the archive.
+- `56_Retro_Literature` holds retro non-fiction books (`kind: book`) and retro magazines (`kind: magazine`) about retro computing, gaming and culture; the level-2 folder is the subject platform (for example `Atari ST`), or `General` for cross-platform works.
+- `57_Novels` holds novels, novellas and other fiction (`kind: book`); the level-2 folder is the subject platform, or `General` for works not tied to a platform. General non-retro non-fiction books and documentation stay out of the archive.
 - `55_Cheats` holds retro game cheat codes, cheat sheets and cheat collections (`kind: documentation`, `collection` or `other`); the level-2 folder is the subject platform the cheats are for (for example `Atari ST` or `Amiga`), or `General` for cross-platform works. Modern Windows PC cheat tables stay in `83_Tools_PC_Games/Cheat_Tables`.
 - The `8x` groups hold software, mods and 3D-print projects and never games; tools and miscellaneous software belong there.
 - `83_Tools_PC_Games` is for tools and utilities for modern Windows 10+ PC games (trainers, mod managers, cheat tables). It does not mean retro `DOS_WIN`, Windows 95/98 or DOS content; those stay under `02_Games/DOS_WIN` or `01_Collections`.
@@ -292,6 +297,7 @@ The `/admin` page also contains operational status and controls:
 
 ## 15. Changelog
 
+- v1.04: split retro non-fiction books/magazines into new top-level group `56_Retro_Literature` and novels/fiction into new top-level group `57_Novels`; `54_Documentation` keeps platform manuals, hardware/software documentation and technical/reference books, while general non-retro non-fiction stays out of scope and both new groups use `<group>/<platform>/<entry>` with the subject platform or `General`.
 - v1.03: new top-level group `55_Cheats` for retro cheat codes, cheat sheets and cheat collections, using `<group>/<platform>/<entry>` with the subject platform (or `General` for cross-platform works) and existing kinds such as `documentation`, `collection` or `other`; modern PC cheat tables remain in `83_Tools_PC_Games/Cheat_Tables`.
 - v1.02: move search quick-filter toggles into the actions row after **Search** and **Clear filters**, remove active-filter chips from `/search`, and drop the search intro description and `/` shortcut hint text.
 - v1.01: remove the redundant `highlighted platform` label and **Clear highlight** link from the archive filter row; the active `Highlighted platform` chip with its × clears the highlight while keeping the group.

@@ -19,7 +19,7 @@ Normative behavior lives in `SPEC.md`, project status and decisions in `PLAN.md`
 - ⬇️ **Downloads:** one sequential aria2 worker with progress, speed/ETA, multi-URL jobs,
   torrent support, retries, hide/show and optional automatic categorization.
 - 🗂️ **Fixed taxonomy:** retro collections, games, ROMs, device images/installations,
-  documentation, retro cheats, media, event photos, PC savegames, tools, mods and 3D prints.
+  documentation, retro cheats, retro literature, novels, media, event photos, PC savegames, tools, mods and 3D prints.
 - 🔎 **Search & browse:** full-text search, grouped archive overview, quick-filter
   toggles and location/USB filters that apply to counts and results.
 - 📥 **Inbox workflow:** categorize `_inbound/` items, write `meta.yaml` atomically and
@@ -557,15 +557,23 @@ next attempt uses the cached listing. Browsers without a plugin cannot play ever
 codec (for example some `.mkv` files); use the **Open media** or **Download** links in
 that case.
 
-`54_Documentation` holds retro books, manuals, hardware/software documentation and
-retro magazines, organized as `54_Documentation/<platform>/<entry>` with the subject
-platform (or `General` for cross-platform works) and kinds `book`, `documentation`
-or the existing `magazine`. General non-retro books and documentation do not belong
-in the archive.
+`54_Documentation` holds retro manuals, hardware/software documentation and
+platform-specific technical/reference books, organized as
+`54_Documentation/<platform>/<entry>` with the subject platform (or `General` for
+cross-platform works) and kinds `book` or `documentation`. General non-retro
+non-fiction books and documentation do not belong in the archive.
 
 `55_Cheats` holds retro cheat codes, cheat sheets and cheat collections, organized as
 `55_Cheats/<platform>/<entry>` with the subject platform (or `General` for cross-platform
 works); modern Windows PC cheat tables stay in `83_Tools_PC_Games/Cheat_Tables`.
+
+`56_Retro_Literature` holds retro non-fiction books and retro magazines about retro
+computing, gaming and culture, organized as `56_Retro_Literature/<platform>/<entry>`
+with the subject platform (or `General` for cross-platform works) and kinds `book` or
+`magazine`.
+
+`57_Novels` holds novels, novellas and other fiction as
+`57_Novels/<platform>/<entry>` (usually `General`) with `kind: book`.
 
 `86_3D_Print` holds 3D-printable models and print projects for retro hardware
 (STL/SCAD/STEP files with their documentation and photos). Entries live directly

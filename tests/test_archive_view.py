@@ -34,6 +34,18 @@ def test_group_info_maps_codes_names_icons_and_families():
     assert cheats["key"] == "5x"
     assert cheats["title"] == "Groups 50–59"
 
+    literature = archive_view.group_info("56_Retro_Literature")
+    assert literature["code"] == "56"
+    assert literature["name"] == "Retro Literature"
+    assert literature["icon"] == "literature"
+    assert literature["key"] == "5x"
+
+    novels = archive_view.group_info("57_Novels")
+    assert novels["code"] == "57"
+    assert novels["name"] == "Novels"
+    assert novels["icon"] == "novels"
+    assert novels["key"] == "5x"
+
     device_installations = archive_view.group_info("12_Device_Installations")
     assert device_installations["code"] == "12"
     assert device_installations["name"] == "Device Installations"
