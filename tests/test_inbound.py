@@ -627,6 +627,7 @@ def test_taxonomy_groups_include_software_groups():
     assert "55_Cheats" in TAXONOMY_GROUPS
     assert "56_Retro_Literature" in TAXONOMY_GROUPS
     assert "57_Novels" in TAXONOMY_GROUPS
+    assert "93_Retro_Toys" in TAXONOMY_GROUPS
     assert "book" in ENTRY_KINDS
     assert "documentation" in ENTRY_KINDS
     assert "82_System_Software" in TAXONOMY_GROUPS
@@ -724,6 +725,23 @@ def test_categorize_retro_literature_and_novels_groups(tmp_path, sample_archive,
         assert (target / item).is_file()
         meta = sidecar.read_meta(target)
         assert meta["platform"] == platform and meta["kind"] == kind
+
+
+def test_categorize_retro_toys_direct_group(tmp_path, sample_archive, fake_aria2):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    source = sample_archive / "_inbound" / "tomy.zip"
+    source.write_bytes(b"zipdata")
+    result = asyncio.run(
+        _categorize(cfg, fake_aria2, "tomy.zip", "Tomy", "collection", "93_Retro_Toys")
+    )
+    target = sample_archive / "93_Retro_Toys" / "tomy"
+    assert result["path"] == "93_Retro_Toys/tomy"
+    assert result["kind"] == "collection"
+    assert result["platform"] == "Tomy"
+    assert (target / "tomy.zip").is_file()
+    meta = sidecar.read_meta(target)
+    assert meta["platform"] == "Tomy" and meta["kind"] == "collection"
 
 
 def test_taxonomy_includes_media_group_and_kinds():

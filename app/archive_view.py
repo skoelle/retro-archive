@@ -28,6 +28,7 @@ _GROUP_ICONS = {
     "86": "print",
     "91": "media",
     "92": "photos",
+    "93": "toys",
 }
 
 

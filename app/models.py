@@ -52,11 +52,13 @@ TAXONOMY_GROUPS = (
     "86_3D_Print",
     "91_media",
     "92_Event_Photos",
+    "93_Retro_Toys",
 )
 DIRECT_TAXONOMY_GROUPS = (
     "83_Tools_PC_Games",
     "85_PC_Mods",
     "86_3D_Print",
+    "93_Retro_Toys",
 )
 PACKAGING_VALUES = ("folder", "archive", "image", "file")
 

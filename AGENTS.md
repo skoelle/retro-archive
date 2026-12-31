@@ -86,6 +86,7 @@ Use `vim` in all examples, never `nano`.
 18. **Retro cheats live in `55_Cheats`.** Entries go under `55_Cheats/<platform>/<entry>` with the subject platform (or `General` for cross-platform works) and existing kinds such as `documentation`, `collection` or `other`; modern PC cheat tables stay in `83_Tools_PC_Games/Cheat_Tables`.
 19. **Retro non-fiction books and retro magazines live in `56_Retro_Literature`.** Entries go under `56_Retro_Literature/<platform>/<entry>` with the subject platform (or `General` for cross-platform works) and `kind: book` or `kind: magazine`.
 20. **Novels and other fiction live in `57_Novels`.** Entries go under `57_Novels/<platform>/<entry>` with the subject platform (or `General`) and `kind: book`.
+21. **Retro toy collections live in `93_Retro_Toys`.** Entries go directly under `93_Retro_Toys/<entry>` with `kind: collection` and `platform` naming the toy brand or topic (for example `Tomy`, `Playmobil` or `Masters of the Universe`) as metadata without a platform folder; platform edits do not move these entries.
 
 ## Code conventions
 

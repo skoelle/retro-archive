@@ -19,7 +19,7 @@ Normative behavior lives in `SPEC.md`, project status and decisions in `PLAN.md`
 - ⬇️ **Downloads:** one sequential aria2 worker with progress, speed/ETA, multi-URL jobs,
   torrent support, retries, hide/show and optional automatic categorization.
 - 🗂️ **Fixed taxonomy:** retro collections, games, ROMs, device images/installations,
-  documentation, retro cheats, retro literature, novels, media, event photos, PC savegames, tools, mods and 3D prints.
+  documentation, retro cheats, retro literature, novels, media, event photos, retro toys, PC savegames, tools, mods and 3D prints.
 - 🔎 **Search & browse:** full-text search, grouped archive overview, quick-filter
   toggles and location/USB filters that apply to counts and results.
 - 📥 **Inbox workflow:** categorize `_inbound/` items, write `meta.yaml` atomically and
@@ -591,6 +591,11 @@ transcoding.
 `kind: photos`. Entry names usually combine event and year (for example
 `Revision 2025`). Private retro photo collections and general non-event photos do
 not belong in the archive.
+
+`93_Retro_Toys` holds retro toy collections (photos, packaging scans, videos,
+inventories and reference material) as entries directly under the group
+(`93_Retro_Toys/<entry>`) with `kind: collection` and `platform` naming the toy brand
+or topic (for example `Tomy`, `Playmobil` or `Masters of the Universe`).
 
 The archive page focuses on browsing and group filters. Index **Rescan** and device
 backfill live under **Admin** (`/admin`). Group filters stay active through pagination
