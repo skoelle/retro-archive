@@ -798,8 +798,27 @@ def test_taxonomy_includes_media_group_and_kinds():
     assert "91_media" in TAXONOMY_GROUPS
     assert "music" in ENTRY_KINDS
     assert "video" in ENTRY_KINDS
+    assert "podcast" in ENTRY_KINDS
     assert "92_Event_Photos" in TAXONOMY_GROUPS
     assert "photos" in ENTRY_KINDS
+
+
+def test_categorize_podcast_media_type(tmp_path, sample_archive, fake_aria2):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    source = sample_archive / "_inbound" / "episode.mp3"
+    source.write_bytes(b"mp3")
+    result = asyncio.run(
+        _categorize(cfg, fake_aria2, "episode.mp3", "Podcasts", "podcast", "91_media")
+    )
+    target = sample_archive / "91_media" / "Podcasts" / "episode"
+    assert result["path"] == "91_media/Podcasts/episode"
+    assert result["kind"] == "podcast"
+    assert result["platform"] == "Podcasts"
+    assert result["packaging"] == "file"
+    assert (target / "episode.mp3").read_bytes() == b"mp3"
+    meta = sidecar.read_meta(target)
+    assert meta["platform"] == "Podcasts" and meta["kind"] == "podcast"
 
 
 def test_categorize_event_photos_group_and_kind(tmp_path, sample_archive, fake_aria2):

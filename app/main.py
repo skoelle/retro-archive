@@ -264,6 +264,7 @@ _KIND_LABELS = {
     "model": "3D model",
     "music": "Music",
     "video": "Video",
+    "podcast": "Podcast",
     "photos": "Photos",
     "savegame": "Savegame",
     "other": "Other",

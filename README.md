@@ -598,11 +598,13 @@ under the group as `86_3D_Print/<entry>` with `kind: model`; `platform` names th
 target system (for example `MiSTer`) as metadata without a platform folder.
 
 `91_media` holds retro-game videos (for example intros and trailers), retro-game
-music (soundtracks) and game screenshots in the `Pictures` media type (`kind: photos`,
-`platform: Pictures`, including explicitly archived modern PC game screenshots).
-Films, series, concerts and other non-game media do not belong in the archive.
-Playback in the contents browser is read-only: only allowlisted audio and video
-formats are served inline, with no uploads, changes or transcoding.
+music (soundtracks), game screenshots in the `Pictures` media type (`kind: photos`,
+`platform: Pictures`, including explicitly archived modern PC game screenshots) and
+curated podcasts/radio features in the `Podcasts` media type (`kind: podcast`,
+`platform: Podcasts`). Films, series, concerts and other non-game non-podcast media
+do not belong in the archive. Playback in the contents browser is read-only: only
+allowlisted audio and video formats are served inline, with no uploads, changes or
+transcoding.
 
 `92_Event_Photos` holds photos of retro fairs and community meetups, organized as
 `92_Event_Photos/Fairs/<entry>` or `92_Event_Photos/Meetups/<entry>` with

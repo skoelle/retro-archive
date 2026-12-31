@@ -27,6 +27,7 @@ ENTRY_KINDS = (
     "model",
     "music",
     "video",
+    "podcast",
     "photos",
     "savegame",
     "other",
