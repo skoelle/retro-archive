@@ -94,6 +94,7 @@ def test_index_page_has_download_form(client):
     assert 'value="58_Tools"' in r.text
     assert 'value="59_Sourcecode"' in r.text
     assert 'value="93_Retro_Toys"' in r.text
+    assert 'value="94_Retro_Series"' in r.text
     assert 'value="13_Device_Packs"' in r.text
     assert 'value="device_pack"' in r.text
     assert "Device pack" in r.text
@@ -464,6 +465,7 @@ def test_inbound_page_lists_items_and_htmx_forms(sample_client):
     assert 'value="58_Tools"' in r.text
     assert 'value="59_Sourcecode"' in r.text
     assert 'value="93_Retro_Toys"' in r.text
+    assert 'value="94_Retro_Series"' in r.text
     assert 'value="13_Device_Packs"' in r.text
     assert 'value="device_pack"' in r.text
     assert "Device pack" in r.text

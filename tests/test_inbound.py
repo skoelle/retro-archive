@@ -631,6 +631,7 @@ def test_taxonomy_groups_include_software_groups():
     assert "59_Sourcecode" in TAXONOMY_GROUPS
     assert "13_Device_Packs" in TAXONOMY_GROUPS
     assert "93_Retro_Toys" in TAXONOMY_GROUPS
+    assert "94_Retro_Series" in TAXONOMY_GROUPS
     assert "book" in ENTRY_KINDS
     assert "documentation" in ENTRY_KINDS
     assert "82_System_Software" in TAXONOMY_GROUPS
@@ -766,6 +767,25 @@ def test_categorize_retro_toys_direct_group(tmp_path, sample_archive, fake_aria2
     assert (target / "tomy.zip").is_file()
     meta = sidecar.read_meta(target)
     assert meta["platform"] == "Tomy" and meta["kind"] == "collection"
+
+
+def test_categorize_retro_series_direct_group(tmp_path, sample_archive, fake_aria2):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    source = sample_archive / "_inbound" / "tripods.zip"
+    source.write_bytes(b"zipdata")
+    result = asyncio.run(
+        _categorize(
+            cfg, fake_aria2, "tripods.zip", "The Tripods", "collection", "94_Retro_Series"
+        )
+    )
+    target = sample_archive / "94_Retro_Series" / "tripods"
+    assert result["path"] == "94_Retro_Series/tripods"
+    assert result["kind"] == "collection"
+    assert result["platform"] == "The Tripods"
+    assert (target / "tripods.zip").is_file()
+    meta = sidecar.read_meta(target)
+    assert meta["platform"] == "The Tripods" and meta["kind"] == "collection"
 
 
 def test_categorize_device_packs_group_and_kind(tmp_path, sample_archive, fake_aria2):

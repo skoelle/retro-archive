@@ -65,6 +65,13 @@ def test_group_info_maps_codes_names_icons_and_families():
     assert toys["key"] == "9x"
     assert toys["title"] == "Groups 90–99"
 
+    series = archive_view.group_info("94_Retro_Series")
+    assert series["code"] == "94"
+    assert series["name"] == "Retro Series"
+    assert series["icon"] == "media"
+    assert series["key"] == "9x"
+    assert series["title"] == "Groups 90–99"
+
     device_installations = archive_view.group_info("12_Device_Installations")
     assert device_installations["code"] == "12"
     assert device_installations["name"] == "Device Installations"

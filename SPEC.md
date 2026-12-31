@@ -11,7 +11,7 @@ Self-hosted service (one container, one Python process) that:
 - keeps a searchable catalog of the retro archive (collections, games, ROM directories, device images, emulators),
 - mirrors the archive on demand to an exFAT USB disk.
 
-Retro content, retro books and documentation in `54_Documentation`, retro cheats in `55_Cheats`, retro hardware 3D-print projects in `86_3D_Print`, retro-community event photos in `92_Event_Photos`, retro toy collections in `93_Retro_Toys`, standalone handheld and robot device packs in `13_Device_Packs`, retro-game videos (for example intros and trailers), retro-game music (soundtracks), game screenshots and curated podcasts/radio features in `91_media`, and personal PC savegames in `84_PC_Savegames` are in scope. Films, series, concerts, general non-retro books and other non-retro media remain out of scope.
+Retro content, retro books and documentation in `54_Documentation`, retro cheats in `55_Cheats`, retro hardware 3D-print projects in `86_3D_Print`, retro-community event photos in `92_Event_Photos`, retro toy collections in `93_Retro_Toys`, retro TV series fan collections in `94_Retro_Series`, standalone handheld and robot device packs in `13_Device_Packs`, retro-game videos (for example intros and trailers), retro-game music (soundtracks), game screenshots and curated podcasts/radio features in `91_media`, and personal PC savegames in `84_PC_Savegames` are in scope. General films, series, concerts, general non-retro books and other non-retro media remain out of scope.
 
 ## 2. Principles
 
@@ -26,7 +26,7 @@ Retro content, retro books and documentation in `54_Documentation`, retro cheats
 - ROM-level scanning, dedup, No-Intro/Redump matching.
 - Per-file metadata.
 - Launching emulators.
-- Films, series, concerts and other non-retro media, even inside `91_media`.
+- Films, series, concerts and other non-retro media, even inside `91_media`; curated retro TV series fan collections belong in `94_Retro_Series`.
 - General non-retro non-fiction books and documentation outside `57_Novels`.
 - Private retro photo collections, museum photos and general non-event photos outside `92_Event_Photos`.
 - Non-PC savegames outside the dedicated `84_PC_Savegames` group.
@@ -63,11 +63,12 @@ The numeric prefixes are real folder names (on the NAS and on the USB disk). Gap
   91_media/            videos, music, screenshots and podcasts (`Music` / `Video` / `Pictures` / `Podcasts`)
   92_Event_Photos/     photos of retro fairs and community meetups (`Fairs` / `Meetups`)
   93_Retro_Toys/       retro toy collections (photos, scans, videos, inventories)
+  94_Retro_Series/     retro TV series fan collections and reference material
 ```
 
 Rules:
 
-- Level 2 is the platform or device (e.g. `Atari ST`, `Amiga`, `DOS_WIN`, `Dreamcast`, `MiSTer`); for `12_Device_Installations` it is the target device (for example `macOS`), for `13_Device_Packs` it is the device family (for example `AiBO`, `Ambernic_RG35XX`, `Pocket_GO` or `Odroid_GO`), for `54_Documentation`, `55_Cheats`, `56_Retro_Literature` and `57_Novels` it is the subject platform the work is about (or `General`), for `58_Tools` and `59_Sourcecode` it is the target platform, for `84_PC_Savegames` it is `Windows`, for `91_media` the media type (`Music`, `Video`, `Pictures` or `Podcasts`) and for `92_Event_Photos` the event type (`Fairs` or `Meetups`). `83_Tools_PC_Games`, `85_PC_Mods`, `86_3D_Print` and `93_Retro_Toys` have no level-2 folder; their entries live directly under the group.
+- Level 2 is the platform or device (e.g. `Atari ST`, `Amiga`, `DOS_WIN`, `Dreamcast`, `MiSTer`); for `12_Device_Installations` it is the target device (for example `macOS`), for `13_Device_Packs` it is the device family (for example `AiBO`, `Ambernic_RG35XX`, `Pocket_GO` or `Odroid_GO`), for `54_Documentation`, `55_Cheats`, `56_Retro_Literature` and `57_Novels` it is the subject platform the work is about (or `General`), for `58_Tools` and `59_Sourcecode` it is the target platform, for `84_PC_Savegames` it is `Windows`, for `91_media` the media type (`Music`, `Video`, `Pictures` or `Podcasts`) and for `92_Event_Photos` the event type (`Fairs` or `Meetups`). `83_Tools_PC_Games`, `85_PC_Mods`, `86_3D_Print`, `93_Retro_Toys` and `94_Retro_Series` have no level-2 folder; their entries live directly under the group.
 - `12_Device_Installations` holds complete emulator or tool installations and their data on a target device rather than disk images. Entries live under `<group>/<target_device>/<entry>` with `kind: device_installation`, a required explicit `target_device` and `platform` naming the emulated system where applicable (for example `Amiga` or `Arcade`); platform edits do not move these entries, while a different `target_device` moves them to the new device folder.
 - `13_Device_Packs` holds standalone consumer device packs such as handhelds, robots and similar devices (firmware, SD/memory-stick images, software installs, cards and manuals). Entries live under `<group>/<platform>/<entry>` where `platform` names the device family (for example `AiBO`, `Ambernic_RG35XX`, `Pocket_GO` or `Odroid_GO`) and `target_device` names the device; firmware/software/SD-card packs use `kind: device_pack`, while accompanying cards or manuals may use `collection` or `documentation`. Computer-, FPGA- and software images stay in `11_Device_Images`.
 - Canonical platform names:
@@ -88,9 +89,10 @@ Rules:
 - `84_PC_Savegames` holds personal save data for PC games as separate entries under `<group>/Windows/<entry>` with `kind: savegame`; keep one representation per save entry (extracted folder or archive) and never mix savegames with games, tools, software or media.
 - `85_PC_Mods` holds PC game mods and mod collections as entries directly under the group (`<group>/<entry>`) with `platform: Windows`; keep mods separate from tools, savegames, games and software.
 - `86_3D_Print` holds 3D-printable models and print projects for retro hardware (STL/SCAD/STEP files with their documentation and photos) as entries directly under the group (`<group>/<entry>`) with `kind: model`; `platform` names the target system (for example `MiSTer`) as metadata without a platform folder, and platform edits do not move these entries.
-- `91_media` holds retro-game videos (for example intros and trailers), retro-game music (soundtracks), game screenshots (`Pictures`, `kind: photos`, including explicitly archived modern PC game screenshots) and curated podcasts/radio features about retro computing, gaming and related nerd/digital culture (`Podcasts`, `kind: podcast`); films, series, concerts and other non-game non-podcast media do not belong in the archive.
+- `91_media` holds retro-game videos (for example intros and trailers), retro-game music (soundtracks), game screenshots (`Pictures`, `kind: photos`, including explicitly archived modern PC game screenshots) and curated podcasts/radio features about retro computing, gaming and related nerd/digital culture (`Podcasts`, `kind: podcast`); general films, series, concerts and other non-game non-podcast media do not belong in the archive, while curated retro TV series fan collections live in `94_Retro_Series`.
 - `92_Event_Photos` holds photos of retro fairs and community meetups as entries under `<group>/Fairs/<entry>` or `<group>/Meetups/<entry>` with `kind: photos`; entry names typically combine event and year (for example `Revision 2025`), and private retro photo collections or general non-event photos do not belong in the archive.
 - `93_Retro_Toys` holds retro toy collections such as photos, packaging scans, videos, inventories and reference material as entries directly under the group (`<group>/<entry>`) with `kind: collection` and `platform` naming the toy brand or topic (for example `Tomy`, `Playmobil` or `Masters of the Universe`) as metadata without a platform folder; platform edits do not move these entries.
+- `94_Retro_Series` holds curated retro TV series fan collections and reference material such as fan sites, theme music, trailers, maps, guides and ephemera as entries directly under the group (`<group>/<entry>`) with `kind: collection` and `platform` naming the series or topic (for example `The Tripods`) as metadata without a platform folder; platform edits do not move these entries. General film and series libraries remain out of scope.
 - An **entry** is a folder that contains `meta.yaml`. Everything below it is opaque: a folder with thousands of files is one index row.
 - Folders starting with `_` (for example `_inbound`, `_workbench`) and metadata folders such as `@eaDir` are not entries and are skipped by the scanner.
 - A lone archive or image is wrapped into a folder of the same base name when it is categorized.
@@ -305,6 +307,7 @@ The `/admin` page also contains operational status and controls:
 
 ## 15. Changelog
 
+- v1.10: new top-level group `94_Retro_Series` for curated retro TV series fan collections and reference material as direct `<group>/<entry>` entries with `kind: collection` and `platform` naming the series or topic (for example `The Tripods`) as metadata without a platform folder; platform edits do not move these entries, and general film/series libraries stay out of scope.
 - v1.09: extend `91_media` with the media type `Podcasts` and entry kind `podcast` for curated podcasts and radio features about retro computing, gaming and related nerd/digital culture (`platform: Podcasts`); existing `Music`, `Video` and `Pictures` media types stay unchanged.
 - v1.08: add 5x groups `58_Tools` for retro platform tools and utilities (`kind: tool`, `<group>/<platform>/<entry>`) and `59_Sourcecode` for retro platform source code projects (`kind: other` unless a more specific non-game kind applies, `<group>/<platform>/<entry>`); modern Windows 10+ PC game tools stay in `83_Tools_PC_Games`.
 - v1.07: new top-level group `13_Device_Packs` for standalone handheld and robot device packs (`AiBO`, `Ambernic_RG35XX`, `Pocket_GO`, `Odroid_GO`, ...) under `<group>/<platform>/<entry>` with new entry kind `device_pack`; firmware/software/SD-card/memory-stick packs use `device_pack`, accompanying cards/manuals may use `collection`/`documentation`, while computer/platform/FPGA/software images stay in `11_Device_Images`.

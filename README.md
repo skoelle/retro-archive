@@ -617,6 +617,12 @@ inventories and reference material) as entries directly under the group
 (`93_Retro_Toys/<entry>`) with `kind: collection` and `platform` naming the toy brand
 or topic (for example `Tomy`, `Playmobil` or `Masters of the Universe`).
 
+`94_Retro_Series` holds curated retro TV series fan collections and reference material
+(fan sites, theme music, trailers, maps, guides and ephemera) as entries directly under
+the group (`94_Retro_Series/<entry>`) with `kind: collection` and `platform` naming the
+series or topic (for example `The Tripods`). General film and series libraries remain
+out of scope.
+
 The archive page focuses on browsing and group filters. Index **Rescan** and device
 backfill live under **Admin** (`/admin`). Group filters stay active through pagination
 and HTMX polling.
