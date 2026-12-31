@@ -83,6 +83,7 @@ Use `vim` in all examples, never `nano`.
 15. **Locations are `local` and optional `cloud`, merged into one catalog.** Both roots share one filesystem and one container mount (two bind mounts cause `EXDEV`). Schema keys entries by `(location, path)`; entry moves between roots are atomic, never overwrite, and update the index; inbound/download location defaults to `local`; conflicts are shown, not resolved silently. The USB mirror defaults to `-Overlay all` and offers `local`/`cloud` plus `-CloudSource`; it includes root `_logos` and `_tools` with cloud precedence while `_inbound` stays local-only.
 16. **Device installations live in `12_Device_Installations`, separate from `11_Device_Images`.** Entries go under `12_Device_Installations/<target_device>/<entry>` with `kind: device_installation`, a required explicit `target_device` (e.g. `macOS`) and `platform` naming the emulated system; keep emulator/tool installations with their games separate from disk images.
 17. **3D-print files for retro hardware live in `86_3D_Print`.** Entries go directly under `86_3D_Print/<entry>` with `kind: model`; `platform` names the target system (e.g. `MiSTer`) as metadata without a platform folder, and platform edits do not move these entries.
+18. **Retro cheats live in `55_Cheats`.** Entries go under `55_Cheats/<platform>/<entry>` with the subject platform (or `General` for cross-platform works) and existing kinds such as `documentation`, `collection` or `other`; modern PC cheat tables stay in `83_Tools_PC_Games/Cheat_Tables`.
 
 ## Code conventions
 

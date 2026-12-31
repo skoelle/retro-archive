@@ -624,6 +624,7 @@ def test_taxonomy_groups_include_software_groups():
     assert "52_Sound" in TAXONOMY_GROUPS
     assert "53_Graphics" in TAXONOMY_GROUPS
     assert "54_Documentation" in TAXONOMY_GROUPS
+    assert "55_Cheats" in TAXONOMY_GROUPS
     assert "book" in ENTRY_KINDS
     assert "documentation" in ENTRY_KINDS
     assert "82_System_Software" in TAXONOMY_GROUPS
@@ -676,6 +677,30 @@ def test_categorize_documentation_group_and_kinds(tmp_path, sample_archive, fake
         assert (target / item).read_bytes() == b"pdf"
         meta = sidecar.read_meta(target)
         assert meta["platform"] == "Amiga" and meta["kind"] == kind
+
+
+def test_categorize_cheats_group_and_kinds(tmp_path, sample_archive, fake_aria2):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    for item, platform, kind in (
+        ("xcess-cheats.html", "General", "documentation"),
+        ("amiga-cheats.zip", "Amiga", "collection"),
+    ):
+        source = sample_archive / "_inbound" / item
+        if item.endswith(".html"):
+            source.write_text("<html>cheats</html>", encoding="utf-8")
+        else:
+            source.write_bytes(b"zipdata")
+        result = asyncio.run(
+            _categorize(cfg, fake_aria2, item, platform, kind, "55_Cheats")
+        )
+        target = sample_archive / "55_Cheats" / platform / source.stem
+        assert result["path"] == f"55_Cheats/{platform}/{source.stem}"
+        assert result["kind"] == kind
+        assert result["packaging"] == ("file" if item.endswith(".html") else "archive")
+        assert (target / item).is_file()
+        meta = sidecar.read_meta(target)
+        assert meta["platform"] == platform and meta["kind"] == kind
 
 
 def test_taxonomy_includes_media_group_and_kinds():

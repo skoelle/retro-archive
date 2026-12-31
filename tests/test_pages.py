@@ -87,6 +87,7 @@ def test_index_page_has_download_form(client):
     assert 'value="52_Sound"' in r.text
     assert 'value="53_Graphics"' in r.text
     assert 'value="54_Documentation"' in r.text
+    assert 'value="55_Cheats"' in r.text
     assert 'value="book"' in r.text and 'value="documentation"' in r.text
     assert 'value="85_PC_Mods"' in r.text
     assert 'value="86_3D_Print"' in r.text and 'value="model"' in r.text
@@ -447,6 +448,7 @@ def test_inbound_page_lists_items_and_htmx_forms(sample_client):
     assert 'value="52_Sound"' in r.text
     assert 'value="53_Graphics"' in r.text
     assert 'value="54_Documentation"' in r.text
+    assert 'value="55_Cheats"' in r.text
     assert 'value="book"' in r.text and 'value="documentation"' in r.text
     assert 'value="85_PC_Mods"' in r.text
     assert 'value="86_3D_Print"' in r.text and 'value="model"' in r.text

@@ -41,6 +41,7 @@ TAXONOMY_GROUPS = (
     "52_Sound",
     "53_Graphics",
     "54_Documentation",
+    "55_Cheats",
     "81_Misc_Emulators",
     "82_System_Software",
     "83_Tools_PC_Games",

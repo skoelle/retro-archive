@@ -19,7 +19,7 @@ Normative behavior lives in `SPEC.md`, project status and decisions in `PLAN.md`
 - ⬇️ **Downloads:** one sequential aria2 worker with progress, speed/ETA, multi-URL jobs,
   torrent support, retries, hide/show and optional automatic categorization.
 - 🗂️ **Fixed taxonomy:** retro collections, games, ROMs, device images/installations,
-  documentation, media, event photos, PC savegames, tools, mods and 3D prints.
+  documentation, retro cheats, media, event photos, PC savegames, tools, mods and 3D prints.
 - 🔎 **Search & browse:** full-text search, grouped archive overview, quick-filter
   toggles and location/USB filters that apply to counts and results.
 - 📥 **Inbox workflow:** categorize `_inbound/` items, write `meta.yaml` atomically and
@@ -562,6 +562,10 @@ retro magazines, organized as `54_Documentation/<platform>/<entry>` with the sub
 platform (or `General` for cross-platform works) and kinds `book`, `documentation`
 or the existing `magazine`. General non-retro books and documentation do not belong
 in the archive.
+
+`55_Cheats` holds retro cheat codes, cheat sheets and cheat collections, organized as
+`55_Cheats/<platform>/<entry>` with the subject platform (or `General` for cross-platform
+works); modern Windows PC cheat tables stay in `83_Tools_PC_Games/Cheat_Tables`.
 
 `86_3D_Print` holds 3D-printable models and print projects for retro hardware
 (STL/SCAD/STEP files with their documentation and photos). Entries live directly

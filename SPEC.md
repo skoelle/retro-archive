@@ -11,7 +11,7 @@ Self-hosted service (one container, one Python process) that:
 - keeps a searchable catalog of the retro archive (collections, games, ROM directories, device images, emulators),
 - mirrors the archive on demand to an exFAT USB disk.
 
-Retro content, retro books and documentation in `54_Documentation`, retro hardware 3D-print projects in `86_3D_Print`, retro-community event photos in `92_Event_Photos`, retro-game videos (for example intros and trailers) and retro-game music (soundtracks) in `91_media`, and personal PC savegames in `84_PC_Savegames` are in scope. Films, series, concerts, general non-retro books and other non-retro media remain out of scope.
+Retro content, retro books and documentation in `54_Documentation`, retro cheats in `55_Cheats`, retro hardware 3D-print projects in `86_3D_Print`, retro-community event photos in `92_Event_Photos`, retro-game videos (for example intros and trailers) and retro-game music (soundtracks) in `91_media`, and personal PC savegames in `84_PC_Savegames` are in scope. Films, series, concerts, general non-retro books and other non-retro media remain out of scope.
 
 ## 2. Principles
 
@@ -47,6 +47,7 @@ The numeric prefixes are real folder names (on the NAS and on the USB disk). Gap
   52_Sound/            audio and music software
   53_Graphics/         graphics and pixel-art software
   54_Documentation/    retro books, manuals and documentation about computers and games
+  55_Cheats/           retro cheat codes, cheat sheets and cheat collections
   81_Misc_Emulators/   emulators and emulator-related tools
   82_System_Software/  OS, firmware, AI and general utility software (never games)
   83_Tools_PC_Games/   tools and utilities for modern Windows 10+ PC games
@@ -59,15 +60,16 @@ The numeric prefixes are real folder names (on the NAS and on the USB disk). Gap
 
 Rules:
 
-- Level 2 is the platform or device (e.g. `Atari ST`, `Amiga`, `DOS_WIN`, `Dreamcast`, `MiSTer`); for `12_Device_Installations` it is the target device (for example `macOS`), for `54_Documentation` it is the subject platform the work is about (or `General`), for `84_PC_Savegames` it is `Windows`, for `91_media` the media type (`Music` or `Video`) and for `92_Event_Photos` the event type (`Fairs` or `Meetups`). `83_Tools_PC_Games`, `85_PC_Mods` and `86_3D_Print` have no level-2 folder; their entries live directly under the group.
+- Level 2 is the platform or device (e.g. `Atari ST`, `Amiga`, `DOS_WIN`, `Dreamcast`, `MiSTer`); for `12_Device_Installations` it is the target device (for example `macOS`), for `54_Documentation` and `55_Cheats` it is the subject platform the work is about (or `General`), for `84_PC_Savegames` it is `Windows`, for `91_media` the media type (`Music` or `Video`) and for `92_Event_Photos` the event type (`Fairs` or `Meetups`). `83_Tools_PC_Games`, `85_PC_Mods` and `86_3D_Print` have no level-2 folder; their entries live directly under the group.
 - `12_Device_Installations` holds complete emulator or tool installations and their data on a target device rather than disk images. Entries live under `<group>/<target_device>/<entry>` with `kind: device_installation`, a required explicit `target_device` and `platform` naming the emulated system where applicable (for example `Amiga` or `Arcade`); platform edits do not move these entries, while a different `target_device` moves them to the new device folder.
 - Canonical platform names:
   - `DOS_WIN` covers retro DOS and Windows through Windows 98 (including Windows 95/98 and DOS-era PC content); it is never used for modern Windows content.
   - `Windows` is the platform for modern Windows (Windows 10/11-era) games, mods, tools, software and savegames; it is used for all modern Windows content (not `Windows 11`). No platform-folder rename is planned.
   - `Atari ST` is the canonical spelling, including the space.
   - `GameCube_Wii` is the combined platform for emulator content covering both GameCube and Wii; it avoids a separate multiplatform label. Single-console-specific entries may use `GameCube` or `Wii` when appropriate.
-- The `5x` groups hold non-emulator software and documentation by topic: `51_BBS` (BBS software and terminal tools), `52_Sound` (audio/music software), `53_Graphics` (graphics/pixel-art software) and `54_Documentation` (retro books, manuals and documentation about computers and games). Entries use `<group>/<platform>/<entry>`; for the software groups `platform` is the actual target platform (for example `Windows`) and `kind` is `tool` unless a more specific non-game kind applies.
+- The `5x` groups hold non-emulator software, documentation and cheats by topic: `51_BBS` (BBS software and terminal tools), `52_Sound` (audio/music software), `53_Graphics` (graphics/pixel-art software), `54_Documentation` (retro books, manuals and documentation about computers and games) and `55_Cheats` (retro cheat codes, cheat sheets and cheat collections). Entries use `<group>/<platform>/<entry>`; for the software groups `platform` is the actual target platform (for example `Windows`) and `kind` is `tool` unless a more specific non-game kind applies.
 - `54_Documentation` holds retro books (`kind: book`), manuals and hardware/software documentation (`kind: documentation`), and retro magazines (existing `kind: magazine`); the level-2 folder is the platform the work is about (for example `Amiga` or `DOS_WIN`), or `General` for cross-platform works. General non-retro books and documentation do not belong in the archive.
+- `55_Cheats` holds retro game cheat codes, cheat sheets and cheat collections (`kind: documentation`, `collection` or `other`); the level-2 folder is the subject platform the cheats are for (for example `Atari ST` or `Amiga`), or `General` for cross-platform works. Modern Windows PC cheat tables stay in `83_Tools_PC_Games/Cheat_Tables`.
 - The `8x` groups hold software, mods and 3D-print projects and never games; tools and miscellaneous software belong there.
 - `83_Tools_PC_Games` is for tools and utilities for modern Windows 10+ PC games (trainers, mod managers, cheat tables). It does not mean retro `DOS_WIN`, Windows 95/98 or DOS content; those stay under `02_Games/DOS_WIN` or `01_Collections`.
 - `83_Tools_PC_Games` places entries directly under the group (`<group>/<entry>`, similar to `04_RomsDirs` entries without a platform level); platform metadata edits do not move entries lacking the `<group>/<platform>/<entry>` layout.
@@ -290,6 +292,7 @@ The `/admin` page also contains operational status and controls:
 
 ## 15. Changelog
 
+- v1.03: new top-level group `55_Cheats` for retro cheat codes, cheat sheets and cheat collections, using `<group>/<platform>/<entry>` with the subject platform (or `General` for cross-platform works) and existing kinds such as `documentation`, `collection` or `other`; modern PC cheat tables remain in `83_Tools_PC_Games/Cheat_Tables`.
 - v1.02: move search quick-filter toggles into the actions row after **Search** and **Clear filters**, remove active-filter chips from `/search`, and drop the search intro description and `/` shortcut hint text.
 - v1.01: remove the redundant `highlighted platform` label and **Clear highlight** link from the archive filter row; the active `Highlighted platform` chip with its × clears the highlight while keeping the group.
 - v1.00: archive filter bar lays out Location/USB selects, quick-filter toggles, active filter chips and the `highlighted platform` label with **Clear highlight** in one wrapping row; quick-filter flags no longer render duplicate active-filter chips in `/archive` or `/search` because the pressed toggles toggle them off.
