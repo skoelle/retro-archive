@@ -584,6 +584,14 @@ with the subject platform (or `General` for cross-platform works) and kinds `boo
 `57_Novels` holds novels, novellas and other fiction as
 `57_Novels/<platform>/<entry>` (usually `General`) with `kind: book`.
 
+`58_Tools` holds retro platform tools and utilities, organized as
+`58_Tools/<platform>/<entry>` with the target platform (for example `Amiga`) and
+`kind: tool`. Modern Windows 10+ PC game tools stay in `83_Tools_PC_Games`.
+
+`59_Sourcecode` holds source code projects and source releases for retro platforms,
+organized as `59_Sourcecode/<platform>/<entry>` with the target platform (for example
+`Atari ST`) and `kind: other` unless a more specific non-game kind applies.
+
 `86_3D_Print` holds 3D-printable models and print projects for retro hardware
 (STL/SCAD/STEP files with their documentation and photos). Entries live directly
 under the group as `86_3D_Print/<entry>` with `kind: model`; `platform` names the

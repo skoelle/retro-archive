@@ -46,6 +46,18 @@ def test_group_info_maps_codes_names_icons_and_families():
     assert novels["icon"] == "novels"
     assert novels["key"] == "5x"
 
+    tools = archive_view.group_info("58_Tools")
+    assert tools["code"] == "58"
+    assert tools["name"] == "Tools"
+    assert tools["icon"] == "tools"
+    assert tools["key"] == "5x"
+
+    sourcecode = archive_view.group_info("59_Sourcecode")
+    assert sourcecode["code"] == "59"
+    assert sourcecode["name"] == "Sourcecode"
+    assert sourcecode["icon"] == "documentation"
+    assert sourcecode["key"] == "5x"
+
     toys = archive_view.group_info("93_Retro_Toys")
     assert toys["code"] == "93"
     assert toys["name"] == "Retro Toys"

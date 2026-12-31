@@ -89,6 +89,8 @@ Use `vim` in all examples, never `nano`.
 21. **Retro toy collections live in `93_Retro_Toys`.** Entries go directly under `93_Retro_Toys/<entry>` with `kind: collection` and `platform` naming the toy brand or topic (for example `Tomy`, `Playmobil` or `Masters of the Universe`) as metadata without a platform folder; platform edits do not move these entries.
 22. **Game media lives in `91_media` with `Music`, `Video` or `Pictures`.** Entries go under `91_media/<media type>/<entry>`; `Pictures` holds game screenshots and picture collections (`kind: photos`), including explicitly archived modern PC game screenshots, while films, series, concerts and other non-game media stay out of scope.
 23. **Standalone handheld and robot device packs live in `13_Device_Packs`.** Entries go under `13_Device_Packs/<platform>/<entry>` with `platform` naming the device family (for example `AiBO`, `Ambernic_RG35XX`, `Pocket_GO` or `Odroid_GO`) and explicit `target_device` metadata; firmware/software/SD-card/memory-stick packs use `kind: device_pack`, while accompanying cards or manuals may use `collection` or `documentation`; computer-, FPGA- and software images stay in `11_Device_Images`.
+24. **Retro platform tools and utilities live in `58_Tools`.** Entries go under `58_Tools/<platform>/<entry>` with the target platform and `kind: tool`; modern Windows 10+ PC game tools stay in `83_Tools_PC_Games`.
+25. **Retro platform source code projects live in `59_Sourcecode`.** Entries go under `59_Sourcecode/<platform>/<entry>` with the target platform and `kind: other` unless a more specific non-game kind applies.
 
 ## Code conventions
 

@@ -21,6 +21,8 @@ _GROUP_ICONS = {
     "55": "cheats",
     "56": "literature",
     "57": "novels",
+    "58": "tools",
+    "59": "documentation",
     "81": "emulator",
     "82": "system",
     "83": "tools",

@@ -46,6 +46,8 @@ TAXONOMY_GROUPS = (
     "55_Cheats",
     "56_Retro_Literature",
     "57_Novels",
+    "58_Tools",
+    "59_Sourcecode",
     "81_Misc_Emulators",
     "82_System_Software",
     "83_Tools_PC_Games",

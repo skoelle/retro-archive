@@ -627,6 +627,8 @@ def test_taxonomy_groups_include_software_groups():
     assert "55_Cheats" in TAXONOMY_GROUPS
     assert "56_Retro_Literature" in TAXONOMY_GROUPS
     assert "57_Novels" in TAXONOMY_GROUPS
+    assert "58_Tools" in TAXONOMY_GROUPS
+    assert "59_Sourcecode" in TAXONOMY_GROUPS
     assert "13_Device_Packs" in TAXONOMY_GROUPS
     assert "93_Retro_Toys" in TAXONOMY_GROUPS
     assert "book" in ENTRY_KINDS
@@ -662,6 +664,26 @@ def test_categorize_5x_software_groups(tmp_path, sample_archive, fake_aria2):
         assert (target / item).read_bytes() == b"data"
         meta = sidecar.read_meta(target)
         assert meta["platform"] == "Windows" and meta["kind"] == "tool"
+
+
+def test_categorize_retro_tools_and_sourcecode_groups(tmp_path, sample_archive, fake_aria2):
+    cfg = _cfg(tmp_path, sample_archive)
+    db.init_db(cfg.db_path)
+    cases = (
+        ("dopus.zip", "Amiga", "tool", "58_Tools"),
+        ("demo-source.zip", "Atari ST", "other", "59_Sourcecode"),
+    )
+    for item, platform, kind, group in cases:
+        source = sample_archive / "_inbound" / item
+        source.write_bytes(b"content")
+        result = asyncio.run(_categorize(cfg, fake_aria2, item, platform, kind, group))
+        target = sample_archive / group / platform / source.stem
+        assert result["path"] == f"{group}/{platform}/{source.stem}"
+        assert result["kind"] == kind
+        assert result["packaging"] == "archive"
+        assert (target / item).is_file()
+        meta = sidecar.read_meta(target)
+        assert meta["platform"] == platform and meta["kind"] == kind
 
 
 def test_categorize_documentation_group_and_kinds(tmp_path, sample_archive, fake_aria2):
