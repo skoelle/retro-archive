@@ -924,6 +924,18 @@ def test_categorize_media_kinds_and_group(tmp_path, sample_archive, fake_aria2):
     assert (target / "clip.mkv").read_bytes() == b"video"
     assert sidecar.read_meta(target)["platform"] == "Video"
 
+    screenshot = sample_archive / "_inbound" / "screenshot.jpg"
+    screenshot.write_bytes(b"image")
+    result = asyncio.run(
+        _categorize(cfg, fake_aria2, "screenshot.jpg", "Pictures", "photos", "91_media")
+    )
+    target = sample_archive / "91_media" / "Pictures" / "screenshot"
+    assert result["path"] == "91_media/Pictures/screenshot"
+    assert result["kind"] == "photos" and result["packaging"] == "file"
+    assert (target / "screenshot.jpg").read_bytes() == b"image"
+    meta = sidecar.read_meta(target)
+    assert meta["platform"] == "Pictures" and meta["kind"] == "photos"
+
 
 def test_categorize_conflict_does_not_move_anything(
     tmp_path, sample_archive, fake_aria2

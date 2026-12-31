@@ -11,7 +11,7 @@ Self-hosted service (one container, one Python process) that:
 - keeps a searchable catalog of the retro archive (collections, games, ROM directories, device images, emulators),
 - mirrors the archive on demand to an exFAT USB disk.
 
-Retro content, retro books and documentation in `54_Documentation`, retro cheats in `55_Cheats`, retro hardware 3D-print projects in `86_3D_Print`, retro-community event photos in `92_Event_Photos`, retro toy collections in `93_Retro_Toys`, retro-game videos (for example intros and trailers) and retro-game music (soundtracks) in `91_media`, and personal PC savegames in `84_PC_Savegames` are in scope. Films, series, concerts, general non-retro books and other non-retro media remain out of scope.
+Retro content, retro books and documentation in `54_Documentation`, retro cheats in `55_Cheats`, retro hardware 3D-print projects in `86_3D_Print`, retro-community event photos in `92_Event_Photos`, retro toy collections in `93_Retro_Toys`, retro-game videos (for example intros and trailers), retro-game music (soundtracks) and game screenshots in `91_media`, and personal PC savegames in `84_PC_Savegames` are in scope. Films, series, concerts, general non-retro books and other non-retro media remain out of scope.
 
 ## 2. Principles
 
@@ -57,14 +57,14 @@ The numeric prefixes are real folder names (on the NAS and on the USB disk). Gap
   84_PC_Savegames/     personal savegames for PC games, separate entries per game
   85_PC_Mods/          PC game mods and mod collections for modern Windows games
   86_3D_Print/         3D-printable models and print projects for retro hardware
-  91_media/            retro-game videos (intros, trailers) and game music (`Music` / `Video`)
+  91_media/            videos and music (`Music` / `Video`) plus game screenshots (`Pictures`)
   92_Event_Photos/     photos of retro fairs and community meetups (`Fairs` / `Meetups`)
   93_Retro_Toys/       retro toy collections (photos, scans, videos, inventories)
 ```
 
 Rules:
 
-- Level 2 is the platform or device (e.g. `Atari ST`, `Amiga`, `DOS_WIN`, `Dreamcast`, `MiSTer`); for `12_Device_Installations` it is the target device (for example `macOS`), for `54_Documentation`, `55_Cheats`, `56_Retro_Literature` and `57_Novels` it is the subject platform the work is about (or `General`), for `84_PC_Savegames` it is `Windows`, for `91_media` the media type (`Music` or `Video`) and for `92_Event_Photos` the event type (`Fairs` or `Meetups`). `83_Tools_PC_Games`, `85_PC_Mods`, `86_3D_Print` and `93_Retro_Toys` have no level-2 folder; their entries live directly under the group.
+- Level 2 is the platform or device (e.g. `Atari ST`, `Amiga`, `DOS_WIN`, `Dreamcast`, `MiSTer`); for `12_Device_Installations` it is the target device (for example `macOS`), for `54_Documentation`, `55_Cheats`, `56_Retro_Literature` and `57_Novels` it is the subject platform the work is about (or `General`), for `84_PC_Savegames` it is `Windows`, for `91_media` the media type (`Music`, `Video` or `Pictures`) and for `92_Event_Photos` the event type (`Fairs` or `Meetups`). `83_Tools_PC_Games`, `85_PC_Mods`, `86_3D_Print` and `93_Retro_Toys` have no level-2 folder; their entries live directly under the group.
 - `12_Device_Installations` holds complete emulator or tool installations and their data on a target device rather than disk images. Entries live under `<group>/<target_device>/<entry>` with `kind: device_installation`, a required explicit `target_device` and `platform` naming the emulated system where applicable (for example `Amiga` or `Arcade`); platform edits do not move these entries, while a different `target_device` moves them to the new device folder.
 - Canonical platform names:
   - `DOS_WIN` covers retro DOS and Windows through Windows 98 (including Windows 95/98 and DOS-era PC content); it is never used for modern Windows content.
@@ -82,7 +82,7 @@ Rules:
 - `84_PC_Savegames` holds personal save data for PC games as separate entries under `<group>/Windows/<entry>` with `kind: savegame`; keep one representation per save entry (extracted folder or archive) and never mix savegames with games, tools, software or media.
 - `85_PC_Mods` holds PC game mods and mod collections as entries directly under the group (`<group>/<entry>`) with `platform: Windows`; keep mods separate from tools, savegames, games and software.
 - `86_3D_Print` holds 3D-printable models and print projects for retro hardware (STL/SCAD/STEP files with their documentation and photos) as entries directly under the group (`<group>/<entry>`) with `kind: model`; `platform` names the target system (for example `MiSTer`) as metadata without a platform folder, and platform edits do not move these entries.
-- `91_media` holds only retro-game videos (for example intros and trailers) and retro-game music (soundtracks); films, series, concerts and other non-retro media do not belong in the archive.
+- `91_media` holds retro-game videos (for example intros and trailers), retro-game music (soundtracks) and game screenshots (`Pictures`, `kind: photos`, including explicitly archived modern PC game screenshots); films, series, concerts and other non-game media do not belong in the archive.
 - `92_Event_Photos` holds photos of retro fairs and community meetups as entries under `<group>/Fairs/<entry>` or `<group>/Meetups/<entry>` with `kind: photos`; entry names typically combine event and year (for example `Revision 2025`), and private retro photo collections or general non-event photos do not belong in the archive.
 - `93_Retro_Toys` holds retro toy collections such as photos, packaging scans, videos, inventories and reference material as entries directly under the group (`<group>/<entry>`) with `kind: collection` and `platform` naming the toy brand or topic (for example `Tomy`, `Playmobil` or `Masters of the Universe`) as metadata without a platform folder; platform edits do not move these entries.
 - An **entry** is a folder that contains `meta.yaml`. Everything below it is opaque: a folder with thousands of files is one index row.
@@ -299,6 +299,7 @@ The `/admin` page also contains operational status and controls:
 
 ## 15. Changelog
 
+- v1.06: extend `91_media` with the media type `Pictures` for game screenshots and picture collections (`kind: photos`, `platform: Pictures`); existing `Music` and `Video` media types stay unchanged and non-game films/series/concerts remain out of scope.
 - v1.05: new top-level group `93_Retro_Toys` for retro toy collections (photos, packaging scans, videos, inventories and reference material) as direct `<group>/<entry>` entries with `platform` naming the toy brand or topic and no platform folder; platform edits do not move these entries.
 - v1.04: split retro non-fiction books/magazines into new top-level group `56_Retro_Literature` and novels/fiction into new top-level group `57_Novels`; `54_Documentation` keeps platform manuals, hardware/software documentation and technical/reference books, while general non-retro non-fiction stays out of scope and both new groups use `<group>/<platform>/<entry>` with the subject platform or `General`.
 - v1.03: new top-level group `55_Cheats` for retro cheat codes, cheat sheets and cheat collections, using `<group>/<platform>/<entry>` with the subject platform (or `General` for cross-platform works) and existing kinds such as `documentation`, `collection` or `other`; modern PC cheat tables remain in `83_Tools_PC_Games/Cheat_Tables`.

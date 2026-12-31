@@ -87,6 +87,7 @@ Use `vim` in all examples, never `nano`.
 19. **Retro non-fiction books and retro magazines live in `56_Retro_Literature`.** Entries go under `56_Retro_Literature/<platform>/<entry>` with the subject platform (or `General` for cross-platform works) and `kind: book` or `kind: magazine`.
 20. **Novels and other fiction live in `57_Novels`.** Entries go under `57_Novels/<platform>/<entry>` with the subject platform (or `General`) and `kind: book`.
 21. **Retro toy collections live in `93_Retro_Toys`.** Entries go directly under `93_Retro_Toys/<entry>` with `kind: collection` and `platform` naming the toy brand or topic (for example `Tomy`, `Playmobil` or `Masters of the Universe`) as metadata without a platform folder; platform edits do not move these entries.
+22. **Game media lives in `91_media` with `Music`, `Video` or `Pictures`.** Entries go under `91_media/<media type>/<entry>`; `Pictures` holds game screenshots and picture collections (`kind: photos`), including explicitly archived modern PC game screenshots, while films, series, concerts and other non-game media stay out of scope.
 
 ## Code conventions
 
