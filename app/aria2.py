@@ -75,7 +75,11 @@ def build_request(
 
 
 def download_options(
-    directory: Path | str, *, torrent: bool = False, follow_torrent: bool = False
+    directory: Path | str,
+    *,
+    torrent: bool = False,
+    follow_torrent: bool = False,
+    check_integrity: bool = False,
 ) -> dict[str, str]:
     """aria2 options that never overwrite an existing file and avoid preallocation."""
     options = {
@@ -88,6 +92,8 @@ def download_options(
         options.update({"seed-time": "0", "bt-save-metadata": "false"})
     if follow_torrent:
         options["follow-torrent"] = "mem"
+    if check_integrity:
+        options["check-integrity"] = "true"
     return options
 
 
@@ -179,7 +185,9 @@ class Aria2Client:
             raise Aria2TransportError(f"aria2 returned invalid JSON: {detail}") from exc
         return parse_response(payload)
 
-    async def add_uri(self, url: str, directory: Path | str) -> str:
+    async def add_uri(
+        self, url: str, directory: Path | str, *, check_integrity: bool = False
+    ) -> str:
         """Queue one URI in aria2 and return its GID."""
         kind = torrent_url_kind(url)
         result = await self._call(
@@ -190,6 +198,7 @@ class Aria2Client:
                     directory,
                     torrent=kind is not None,
                     follow_torrent=kind == "torrent",
+                    check_integrity=check_integrity and kind is not None,
                 ),
             ],
         )

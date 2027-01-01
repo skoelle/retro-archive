@@ -1046,6 +1046,82 @@ def test_retry_with_missing_gid_readds_url_in_place(
     add_calls = [c for c in fake_aria2.calls if c["method"] == "aria2.addUri"]
     assert [call["params"][0] for call in add_calls] == [[URL]]
     assert add_calls[0]["params"][1]["dir"] == str(cfg.inbound_dir)
+    assert "check-integrity" not in add_calls[0]["params"][1]
+
+
+def test_retry_stale_torrent_gid_checks_integrity_before_resuming(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    torrent_url = "https://example.org/TorrentName.torrent"
+    folder = cfg.inbound_dir / "TorrentName"
+    folder.mkdir(parents=True)
+    source = folder / "part.bin"
+    source.write_bytes(b"partial")
+    fake_aria2.statuses["gid-gone"] = _status(
+        "gid-gone",
+        "removed",
+        completed="40",
+        directory=str(cfg.inbound_dir),
+        files=[{"path": str(source)}],
+    )
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(cfg.inbound_dir),
+            files=[{"path": str(source)}],
+        ),
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            job, _ = queue.enqueue(
+                torrent_url,
+                title="TorrentName",
+                platform="Arcade",
+                kind="roms",
+                group="04_RomsDirs",
+            )
+            items = [
+                {
+                    "url": torrent_url,
+                    "gid": "gid-gone",
+                    "status": "failed",
+                    "total_bytes": 100,
+                    "completed_bytes": 40,
+                    "download_speed": 0,
+                    "error": "boom",
+                    "files": [],
+                }
+            ]
+            with db.session_scope() as conn:
+                conn.execute(
+                    "UPDATE jobs SET status = 'failed', gid = 'gid-gone', items = ?, "
+                    "total_bytes = 100, completed_bytes = 40 WHERE id = ?",
+                    (json.dumps(items), job["id"]),
+                )
+            retried = queue.retry(job["id"])
+            assert await queue.process_one() is True
+            return retried, queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    retried, done = asyncio.run(scenario())
+    assert retried["id"] == done["id"] and done["status"] == "done"
+    assert done["category_status"] == "done"
+    add_calls = [c for c in fake_aria2.calls if c["method"] == "aria2.addUri"]
+    assert len(add_calls) == 1
+    options = add_calls[0]["params"][1]
+    assert add_calls[0]["params"][0] == [torrent_url]
+    assert options["check-integrity"] == "true"
+    assert options["follow-torrent"] == "mem"
+    assert options["dir"] == str(cfg.inbound_dir)
 
 
 def test_retry_multi_url_skips_done_items_and_resumes_remaining(

@@ -180,6 +180,7 @@ async def run_job(
 ) -> AsyncIterator[JobProgress]:
     """Yield progress updates for one job until it reaches a terminal status."""
     target_dir = directory or inbound_dir
+    verify_existing = False
     if gid is not None:
         try:
             status = await _read_status_with_retry(
@@ -192,6 +193,7 @@ async def run_job(
             return
         except Aria2Error:
             gid = None
+            verify_existing = True
         else:
             try:
                 followed = _followed_gid(status)
@@ -209,12 +211,18 @@ async def run_job(
                 )
             else:
                 progress = _from_status(status, inbound_dir)
-                yield progress
-                if progress.status in TERMINAL_STATUSES:
-                    return
+                if progress.status in ("failed", "cancelled"):
+                    gid = None
+                    verify_existing = True
+                else:
+                    yield progress
+                    if progress.status in TERMINAL_STATUSES:
+                        return
     if gid is None:
         try:
-            gid = await client.add_uri(url, target_dir)
+            gid = await client.add_uri(
+                url, target_dir, check_integrity=verify_existing
+            )
         except Aria2Error as exc:
             yield JobProgress(
                 status="failed",

@@ -193,13 +193,16 @@ and no files are deleted. Failed and cancelled jobs can be resumed with **Retry*
 re-queues the same job in place (same job ID, saved GID, per-URL items, byte progress and
 already completed multi-URL items; same URLs, title, note, guide URL and classification
 target; existing `_inbound/<title>` staging folders are reused). If aria2 no longer knows
-the stored GID, the URL is added again in the same `_inbound` folder so aria2 can resume
-from a preserved `.aria2` control file. **Dismiss** removes only the failed or cancelled
-job entry and never files. A completed download whose categorization failed offers
-**Open inbound** for manual handling. Queued and running jobs offer **Cancel** (running
-asks for confirmation); cancelling stops aria2 cooperatively but never deletes partial
-files, `.aria2` files or `_inbound/` folders. Categorized jobs show **Open entry**, and
-job times are shown as relative ages.
+the stored GID or reports it as failed/removed, the URL is added again in the same
+`_inbound` folder so aria2 can resume from a preserved `.aria2` control file. For
+torrents and magnets this re-add passes `check-integrity=true`: aria2 hashes all existing
+pieces once, keeps valid pieces and downloads missing or corrupt ones again; on large
+torrents this validation can take a long time before progress advances. **Dismiss**
+removes only the failed or cancelled job entry and never files. A completed download
+whose categorization failed offers **Open inbound** for manual handling. Queued and
+running jobs offer **Cancel** (running asks for confirmation); cancelling stops aria2
+cooperatively but never deletes partial files, `.aria2` files or `_inbound/` folders.
+Categorized jobs show **Open entry**, and job times are shown as relative ages.
 
 The header stays sticky at the top while scrolling and uses a warm, theme-aware surface
 that separates it from the page background. A delayed top progress bar gives feedback
@@ -886,6 +889,12 @@ If a Cancel, Retry or failed aria2 download leaves `_inbound/` empty of partial 
 `.aria2` control files, check the aria2 sidecar's `script.conf` and `delete.sh`: disable
 `delete-on-error`, `delete-on-removed` and `delete-on-unknown` so aria2 never removes
 partial downloads itself. The app never deletes them.
+
+After restoring partial torrent data from a snapshot or other backup, keep the data
+folder and its `.aria2` control file together under `_inbound/`. Retrying the failed job
+with a stale aria2 GID re-adds the torrent with `check-integrity=true`, so aria2 verifies
+the existing pieces and downloads only missing or corrupt pieces; expect a long hashing
+phase for very large torrents before the progress moves.
 
 `aria2 error 17: fallocate failed` means the archive filesystem does not support
 preallocation; the app already requests `file-allocation=none` for every download, so

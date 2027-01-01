@@ -67,6 +67,11 @@ def test_download_options_for_torrents_disable_seeding_and_metadata(tmp_path):
     )
     assert http_torrent["follow-torrent"] == "mem"
     assert http_torrent["seed-time"] == "0"
+    verified = download_options(
+        tmp_path / "_inbound", torrent=True, check_integrity=True
+    )
+    assert verified["check-integrity"] == "true"
+    assert "check-integrity" not in opts
 
 
 def test_torrent_url_kind_classifies_magnets_and_torrent_urls():
@@ -87,6 +92,14 @@ def test_add_uri_sets_torrent_options_only_for_magnet(fake_aria2: FakeAria2, tmp
             await client.add_uri(magnet, tmp_path / "_inbound")
             await client.add_uri("https://example.org/file.zip", tmp_path / "_inbound")
             await client.add_uri(torrent_url, tmp_path / "_inbound")
+            await client.add_uri(
+                torrent_url, tmp_path / "_inbound", check_integrity=True
+            )
+            await client.add_uri(
+                "https://example.org/file.zip",
+                tmp_path / "_inbound",
+                check_integrity=True,
+            )
         finally:
             await client.aclose()
 
@@ -95,16 +108,24 @@ def test_add_uri_sets_torrent_options_only_for_magnet(fake_aria2: FakeAria2, tmp
     magnet_opts = add_calls[0]["params"][1]
     http_opts = add_calls[1]["params"][1]
     torrent_opts = add_calls[2]["params"][1]
+    verified_torrent_opts = add_calls[3]["params"][1]
+    verified_http_opts = add_calls[4]["params"][1]
     assert add_calls[0]["params"][0] == [magnet]
     assert add_calls[2]["params"][0] == [torrent_url]
     assert magnet_opts["seed-time"] == "0"
     assert magnet_opts["bt-save-metadata"] == "false"
     assert "follow-torrent" not in magnet_opts
+    assert "check-integrity" not in magnet_opts
     assert "seed-time" not in http_opts and "bt-save-metadata" not in http_opts
     assert "follow-torrent" not in http_opts
+    assert "check-integrity" not in http_opts
     assert torrent_opts["seed-time"] == "0"
     assert torrent_opts["bt-save-metadata"] == "false"
     assert torrent_opts["follow-torrent"] == "mem"
+    assert "check-integrity" not in torrent_opts
+    assert verified_torrent_opts["check-integrity"] == "true"
+    assert verified_torrent_opts["follow-torrent"] == "mem"
+    assert "check-integrity" not in verified_http_opts
 
 
 def test_parse_response():
