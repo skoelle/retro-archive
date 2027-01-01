@@ -15,6 +15,7 @@ log = logging.getLogger(__name__)
 TOOLS_DIR_NAME = "_tools"
 MANAGED_TOOLS = (
     "usb-mirror.ps1",
+    "UsbMirrorCore.cs",
     "usb-mirror-tool.cmd",
     "usb-mirror-tool-all.cmd",
     "usb-mirror-tool-local.cmd",

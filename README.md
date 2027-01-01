@@ -680,20 +680,23 @@ the **USB mirror** filter **All** / **Included** / **Excluded** in `/archive` an
 `/search` to review exclusions before mirroring.
 
 The archive is mirrored manually to an exFAT USB drive on a Windows PC with
-`scripts/usb-mirror.ps1` and the interactive `usb-mirror-tool*.cmd` launchers
-(PowerShell 5.1, no WSL, Bash, rsync or robocopy dependency). The tool reads `Local`, `Cloud` and
-the USB target in one pass with progress, shows aggregate copy/delete counts and entry
-lists, and applies only after one confirmation. By default it merges `Local` and `Cloud`
-(`-Overlay all`) and includes deletions; use `-Overlay local` or `-Overlay cloud` for one
-root, `-NoDelete` for copy/update only, and `-UsbOnly` for entry folders without loose
-files. The script itself skips entries with `no_usb: true` in `meta.yaml` unless
-`-IncludeNoUsb` is passed; all managed launchers except `usb-mirror-tool-usbonly.cmd`
-pass `-IncludeNoUsb`, so `usbonly` keeps respecting `no_usb`.
+`scripts/usb-mirror.ps1`, its compiled-on-load C# core `scripts/UsbMirrorCore.cs` and the
+interactive `usb-mirror-tool*.cmd` launchers (PowerShell 5.1, no WSL, Bash, rsync or
+robocopy dependency). The tool reads `Local`, `Cloud` and the USB target in one pass with
+visible progress, shows aggregate copy/delete counts and entry lists, and applies only
+after one confirmation. By default it merges `Local` and `Cloud` (`-Overlay all`) and
+includes deletions; use `-Overlay local` or `-Overlay cloud` for one root, `-NoDelete`
+for copy/update only, and `-UsbOnly` for entry folders without loose files. The script
+itself skips entries with `no_usb: true` in `meta.yaml` unless `-IncludeNoUsb` is passed;
+all managed launchers except `usb-mirror-tool-usbonly.cmd` pass `-IncludeNoUsb`, so
+`usbonly` keeps respecting `no_usb`. `-ScanWorkers N` optionally sets the parallel
+directory-scan worker count (default: up to 4).
 
 ### 🧰 Setup
 
-1. Start or update the container. The image includes `scripts/usb-mirror.ps1` and the
-   managed tool launchers `scripts/usb-mirror-tool.cmd`, `usb-mirror-tool-all.cmd`,
+1. Start or update the container. The image includes `scripts/usb-mirror.ps1`,
+   `scripts/UsbMirrorCore.cs` and the managed tool launchers
+   `scripts/usb-mirror-tool.cmd`, `usb-mirror-tool-all.cmd`,
    `usb-mirror-tool-local.cmd`, `usb-mirror-tool-cloud.cmd` and
    `usb-mirror-tool-usbonly.cmd`; on startup the app creates `<archive-root>\_tools\`
    and, when cloud is configured, also `<cloud-root>\_tools\`, and writes or updates all
@@ -701,8 +704,8 @@ pass `-IncludeNoUsb`, so `usbonly` keeps respecting `no_usb`.
    Obsolete managed launchers from older versions are removed from `_tools\`; other files
    in `_tools` stay untouched. Managed files are overwritten on image updates. If an
    archive root is not writable or a destination is a symlink or directory, the app logs
-   a warning and still starts. For a setup without the container, copy the script and
-   launchers to `<archive-root>\_tools\` manually.
+   a warning and still starts. For a setup without the container, copy the script,
+   `UsbMirrorCore.cs` and the launchers to `<archive-root>\_tools\` manually.
 2. Create the marker file once in the root of the USB drive: `.retro-archive-usb` by
    default, or another simple file name passed with `-Marker`. If the marker is missing
    on the selected drive, the first interactive run asks
@@ -756,12 +759,16 @@ All launchers use the same review flow below. The older `usb-mirror.cmd`,
 
 ### 🚦 Interactive analysis and apply
 
-- **One analysis pass:** the tool reads the selected roots and the target with live
-  progress (`Local entries: 12/324 (4%), 4567 files - entry: path`, updating every 250
-  files inside large entries, then Cloud, target and loose files), combines both roots,
-  aborts on same-path conflicts, skips `no_usb: true` entries unless `-IncludeNoUsb`, and
-  builds file-level copy and delete tasks. Directory enumeration uses `DirectoryInfo`
-  metadata directly so large entries do not trigger extra per-file SMB stats.
+- **One analysis pass:** the C# core reads entries in a streaming per-entry pass, scans
+  a source entry and its matching target entry, compares them and frees the maps before
+  moving on, so memory depends on the largest single entry instead of all files at once.
+  Bounded parallel directory workers (`-ScanWorkers`, default up to 4) speed up large
+  trees. Progress is printed to the console for every phase, including the
+  `Scanning loose files (target)...` header and live counts
+  (`Local entries: 12/324 (4%), 4567 files - entry: path`,
+  `Loose files (target): 123 files, 45 folders - path: ...`) with phase timings and
+  `Scan warnings: N` when items could not be inspected. Conflicts, `no_usb` filtering and
+  copy/delete planning follow the same rules as before.
 - **Summary:** entry/file/byte counts for `Copy Local`, `Copy Cloud` and `Delete`, plus
   USB free space and the projected free space after deletions and copies. If the copies
   do not fit even after the planned deletions, Apply is disabled with a warning.
@@ -769,10 +776,12 @@ All launchers use the same review flow below. The older `usb-mirror.cmd`,
   entries (path, file count, size, reason) with 25 entries per page; Enter continues, `Q`
   returns to the menu. No file-level list is shown.
 - **Apply:** `[A]` asks once (`Apply N copy entries and M delete entries? (y/N)`), then
-  deletes first (stale entries and extra target files/folders, freeing space), copies
-  only the planned changed files with a data-only stream copy, creates needed folders,
-  and updates loose files in the same unified copy pass. No second analysis or preview
-  pass runs. `[Q]` aborts without writing.
+  the C# core deletes first (stale entries and extra target files/folders, freeing
+  space), creates needed folders, copies only the planned changed files with a data-only
+  stream copy, and updates loose files in the same unified copy pass. Folder, copy and
+  delete failures are warned and counted instead of aborting immediately; the run exits
+  non-zero at the end if anything failed. No second analysis or preview pass runs. `[Q]`
+  aborts without writing.
 - **Non-interactive CLI:** `-Apply` performs the same analysis and apply without prompts;
   omitting both `-Apply` and `-Interactive` prints only the analysis and writes nothing.
   The default mirror mode includes deletions; `-NoDelete` switches to copy/update only.
@@ -872,8 +881,11 @@ Use a temporary test folder as `<archive-root>` and an expendable exFAT USB driv
    empty source, and `-UsbOnly` when all entries have `no_usb: true` (message, exit 0, no
    deletion). Add an entry with a nested folder tree longer than 260 characters in total:
    analysis must scan it without warnings, and Apply must create/copy it and remove a
-   stale long-path copy without `CreateDirectory` or `PathTooLong` errors. Also check
-   every launcher pauses at the end so errors stay readable.
+   stale long-path copy without `CreateDirectory` or `PathTooLong` errors. Check that
+   all scan phases print live progress lines (including loose target), that `-ScanWorkers`
+   is honoured, and that a folder failure is reported and counted without stopping the
+   remaining copy operations. Also check every launcher pauses at the end so errors stay
+   readable.
 
 ## 🩺 Troubleshooting
 
