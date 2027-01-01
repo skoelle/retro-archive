@@ -199,13 +199,20 @@ def iso(dt: datetime | None) -> str | None:
     return dt.isoformat() + "Z" if dt else None
 
 
+def is_locked_error(exc: BaseException) -> bool:
+    """Return True for transient SQLite busy/locked errors."""
+    if not isinstance(exc, sqlite3.OperationalError):
+        return False
+    message = str(exc).lower()
+    return "locked" in message or "busy" in message
+
+
 def connect(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, timeout=10.0)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("PRAGMA busy_timeout=10000")
+    conn.execute("PRAGMA foreign_keys=ON")
     return conn
 
 
@@ -234,6 +241,7 @@ def init_db(path: Path) -> None:
     global _db_path
     conn = connect(path)
     try:
+        conn.execute("PRAGMA journal_mode=WAL")
         _migrate(conn)
         conn.commit()
     except Exception:

@@ -8,12 +8,14 @@ import json
 import logging
 import os
 import sqlite3
+import time
+from collections.abc import Callable
 from typing import Any
 
 from . import guides
 from .aria2 import Aria2Client, Aria2Error, Aria2TransportError
 from .config import Settings, ensure_inbound_dir
-from .db import session_scope, utc_iso
+from .db import is_locked_error, session_scope, utc_iso
 from .inbound import (
     InboundConflict,
     InboundError,
@@ -41,7 +43,27 @@ from .runner import (
 
 log = logging.getLogger(__name__)
 WAKEUP_TIMEOUT = 2.0
+DB_LOCK_RETRY_DELAY = 0.5
+DB_LOCK_RETRY_MAX_DELAY = 5.0
+DB_LOCK_RETRY_TIMEOUT = 60.0
 _JOB_SELECT = f"SELECT {', '.join(JOB_COLUMNS)} FROM jobs"
+
+
+def _retry_db_locked(operation: Callable[[], Any], description: str) -> Any:
+    """Retry a DB operation on transient SQLite lock errors."""
+    deadline = time.monotonic() + DB_LOCK_RETRY_TIMEOUT
+    delay = DB_LOCK_RETRY_DELAY
+    while True:
+        try:
+            return operation()
+        except sqlite3.OperationalError as exc:
+            if not is_locked_error(exc) or time.monotonic() >= deadline:
+                raise
+            log.warning(
+                "database locked while %s; retrying in %.2fs", description, delay
+            )
+            time.sleep(delay)
+            delay = min(delay * 2, DB_LOCK_RETRY_MAX_DELAY)
 
 
 class JobNotFound(RuntimeError):
@@ -239,6 +261,22 @@ class JobQueue:
                 return row
         return None
 
+    @staticmethod
+    def _find_active_duplicate(
+        conn: sqlite3.Connection, urls: list[str], exclude_id: int
+    ) -> sqlite3.Row | None:
+        placeholders = ", ".join("?" for _ in ACTIVE_JOB_STATUSES)
+        rows = conn.execute(
+            f"{_JOB_SELECT} WHERE status IN ({placeholders}) AND id != ? ORDER BY id",
+            (*ACTIVE_JOB_STATUSES, exclude_id),
+        ).fetchall()
+        wanted = set(urls)
+        for row in rows:
+            existing = {item["url"] for item in decode_job_items(row)}
+            if wanted & existing:
+                return row
+        return None
+
     def list_jobs(
         self,
         limit: int = 50,
@@ -322,35 +360,81 @@ class JobQueue:
         return removed
 
     def retry(self, job_id: int) -> dict[str, Any]:
-        """Re-queue a failed or cancelled job with its original settings."""
-        with session_scope() as conn:
-            row = conn.execute(f"{_JOB_SELECT} WHERE id = ?", (job_id,)).fetchone()
-        if row is None:
-            raise JobNotFound("Job not found.")
-        job = job_to_dict(row)
-        if job["status"] not in ("failed", "cancelled"):
-            raise JobNotRetryable("Only failed or cancelled jobs can be retried.")
-        urls = list(job.get("urls") or [])
-        if not urls and job.get("url"):
-            urls = [job["url"]]
-        if not urls:
-            raise InboundValidationError("url is required")
-        retried, created = self.enqueue(
-            urls[0],
-            title=job.get("title") or "",
-            note=job.get("note") or "",
-            force=True,
-            urls=urls if len(urls) > 1 else None,
-            platform=job.get("platform"),
-            kind=job.get("kind"),
-            group=job.get("group"),
-            guide_url=job.get("guide_url") or "",
-            target_device=job.get("target_device") or "",
-            location=job.get("category_location") or LOCAL,
-        )
-        if not created:
-            raise InboundConflict(f"URL is already active as job #{retried['id']}.")
-        log.info("retried job %s as job %s", job_id, retried["id"])
+        """Resume a failed or cancelled job in place, keeping its GID and progress."""
+
+        def operation() -> dict[str, Any]:
+            with session_scope() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute(f"{_JOB_SELECT} WHERE id = ?", (job_id,)).fetchone()
+                if row is None:
+                    raise JobNotFound("Job not found.")
+                job = job_to_dict(row)
+                if job["status"] not in ("failed", "cancelled"):
+                    raise JobNotRetryable("Only failed or cancelled jobs can be retried.")
+                urls = list(job.get("urls") or [])
+                if not urls and job.get("url"):
+                    urls = [job["url"]]
+                if not urls or any(
+                    not isinstance(url, str) or not url.strip() for url in urls
+                ):
+                    raise InboundValidationError("url is required")
+                duplicate = self._find_active_duplicate(conn, urls, job_id)
+                if duplicate is not None:
+                    raise InboundConflict(
+                        f"URL is already active as job #{duplicate['id']}."
+                    )
+                items = [dict(item) for item in job.get("items") or []]
+                if not items:
+                    items = [
+                        {
+                            "url": url,
+                            "gid": None,
+                            "status": "queued",
+                            "total_bytes": 0,
+                            "completed_bytes": 0,
+                            "download_speed": 0,
+                            "error": None,
+                            "files": [],
+                        }
+                        for url in urls
+                    ]
+                for item in items:
+                    if item["status"] == "done":
+                        continue
+                    item["status"] = "queued"
+                    item["error"] = None
+                    item["download_speed"] = 0
+                total = sum(int(item["total_bytes"]) for item in items)
+                completed = sum(int(item["completed_bytes"]) for item in items)
+                category = normalize_category(
+                    job.get("platform"), job.get("kind"), job.get("group")
+                )
+                category_status = "pending" if category is not None else None
+                cur = conn.execute(
+                    "UPDATE jobs SET status = 'queued', error = NULL, started_at = NULL, "
+                    "finished_at = NULL, items = ?, total_bytes = ?, completed_bytes = ?, "
+                    "category_status = ?, category_path = NULL, category_error = NULL "
+                    "WHERE id = ? AND status IN ('failed', 'cancelled')",
+                    (
+                        json.dumps(items),
+                        total,
+                        completed,
+                        category_status,
+                        job_id,
+                    ),
+                )
+                if cur.rowcount == 0:
+                    raise JobNotRetryable("Only failed or cancelled jobs can be retried.")
+                updated = conn.execute(
+                    f"{_JOB_SELECT} WHERE id = ?", (job_id,)
+                ).fetchone()
+                if updated is None:
+                    raise JobNotFound("Job not found.")
+                return job_to_dict(updated)
+
+        retried = _retry_db_locked(operation, f"retrying job {job_id}")
+        self.notify()
+        log.info("resumed job %s in place", job_id)
         return retried
 
     @staticmethod
@@ -430,21 +514,26 @@ class JobQueue:
         return "cancelled"
 
     def _claim_next(self) -> dict[str, Any] | None:
-        with session_scope() as conn:
-            row = conn.execute(
-                "SELECT id FROM jobs WHERE status = 'queued' ORDER BY id LIMIT 1"
-            ).fetchone()
-            if row is None:
-                return None
-            cur = conn.execute(
-                "UPDATE jobs SET status = 'running', started_at = COALESCE(started_at, ?) "
-                "WHERE id = ? AND status = 'queued'",
-                (utc_iso(), row["id"]),
-            )
-            if cur.rowcount == 0:
-                return None
-            claimed = conn.execute(f"{_JOB_SELECT} WHERE id = ?", (row["id"],)).fetchone()
-        return job_to_dict(claimed) if claimed is not None else None
+        def claim() -> dict[str, Any] | None:
+            with session_scope() as conn:
+                row = conn.execute(
+                    "SELECT id FROM jobs WHERE status = 'queued' ORDER BY id LIMIT 1"
+                ).fetchone()
+                if row is None:
+                    return None
+                cur = conn.execute(
+                    "UPDATE jobs SET status = 'running', started_at = COALESCE(started_at, ?) "
+                    "WHERE id = ? AND status = 'queued'",
+                    (utc_iso(), row["id"]),
+                )
+                if cur.rowcount == 0:
+                    return None
+                claimed = conn.execute(
+                    f"{_JOB_SELECT} WHERE id = ?", (row["id"],)
+                ).fetchone()
+            return job_to_dict(claimed) if claimed is not None else None
+
+        return _retry_db_locked(claim, "claiming next job")
 
     async def process_one(self) -> bool:
         """Run the next queued job, if any. Returns True when a job was processed."""
@@ -456,7 +545,7 @@ class JobQueue:
         items = self._load_items(job_id)
         if job_id in self._cancel_requested:
             self._mark_cancelled_items(items)
-            self._save_items(
+            await self._save_items(
                 job_id,
                 items,
                 status="cancelled",
@@ -484,7 +573,7 @@ class JobQueue:
                     if item["status"] not in TERMINAL_STATUSES:
                         item["status"] = "failed"
                         item["error"] = message
-                self._save_items(
+                await self._save_items(
                     job_id,
                     items,
                     status="failed",
@@ -558,7 +647,7 @@ class JobQueue:
                         break
                     final_status, _files, final_error = self._item_result(items)
                     if final_status is not None:
-                        self._save_items(
+                        await self._save_items(
                             job_id,
                             items,
                             status=final_status,
@@ -567,7 +656,7 @@ class JobQueue:
                             final=True,
                         )
                     else:
-                        self._save_items(
+                        await self._save_items(
                             job_id,
                             items,
                             status="running",
@@ -583,7 +672,7 @@ class JobQueue:
                 final_status, _files, final_error = self._item_result(items)
                 if final_status is None:
                     final_status, final_error = "failed", "download did not complete"
-            self._save_items(
+            await self._save_items(
                 job_id,
                 items,
                 status=final_status,
@@ -602,7 +691,7 @@ class JobQueue:
                 if item["status"] not in TERMINAL_STATUSES:
                     item["status"] = "failed"
                     item["error"] = message
-            self._save_items(
+            await self._save_items(
                 job_id,
                 items,
                 status="failed",
@@ -669,13 +758,16 @@ class JobQueue:
         return True
 
     def _load_items(self, job_id: int) -> list[dict[str, Any]]:
-        with session_scope() as conn:
-            row = conn.execute(
-                "SELECT items, url, gid, status, total_bytes, completed_bytes, error, files "
-                "FROM jobs WHERE id = ?",
-                (job_id,),
-            ).fetchone()
-        return decode_job_items(row) if row is not None else []
+        def load() -> list[dict[str, Any]]:
+            with session_scope() as conn:
+                row = conn.execute(
+                    "SELECT items, url, gid, status, total_bytes, completed_bytes, error, files "
+                    "FROM jobs WHERE id = ?",
+                    (job_id,),
+                ).fetchone()
+            return decode_job_items(row) if row is not None else []
+
+        return _retry_db_locked(load, f"loading items for job {job_id}")
 
     @staticmethod
     def _item_result(
@@ -708,7 +800,23 @@ class JobQueue:
         status = "failed" if any(item["status"] == "failed" for item in items) else "cancelled"
         return status, [], "; ".join(errors)
 
-    def _save_items(
+    async def _retry_db_locked_async(
+        self, description: str, operation: Callable[[], Any]
+    ) -> Any:
+        delay = DB_LOCK_RETRY_DELAY
+        while True:
+            try:
+                return operation()
+            except sqlite3.OperationalError as exc:
+                if not is_locked_error(exc):
+                    raise
+                log.warning(
+                    "database locked while %s; retrying in %.2fs", description, delay
+                )
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, DB_LOCK_RETRY_MAX_DELAY)
+
+    async def _save_items(
         self,
         job_id: int,
         items: list[dict[str, Any]],
@@ -731,34 +839,38 @@ class JobQueue:
             for item in items:
                 item["download_speed"] = 0
         items_json = json.dumps(items)
-        with session_scope() as conn:
-            if final:
-                conn.execute(
-                    "UPDATE jobs SET status = ?, gid = COALESCE(?, gid), total_bytes = ?, "
-                    "completed_bytes = ?, error = ?, files = ?, items = ?, finished_at = ?, "
-                    "started_at = COALESCE(started_at, ?), category_status = CASE WHEN ? IN "
-                    "('failed', 'cancelled') THEN NULL ELSE category_status END WHERE id = ?",
-                    (
-                        status,
-                        gid,
-                        total,
-                        completed,
-                        error,
-                        json.dumps(files),
-                        items_json,
-                        now,
-                        now,
-                        status,
-                        job_id,
-                    ),
-                )
-            else:
-                conn.execute(
-                    "UPDATE jobs SET status = 'running', gid = COALESCE(?, gid), "
-                    "total_bytes = ?, completed_bytes = ?, error = NULL, items = ?, "
-                    "started_at = COALESCE(started_at, ?) WHERE id = ?",
-                    (gid, total, completed, items_json, now, job_id),
-                )
+
+        def write() -> None:
+            with session_scope() as conn:
+                if final:
+                    conn.execute(
+                        "UPDATE jobs SET status = ?, gid = COALESCE(?, gid), total_bytes = ?, "
+                        "completed_bytes = ?, error = ?, files = ?, items = ?, finished_at = ?, "
+                        "started_at = COALESCE(started_at, ?), category_status = CASE WHEN ? IN "
+                        "('failed', 'cancelled') THEN NULL ELSE category_status END WHERE id = ?",
+                        (
+                            status,
+                            gid,
+                            total,
+                            completed,
+                            error,
+                            json.dumps(files),
+                            items_json,
+                            now,
+                            now,
+                            status,
+                            job_id,
+                        ),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE jobs SET status = 'running', gid = COALESCE(?, gid), "
+                        "total_bytes = ?, completed_bytes = ?, error = NULL, items = ?, "
+                        "started_at = COALESCE(started_at, ?) WHERE id = ?",
+                        (gid, total, completed, items_json, now, job_id),
+                    )
+
+        await self._retry_db_locked_async(f"saving job {job_id}", write)
 
     @staticmethod
     def _result_items(files: list[str]) -> list[str]:
@@ -777,12 +889,15 @@ class JobQueue:
         path: str | None = None,
         error: str | None = None,
     ) -> None:
-        with session_scope() as conn:
-            conn.execute(
-                "UPDATE jobs SET category_status = ?, category_path = ?, category_error = ? "
-                "WHERE id = ? AND category_status = 'pending'",
-                (status, path, error, job_id),
-            )
+        def update() -> None:
+            with session_scope() as conn:
+                conn.execute(
+                    "UPDATE jobs SET category_status = ?, category_path = ?, category_error = ? "
+                    "WHERE id = ? AND category_status = 'pending'",
+                    (status, path, error, job_id),
+                )
+
+        _retry_db_locked(update, f"finishing category for job {job_id}")
 
     async def _categorize_job(self, job_id: int) -> bool:
         with session_scope() as conn:

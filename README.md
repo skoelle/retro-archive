@@ -52,6 +52,12 @@ archive root at the same container path as the app (not the cloud root).
 > running jobs are forcibly removed. Never point `ARIA2_RPC_URL` at an aria2 shared with
 > other clients or downloads.
 
+> ⚠️ **Disable aria2 sidecar delete hooks.** When using `p3terx/aria2-pro`, set
+> `delete-on-error=false`, `delete-on-removed=false` and `delete-on-unknown=false` in the
+> sidecar's `/config/script.conf` (and do not invoke its `delete.sh`). The app relies on
+> aria2 leaving partial files and `.aria2` control files in place so Cancel and Retry can
+> resume; sidecar hooks that delete on remove or error would destroy partial downloads.
+
 The app has no login. Put it behind a reverse proxy (for example nginx with Authelia)
 or keep it on the LAN/VPN; `POST /api/inbox` is open inside that boundary.
 
@@ -176,18 +182,24 @@ up to 5 minutes. After that budget is exhausted the job is marked failed without
 deleting partial files or `.aria2` control files; the aria2 GID is removed and a second
 job is prevented from starting while cleanup is pending. At worker startup, active or
 waiting aria2 downloads that belong to no queued or running job are removed so restored
-aria2 sessions cannot continue untracked or parallel downloads.
+aria2 sessions cannot continue untracked or parallel downloads. SQLite lock errors while
+saving job progress are retried with backoff instead of failing the download; WAL mode is
+set once at database init and connections use a 10-second busy timeout.
 
 Finished jobs can be cleaned up with **Hide** or **Hide finished**; **Show hidden**
 switches to a hidden-only list with **Restore** and **Back to visible jobs**. Hiding only
 sets a UI timestamp: the job row stays for duplicate checks and Inbound source matching,
-and no files are deleted. Failed and cancelled jobs can be retried with **Retry** (same
-URLs, title, note, guide URL and classification target; the old row stays) or removed
-with **Dismiss**; Dismiss only deletes the job entry and never files. A completed download
-whose categorization failed offers **Open inbound** for manual handling. Queued and
-running jobs offer **Cancel** (running asks for confirmation); cancelling stops aria2
-cooperatively but never deletes partial files, `.aria2` files or `_inbound/` folders.
-Categorized jobs show **Open entry**, and job times are shown as relative ages.
+and no files are deleted. Failed and cancelled jobs can be resumed with **Retry**, which
+re-queues the same job in place (same job ID, saved GID, per-URL items, byte progress and
+already completed multi-URL items; same URLs, title, note, guide URL and classification
+target; existing `_inbound/<title>` staging folders are reused). If aria2 no longer knows
+the stored GID, the URL is added again in the same `_inbound` folder so aria2 can resume
+from a preserved `.aria2` control file. **Dismiss** removes only the failed or cancelled
+job entry and never files. A completed download whose categorization failed offers
+**Open inbound** for manual handling. Queued and running jobs offer **Cancel** (running
+asks for confirmation); cancelling stops aria2 cooperatively but never deletes partial
+files, `.aria2` files or `_inbound/` folders. Categorized jobs show **Open entry**, and
+job times are shown as relative ages.
 
 The header stays sticky at the top while scrolling and uses a warm, theme-aware surface
 that separates it from the page background. A delayed top progress bar gives feedback
@@ -862,8 +874,18 @@ container so the managed script is synchronized.
 If aria2 is unreachable while a queued job is being started, the worker marks the job
 `failed` with the error text. The same URL can be submitted again afterwards, because
 failed jobs do not count as duplicates; alternatively use **Retry** on a failed or
-cancelled job card, which re-queues the original settings. Retrying is rejected with a
-conflict if the URL is already active.
+cancelled job card, which resumes the same job in place with preserved GID and progress.
+Retrying is rejected with a conflict if the URL is already active in another job.
+
+`database is locked` in a job error was caused by a transient SQLite lock during
+progress persistence; the app now retries those writes with backoff so the download keeps
+running and never fails for a lock. If a read-only query waits on the database, retry it
+after the active writes settle.
+
+If a Cancel, Retry or failed aria2 download leaves `_inbound/` empty of partial files or
+`.aria2` control files, check the aria2 sidecar's `script.conf` and `delete.sh`: disable
+`delete-on-error`, `delete-on-removed` and `delete-on-unknown` so aria2 never removes
+partial downloads itself. The app never deletes them.
 
 `aria2 error 17: fallocate failed` means the archive filesystem does not support
 preallocation; the app already requests `file-allocation=none` for every download, so

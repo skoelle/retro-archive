@@ -39,6 +39,9 @@ services:
     image: p3terx/aria2-pro:202209060423
     container_name: retro-archive-aria2
     restart: unless-stopped
+    # When using p3terx/aria2-pro, set delete-on-error=false, delete-on-removed=false
+    # and delete-on-unknown=false in /config/script.conf (and do not run delete.sh).
+    # The app relies on aria2 keeping partial files and .aria2 control files for resume.
     environment:
       TZ: Europe/Berlin
       PUID: "1000"

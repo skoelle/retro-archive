@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
 import pytest
 
-from app import db, guides, sidecar
+from app import db, guides, jobqueue, sidecar
 from app.config import Settings
 from app.inbound import InboundConflict, InboundValidationError
 from app.jobqueue import JobNotFound, JobNotRetryable, JobQueue
@@ -782,7 +784,7 @@ def test_cancel_rejects_finished_and_missing_jobs(
     assert asyncio.run(scenario()) == ("conflict", "conflict", "not_found")
 
 
-def test_retry_failed_and_cancelled_jobs_preserves_settings(
+def test_retry_failed_and_cancelled_jobs_preserves_settings_in_place(
     tmp_path, clean_env, fake_aria2: FakeAria2
 ):
     cfg = _settings(tmp_path)
@@ -802,10 +804,24 @@ def test_retry_failed_and_cancelled_jobs_preserves_settings(
                 guide_url="https://guides.example/retry/",
                 target_device="Pi400",
             )
+            items = [
+                {
+                    "url": URL,
+                    "gid": "gid-old",
+                    "status": "failed",
+                    "total_bytes": 1000,
+                    "completed_bytes": 700,
+                    "download_speed": 0,
+                    "error": "boom",
+                    "files": [],
+                }
+            ]
             with db.session_scope() as conn:
                 conn.execute(
-                    "UPDATE jobs SET status = 'failed', error = 'boom' WHERE id = ?",
-                    (job["id"],),
+                    "UPDATE jobs SET status = 'failed', error = 'boom', gid = 'gid-old', "
+                    "items = ?, total_bytes = 1000, completed_bytes = 700, "
+                    "finished_at = '2026-01-01T00:00:00Z' WHERE id = ?",
+                    (json.dumps(items), job["id"]),
                 )
             retried = queue.retry(job["id"])
             cancelled, _ = queue.enqueue("https://example.org/cancelled.zip")
@@ -820,9 +836,9 @@ def test_retry_failed_and_cancelled_jobs_preserves_settings(
             await client.aclose()
 
     jobs, retried, retried_cancelled = asyncio.run(scenario())
-    original = next(job for job in jobs if job["title"] == "Retry Me" and job["status"] == "failed")
-    assert retried["id"] != original["id"]
-    assert retried["status"] == "queued"
+    assert retried["id"] == next(job["id"] for job in jobs if job["title"] == "Retry Me")
+    assert retried["status"] == "queued" and retried["error"] is None
+    assert retried["finished_at"] is None
     assert retried["url"] == URL and retried["urls"] == [URL]
     assert retried["title"] == "Retry Me"
     assert retried["note"] == "original note"
@@ -831,8 +847,16 @@ def test_retry_failed_and_cancelled_jobs_preserves_settings(
     assert retried["group"] == "11_Device_Images"
     assert retried["target_device"] == "Pi400"
     assert retried["category_status"] == "pending"
-    assert original["error"] == "boom"
+    assert retried["gid"] == "gid-old"
+    assert retried["total_bytes"] == 1000 and retried["completed_bytes"] == 700
+    assert retried["items"][0]["gid"] == "gid-old"
+    assert retried["items"][0]["status"] == "queued"
+    assert retried["items"][0]["error"] is None
+    assert retried["items"][0]["completed_bytes"] == 700
     assert retried_cancelled["status"] == "queued"
+    assert retried_cancelled["id"] == next(
+        job["id"] for job in jobs if job["url"] == "https://example.org/cancelled.zip"
+    )
     assert retried_cancelled["title"] == ""
     assert retried_cancelled["url"] == "https://example.org/cancelled.zip"
 
@@ -874,7 +898,7 @@ def test_retry_rejects_non_retryable_active_and_missing_jobs(
     ]
 
 
-def test_retry_rejects_active_duplicate_and_existing_multi_staging_folder(
+def test_retry_rejects_active_duplicate_and_allows_existing_multi_staging_folder(
     tmp_path, clean_env, fake_aria2: FakeAria2
 ):
     cfg = _settings(tmp_path)
@@ -904,18 +928,260 @@ def test_retry_rejects_active_duplicate_and_existing_multi_staging_folder(
                     "UPDATE jobs SET status = 'failed' WHERE id = ?", (multi["id"],)
                 )
             (cfg.inbound_dir / "Pack").mkdir()
-            staging_conflict = None
-            try:
-                queue.retry(multi["id"])
-            except InboundConflict as exc:
-                staging_conflict = str(exc)
-            return active_duplicate, staging_conflict
+            resumed = queue.retry(multi["id"])
+            return active_duplicate, resumed, (cfg.inbound_dir / "Pack").is_dir()
         finally:
             await client.aclose()
 
-    active_duplicate, staging_conflict = asyncio.run(scenario())
+    active_duplicate, resumed, staging_exists = asyncio.run(scenario())
     assert active_duplicate == "URL is already active as job #2."
-    assert staging_conflict == "inbound folder already exists: Pack"
+    assert resumed["id"] == 3 and resumed["status"] == "queued"
+    assert resumed["title"] == "Pack" and resumed["urls"] == [URL, second]
+    assert staging_exists is True
+
+
+def test_retry_resumes_existing_gid_in_place(tmp_path, clean_env, fake_aria2: FakeAria2):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    source = _write_inbound(cfg, "file.zip", b"partial-data")
+    fake_aria2.statuses["gid-old"] = _status(
+        "gid-old",
+        "complete",
+        completed="100",
+        directory=str(cfg.inbound_dir),
+        files=[{"path": str(source)}],
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            job, _ = queue.enqueue(URL)
+            items = [
+                {
+                    "url": URL,
+                    "gid": "gid-old",
+                    "status": "failed",
+                    "total_bytes": 100,
+                    "completed_bytes": 40,
+                    "download_speed": 0,
+                    "error": "boom",
+                    "files": [],
+                }
+            ]
+            with db.session_scope() as conn:
+                conn.execute(
+                    "UPDATE jobs SET status = 'failed', error = 'boom', gid = 'gid-old', "
+                    "items = ?, total_bytes = 100, completed_bytes = 40 WHERE id = ?",
+                    (json.dumps(items), job["id"]),
+                )
+            retried = queue.retry(job["id"])
+            assert await queue.process_one() is True
+            return job, retried, queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    original, retried, done = asyncio.run(scenario())
+    assert retried["id"] == original["id"]
+    assert retried["items"][0]["completed_bytes"] == 40
+    assert done["id"] == original["id"]
+    assert done["status"] == "done" and done["gid"] == "gid-old"
+    assert done["files"] == ["file.zip"]
+    assert done["total_bytes"] == 100 and done["completed_bytes"] == 100
+    assert not any(call["method"] == "aria2.addUri" for call in fake_aria2.calls)
+
+
+def test_retry_with_missing_gid_readds_url_in_place(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    source = _write_inbound(cfg, "file.zip")
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(cfg.inbound_dir),
+            files=[{"path": str(source)}],
+        ),
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            job, _ = queue.enqueue(URL)
+            items = [
+                {
+                    "url": URL,
+                    "gid": "gid-gone",
+                    "status": "failed",
+                    "total_bytes": 100,
+                    "completed_bytes": 40,
+                    "download_speed": 0,
+                    "error": "boom",
+                    "files": [],
+                }
+            ]
+            with db.session_scope() as conn:
+                conn.execute(
+                    "UPDATE jobs SET status = 'failed', gid = 'gid-gone', items = ?, "
+                    "total_bytes = 100, completed_bytes = 40 WHERE id = ?",
+                    (json.dumps(items), job["id"]),
+                )
+            retried = queue.retry(job["id"])
+            assert await queue.process_one() is True
+            return job, retried, queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    original, retried, done = asyncio.run(scenario())
+    assert retried["id"] == original["id"]
+    assert retried["gid"] == "gid-gone"
+    assert done["id"] == original["id"]
+    assert done["status"] == "done" and done["gid"] == "gid-1"
+    assert done["files"] == ["file.zip"]
+    add_calls = [c for c in fake_aria2.calls if c["method"] == "aria2.addUri"]
+    assert [call["params"][0] for call in add_calls] == [[URL]]
+    assert add_calls[0]["params"][1]["dir"] == str(cfg.inbound_dir)
+
+
+def test_retry_multi_url_skips_done_items_and_resumes_remaining(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    second = "https://example.org/second.zip"
+    staging = cfg.inbound_dir / "Pack"
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(staging),
+            files=[{"path": str(staging / "two.zip")}],
+        ),
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            job, _ = queue.enqueue(URL, title="Pack", urls=[URL, second])
+            staging.mkdir(parents=True)
+            (staging / "one.zip").write_bytes(b"one")
+            (staging / "two.zip").write_bytes(b"two")
+            items = [
+                {
+                    "url": URL,
+                    "gid": "gid-done",
+                    "status": "done",
+                    "total_bytes": 100,
+                    "completed_bytes": 100,
+                    "download_speed": 0,
+                    "error": None,
+                    "files": ["Pack/one.zip"],
+                },
+                {
+                    "url": second,
+                    "gid": None,
+                    "status": "failed",
+                    "total_bytes": 100,
+                    "completed_bytes": 0,
+                    "download_speed": 0,
+                    "error": "boom",
+                    "files": [],
+                },
+            ]
+            with db.session_scope() as conn:
+                conn.execute(
+                    "UPDATE jobs SET status = 'failed', items = ?, total_bytes = 200, "
+                    "completed_bytes = 100 WHERE id = ?",
+                    (json.dumps(items), job["id"]),
+                )
+            retried = queue.retry(job["id"])
+            assert await queue.process_one() is True
+            return job, retried, queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    original, retried, done = asyncio.run(scenario())
+    assert retried["id"] == original["id"]
+    assert retried["items"][0]["status"] == "done"
+    assert retried["items"][1]["status"] == "queued"
+    assert done["id"] == original["id"] and done["status"] == "done"
+    assert done["files"] == ["Pack/one.zip", "Pack/two.zip"]
+    add_calls = [c for c in fake_aria2.calls if c["method"] == "aria2.addUri"]
+    assert [call["params"][0] for call in add_calls] == [[second]]
+
+
+def test_transient_database_lock_does_not_fail_download(
+    tmp_path, clean_env, fake_aria2: FakeAria2, monkeypatch
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    source = _write_inbound(cfg, "file.zip")
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "active",
+            completed="40",
+            directory=str(cfg.inbound_dir),
+            files=[{"path": str(source)}],
+        ),
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(cfg.inbound_dir),
+            files=[{"path": str(source)}],
+        ),
+    )
+    original_scope = jobqueue.session_scope
+    lock = {"remaining": 2}
+
+    class FlakyConnection:
+        def __init__(self, conn):
+            self._conn = conn
+
+        def execute(self, sql, parameters=()):
+            if (
+                lock["remaining"] > 0
+                and isinstance(sql, str)
+                and sql.startswith("UPDATE jobs SET status = 'running'")
+            ):
+                lock["remaining"] -= 1
+                raise sqlite3.OperationalError("database is locked")
+            return self._conn.execute(sql, parameters)
+
+        def __getattr__(self, name):
+            return getattr(self._conn, name)
+
+    @contextmanager
+    def flaky_scope():
+        with original_scope() as conn:
+            yield FlakyConnection(conn)
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            queue.enqueue(URL)
+            monkeypatch.setattr(jobqueue, "DB_LOCK_RETRY_DELAY", 0.001)
+            monkeypatch.setattr(jobqueue, "session_scope", flaky_scope)
+            assert await queue.process_one() is True
+            return queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    job = asyncio.run(scenario())
+    assert lock["remaining"] == 0
+    assert job["status"] == "done" and job["error"] is None
+    assert job["files"] == ["file.zip"]
 
 
 def test_enqueue_force_rules(tmp_path, clean_env, fake_aria2: FakeAria2):

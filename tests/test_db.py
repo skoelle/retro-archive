@@ -16,6 +16,20 @@ def test_session_scope_requires_init(monkeypatch):
             pass
 
 
+def test_connect_uses_wal_and_busy_timeout(tmp_path):
+    path = tmp_path / "archive.db"
+    db.init_db(path)
+    with db.session_scope() as conn:
+        mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+        timeout = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+    assert mode.lower() == "wal"
+    assert timeout == 10000
+    assert db.is_locked_error(sqlite3.OperationalError("database is locked")) is True
+    assert db.is_locked_error(sqlite3.OperationalError("database is busy")) is True
+    assert db.is_locked_error(sqlite3.OperationalError("no such table")) is False
+    assert db.is_locked_error(RuntimeError("database is locked")) is False
+
+
 def test_init_db_and_commit_rollback(tmp_path):
     db.init_db(tmp_path / "archive.db")
     with db.session_scope() as conn:

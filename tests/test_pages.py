@@ -353,14 +353,14 @@ def test_retry_job_via_htmx_redirect_and_conflicts(sample_client):
     assert "<html" not in retried.text
     assert "Retry Title" in retried.text
     jobs = queue.list_jobs()
-    new_job = next(job for job in jobs if job["id"] != failed["id"])
-    assert new_job["status"] == "queued"
-    assert new_job["title"] == "Retry Title"
-    assert new_job["note"] == "retry note"
-    assert new_job["platform"] == "Amiga" and new_job["kind"] == "device_image"
-    assert new_job["group"] == "11_Device_Images"
-    assert new_job["target_device"] == "Pi400"
-    assert next(job for job in jobs if job["id"] == failed["id"])["status"] == "failed"
+    retried_job = next(job for job in jobs if job["id"] == failed["id"])
+    assert len(jobs) == 1
+    assert retried_job["status"] == "queued"
+    assert retried_job["title"] == "Retry Title"
+    assert retried_job["note"] == "retry note"
+    assert retried_job["platform"] == "Amiga" and retried_job["kind"] == "device_image"
+    assert retried_job["group"] == "11_Device_Images"
+    assert retried_job["target_device"] == "Pi400"
 
     cancelled, _ = queue.enqueue("https://example.org/cancelled-retry.zip")
     with db.session_scope() as conn:
@@ -373,7 +373,7 @@ def test_retry_job_via_htmx_redirect_and_conflicts(sample_client):
     assert redirect.status_code == 303
     assert redirect.headers["location"] == "/#downloads"
 
-    refused = client.post(f"/jobs/{new_job['id']}/retry")
+    refused = client.post(f"/jobs/{failed['id']}/retry")
     assert refused.status_code == 409
     assert "Only failed or cancelled jobs can be retried." in refused.text
     assert client.post("/jobs/999999/retry").status_code == 404
