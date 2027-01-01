@@ -768,7 +768,9 @@ All launchers use the same review flow below. The older `usb-mirror.cmd`,
   (`Local entries: 12/324 (4%), 4567 files - entry: path`,
   `Loose files (target): 123 files, 45 folders - path: ...`) with phase timings and
   `Scan warnings: N` when items could not be inspected. Conflicts, `no_usb` filtering and
-  copy/delete planning follow the same rules as before.
+  copy/delete planning follow the same rules as before. Target folders that match a source
+  entry path but lack `meta.yaml` (for example after an interrupted run) are compared as
+  that entry instead of being deleted and recreated as stale loose folders.
 - **Summary:** entry/file/byte counts for `Copy Local`, `Copy Cloud` and `Delete`, plus
   USB free space and the projected free space after deletions and copies. If the copies
   do not fit even after the planned deletions, Apply is disabled with a warning.

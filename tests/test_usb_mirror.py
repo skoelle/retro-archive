@@ -230,7 +230,9 @@ def test_no_usb_marker_uses_simple_top_level_text_match():
 def test_usb_only_aborts_without_selection_and_skips_loose_plan():
     assert "if ($UsbOnly -and $includedEntries.Count -eq 0)" in PS1
     assert "if (!options.UsbOnly)" in CORE
-    assert "BuildLoosePlan(options, workers, reporter, plan, copyRows, deleteRows)" in CORE
+    assert (
+        "BuildLoosePlan(options, workers, reporter, plan, copyRows, deleteRows, looseEntrySkipDirs)"
+    ) in CORE
     assert "$options.UsbOnly = [bool]$UsbOnly" in PS1
 
 
@@ -481,13 +483,38 @@ def test_loose_files_are_planned_copied_and_removed_before_copies():
     assert "Removed stale loose file: " in CORE
     assert "Removed empty stale loose folder: " in CORE
     assert "Stale loose folder not empty, keeping: " in CORE
-    assert "BuildLoosePlan(options, workers, reporter, plan, copyRows, deleteRows)" in CORE
+    assert (
+        "BuildLoosePlan(options, workers, reporter, plan, copyRows, deleteRows, looseEntrySkipDirs)"
+    ) in CORE
     delete_loose = CORE.index("Deleting stale loose files/folders")
     copy_files = CORE.index("foreach (CopyFileOp file in CopyFiles)")
     assert delete_loose < copy_files
     assert "LooseDeleteFiles" in CORE
     assert "LooseDeleteDirs" in CORE
     assert "scanTree" not in CORE
+
+
+def test_incomplete_target_entry_without_metadata_is_matched_instead_of_deleted_as_loose():
+    assert "var looseEntrySkipDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);" in CORE
+    assert "looseEntrySkipDirs.Add(sourceEntry.RelativePath.ToLowerInvariant());" in CORE
+    assert "string candidateFull = JoinPath(options.TargetRoot, sourceEntry.RelativePath);" in CORE
+    assert "if (RetroArchiveNative.DirectoryExists(candidateFull))" in CORE
+    assert "var syntheticTarget = new UsbMirrorEntryInfo" in CORE
+    assert 'Location = "target"' in CORE
+    assert "targetEntries.Add(syntheticTarget);" in CORE
+    assert "targetMap[key] = syntheticTarget;" in CORE
+    assert (
+        "if (loose && skipLooseEntries != null && skipLooseEntries.Contains(relative))"
+    ) in CORE
+    assert (
+        "options.TargetRoot, true, workers, targetState, reporter, looseEntrySkipDirs);"
+    ) in CORE
+    synthetic_at = CORE.index("var syntheticTarget = new UsbMirrorEntryInfo")
+    process_at = CORE.index("private static void ProcessSourceEntries(")
+    assert synthetic_at < process_at
+    skip_at = CORE.index("skipLooseEntries.Contains(relative)")
+    meta_at = CORE.index('if (loose && FileExistsAndNotReparse(JoinPath(childFull, "meta.yaml")))')
+    assert skip_at < meta_at
 
 
 def test_no_usb_is_excluded_and_include_flag_restores_it():

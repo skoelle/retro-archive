@@ -968,7 +968,8 @@ public static class UsbMirrorCore
         bool loose,
         int workers,
         ProgressState state,
-        ProgressReporter reporter)
+        ProgressReporter reporter,
+        HashSet<string> skipLooseEntries = null)
     {
         var result = new ScanTreeResult();
         if (!RetroArchiveNative.DirectoryExists(rootPath))
@@ -988,7 +989,7 @@ public static class UsbMirrorCore
                 {
                     try
                     {
-                        ProcessDirectory(node, loose, state, reporter, result, queue, pending);
+                        ProcessDirectory(node, loose, state, reporter, result, queue, pending, skipLooseEntries);
                     }
                     finally
                     {
@@ -1034,7 +1035,8 @@ public static class UsbMirrorCore
         ProgressReporter reporter,
         ScanTreeResult result,
         ConcurrentQueue<DirWorkItem> queue,
-        int[] pending)
+        int[] pending,
+        HashSet<string> skipLooseEntries)
     {
         DirectoryInfo info;
         try
@@ -1117,6 +1119,10 @@ public static class UsbMirrorCore
                     string relative = string.IsNullOrEmpty(node.RelativePath)
                         ? dir.Name
                         : node.RelativePath + "\\" + dir.Name;
+                    if (loose && skipLooseEntries != null && skipLooseEntries.Contains(relative))
+                    {
+                        continue;
+                    }
                     string childFull = JoinPath(node.FullPath, dir.Name);
                     if (loose && FileExistsAndNotReparse(JoinPath(childFull, "meta.yaml")))
                     {
@@ -1242,6 +1248,29 @@ public static class UsbMirrorCore
         {
             targetMap[entry.RelativePath.ToLowerInvariant()] = entry;
         }
+        var looseEntrySkipDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (UsbMirrorEntryInfo sourceEntry in includedEntries)
+        {
+            looseEntrySkipDirs.Add(sourceEntry.RelativePath.ToLowerInvariant());
+            string key = sourceEntry.RelativePath.ToLowerInvariant();
+            if (targetMap.ContainsKey(key))
+            {
+                continue;
+            }
+            string candidateFull = JoinPath(options.TargetRoot, sourceEntry.RelativePath);
+            if (RetroArchiveNative.DirectoryExists(candidateFull))
+            {
+                var syntheticTarget = new UsbMirrorEntryInfo
+                {
+                    FullPath = candidateFull,
+                    RelativePath = sourceEntry.RelativePath,
+                    Location = "target",
+                    NoUsb = false
+                };
+                targetEntries.Add(syntheticTarget);
+                targetMap[key] = syntheticTarget;
+            }
+        }
         var matchedTargetKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var targetState = new ProgressState
         {
@@ -1322,7 +1351,7 @@ public static class UsbMirrorCore
 
         if (!options.UsbOnly)
         {
-            BuildLoosePlan(options, workers, reporter, plan, copyRows, deleteRows);
+            BuildLoosePlan(options, workers, reporter, plan, copyRows, deleteRows, looseEntrySkipDirs);
         }
 
         plan.CopyLocalRows = copyRows
@@ -1581,7 +1610,8 @@ public static class UsbMirrorCore
         ProgressReporter reporter,
         UsbMirrorPlan plan,
         List<UsbMirrorEntryRow> copyRows,
-        List<UsbMirrorEntryRow> deleteRows)
+        List<UsbMirrorEntryRow> deleteRows,
+        HashSet<string> looseEntrySkipDirs)
     {
         var sourceFiles = new Dictionary<string, FileRecord>(StringComparer.OrdinalIgnoreCase);
         var sourceDirs = new Dictionary<string, DirRecord>(StringComparer.OrdinalIgnoreCase);
@@ -1664,7 +1694,7 @@ public static class UsbMirrorCore
             LooseMode = true
         };
         ScanTreeResult targetTree = ScanTree(
-            options.TargetRoot, true, workers, targetState, reporter);
+            options.TargetRoot, true, workers, targetState, reporter, looseEntrySkipDirs);
         plan.ScanWarnings += targetTree.Warnings;
         Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
             "  {0} files, {1} folders", targetTree.FileCount, targetTree.Dirs.Count));
