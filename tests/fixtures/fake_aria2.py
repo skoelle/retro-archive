@@ -21,6 +21,7 @@ class FakeAria2:
         self.statuses: dict[str, dict[str, Any]] = {}
         self.steps: dict[str, list[dict[str, Any]]] = {}
         self.method_errors: dict[str, dict[str, Any]] = {}
+        self.method_error_status = 200
         self.method_transport_errors: dict[str, Exception] = {}
         self.method_transport_failures: dict[str, list[Exception]] = {}
         self.http_status: int | None = None
@@ -55,7 +56,8 @@ class FakeAria2:
         if method in self.method_errors:
             error = self.method_errors[method]
             return httpx.Response(
-                200, json={"jsonrpc": "2.0", "id": body.get("id"), "error": error}
+                self.method_error_status,
+                json={"jsonrpc": "2.0", "id": body.get("id"), "error": error},
             )
         params = list(body.get("params") or [])
         if params and isinstance(params[0], str) and params[0].startswith("token:"):

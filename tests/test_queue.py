@@ -1990,6 +1990,47 @@ def test_transport_error_stops_remaining_items_and_removes_gid(
     assert [c["params"] for c in remove_calls] == [["gid-1"]]
 
 
+def test_missing_gid_http_400_clears_pending_removal_and_unblocks_worker(
+    tmp_path, clean_env, fake_aria2: FakeAria2
+):
+    cfg = _settings(tmp_path)
+    db.init_db(cfg.db_path)
+    source = _write_inbound(cfg, "file.zip")
+    fake_aria2.method_error_status = 400
+    fake_aria2.method_errors["aria2.forceRemove"] = {
+        "code": 1,
+        "message": "GID gid-gone is not found",
+    }
+    fake_aria2.script(
+        "gid-1",
+        _status(
+            "gid-1",
+            "complete",
+            completed="100",
+            directory=str(cfg.inbound_dir),
+            files=[{"path": str(source)}],
+        ),
+    )
+
+    async def scenario():
+        client = fake_aria2.client()
+        queue = JobQueue(cfg, client, poll_interval=0.001)
+        try:
+            queue._pending_removals.add("gid-gone")
+            flushed = await queue._flush_pending_removals()
+            pending = set(queue._pending_removals)
+            queue.enqueue(URL)
+            processed = await queue.process_one()
+            return flushed, pending, processed, queue.list_jobs()[0]
+        finally:
+            await client.aclose()
+
+    flushed, pending, processed, job = asyncio.run(scenario())
+    assert flushed is True and pending == set()
+    assert processed is True
+    assert job["status"] == "done" and job["files"] == ["file.zip"]
+
+
 def test_failed_cleanup_blocks_until_force_remove_recovers(
     tmp_path, clean_env, fake_aria2: FakeAria2
 ):

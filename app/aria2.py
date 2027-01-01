@@ -175,14 +175,24 @@ class Aria2Client:
                 response = await self._client.post(self.rpc_url, json=body)
             else:
                 response = await self._client.post(self.rpc_url, json=body, timeout=timeout)
-            response.raise_for_status()
-            payload = response.json()
         except httpx.HTTPError as exc:
             detail = str(exc) or type(exc).__name__
             raise Aria2TransportError(f"aria2 request failed: {detail}") from exc
+        try:
+            payload = response.json()
         except ValueError as exc:
             detail = str(exc) or type(exc).__name__
+            if response.is_error:
+                raise Aria2TransportError(
+                    f"aria2 request failed: HTTP {response.status_code} invalid JSON: {detail}"
+                ) from exc
             raise Aria2TransportError(f"aria2 returned invalid JSON: {detail}") from exc
+        if response.is_error:
+            if isinstance(payload, dict) and payload.get("error") is not None:
+                return parse_response(payload)
+            raise Aria2TransportError(
+                f"aria2 request failed: HTTP {response.status_code}"
+            )
         return parse_response(payload)
 
     async def add_uri(

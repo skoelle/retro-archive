@@ -306,6 +306,41 @@ def test_rpc_error_raises(fake_aria2: FakeAria2):
         asyncio.run(scenario())
 
 
+def test_rpc_error_with_http_400_is_not_transport_error(fake_aria2: FakeAria2):
+    fake_aria2.method_error_status = 400
+    fake_aria2.method_errors["aria2.forceRemove"] = {
+        "code": 1,
+        "message": "GID gid-gone is not found",
+    }
+
+    async def scenario():
+        client = fake_aria2.client()
+        try:
+            await client.force_remove("gid-gone")
+        finally:
+            await client.aclose()
+
+    with pytest.raises(Aria2Error, match="GID gid-gone is not found") as excinfo:
+        asyncio.run(scenario())
+    assert not isinstance(excinfo.value, Aria2TransportError)
+
+
+def test_http_error_without_json_rpc_error_is_transport_error():
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(400, text="bad request")
+    )
+
+    async def scenario():
+        client = Aria2Client("http://aria2.test/jsonrpc", transport=transport)
+        try:
+            await client.tell_status("gid-1")
+        finally:
+            await client.aclose()
+
+    with pytest.raises(Aria2TransportError, match="HTTP 400"):
+        asyncio.run(scenario())
+
+
 def test_unknown_gid_raises(fake_aria2: FakeAria2):
     async def scenario():
         client = fake_aria2.client()
