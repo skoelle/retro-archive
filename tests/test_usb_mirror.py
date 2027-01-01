@@ -199,6 +199,8 @@ def test_copy_progress_and_error_handling():
 def test_no_usb_marker_uses_simple_top_level_text_match():
     assert "function Test-MetaNoUsbTrue" in PS1
     assert "'^no_usb:\\s*true\\s*(#.*)?$'" in PS1
+    assert "[System.IO.File]::ReadAllLines($MetaPath)" in PS1
+    assert "[System.IO.File]::ReadLines(" not in PS1
     assert "ConvertFrom-Yaml" not in PS1
     assert "Import-Module" not in PS1
     assert "NoUsb = Test-MetaNoUsbTrue -MetaPath $metaPath" in PS1
@@ -329,10 +331,10 @@ def test_archive_scan_is_computed_once_and_reused():
 
 def test_mode_launcher_cmd_files_start_interactive_tool_and_pause():
     expected = {
-        "usb-mirror-tool.cmd": "-Interactive",
-        "usb-mirror-tool-all.cmd": "-Overlay all -Interactive",
-        "usb-mirror-tool-local.cmd": "-Overlay local -Interactive",
-        "usb-mirror-tool-cloud.cmd": "-Overlay cloud -Interactive",
+        "usb-mirror-tool.cmd": "-IncludeNoUsb -Interactive",
+        "usb-mirror-tool-all.cmd": "-IncludeNoUsb -Overlay all -Interactive",
+        "usb-mirror-tool-local.cmd": "-IncludeNoUsb -Overlay local -Interactive",
+        "usb-mirror-tool-cloud.cmd": "-IncludeNoUsb -Overlay cloud -Interactive",
         "usb-mirror-tool-usbonly.cmd": "-Overlay all -UsbOnly -Interactive",
     }
     assert set(TOOL_LAUNCHERS) == set(expected)

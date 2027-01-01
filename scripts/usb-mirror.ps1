@@ -256,7 +256,7 @@ function Get-RelativePath {
 function Test-MetaNoUsbTrue {
     param([string]$MetaPath)
     try {
-        foreach ($line in [System.IO.File]::ReadLines($MetaPath)) {
+        foreach ($line in [System.IO.File]::ReadAllLines($MetaPath)) {
             $trimmed = $line.TrimEnd()
             if ($trimmed -match '^no_usb:\s*true\s*(#.*)?$') {
                 return $true

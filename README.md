@@ -671,8 +671,9 @@ the USB target in one pass with progress, shows aggregate copy/delete counts and
 lists, and applies only after one confirmation. By default it merges `Local` and `Cloud`
 (`-Overlay all`) and includes deletions; use `-Overlay local` or `-Overlay cloud` for one
 root, `-NoDelete` for copy/update only, and `-UsbOnly` for entry folders without loose
-files. Entries with `no_usb: true` in `meta.yaml` are skipped by default; pass
-`-IncludeNoUsb` to mirror them as well.
+files. The script itself skips entries with `no_usb: true` in `meta.yaml` unless
+`-IncludeNoUsb` is passed; all managed launchers except `usb-mirror-tool-usbonly.cmd`
+pass `-IncludeNoUsb`, so `usbonly` keeps respecting `no_usb`.
 
 ### 🧰 Setup
 
@@ -723,14 +724,16 @@ pauses at the end so messages and errors remain visible.
 The synchronized `.cmd` files start the interactive tool with a preset mode; double-click
 one, or pass extra options such as `-Drive E`, `-NoDelete`, `-IncludeNoUsb`,
 `-Marker <name>`, `-Source <path>`, `-CloudSource <path>` or `-TargetFolder <name>` after
-the launcher name. Without `-Drive`, they ask for the drive.
+the launcher name. Without `-Drive`, they ask for the drive. All launchers except
+`usb-mirror-tool-usbonly.cmd` preset `-IncludeNoUsb`; `usbonly` skips `no_usb: true`
+entries unless `-IncludeNoUsb` is passed explicitly after it.
 
 | Launcher | Mode |
 |---|---|
-| `usb-mirror-tool.cmd` | Generic entry point; accepts every option (defaults to merged `Local` + `Cloud`) |
-| `usb-mirror-tool-all.cmd` | Local + Cloud merged |
-| `usb-mirror-tool-local.cmd` | Local only |
-| `usb-mirror-tool-cloud.cmd` | Cloud only |
+| `usb-mirror-tool.cmd` | Generic entry point (defaults to merged `Local` + `Cloud`, includes `no_usb: true` via `-IncludeNoUsb`) |
+| `usb-mirror-tool-all.cmd` | Local + Cloud merged, includes `no_usb: true` |
+| `usb-mirror-tool-local.cmd` | Local only, includes `no_usb: true` |
+| `usb-mirror-tool-cloud.cmd` | Cloud only, includes `no_usb: true` |
 | `usb-mirror-tool-usbonly.cmd` | Local + Cloud merged, entry folders only (respecting `no_usb`) |
 
 All launchers use the same review flow below. The older `usb-mirror.cmd`,
