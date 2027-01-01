@@ -812,6 +812,12 @@ All launchers use the same review flow below. The older `usb-mirror.cmd`,
   target deletion retries with extended-length `\\?\` paths, and the summary shows
   `Scan warnings: N` when any item could not be inspected. Such metadata files can be
   removed manually from the source archive; game content does not depend on them.
+- **Long paths:** scanning, `meta.yaml` reads, folder creation, copying, and deletion use
+  extended-length Windows paths (`\\?\...`, UNC as `\\?\UNC\...`, mapped network drives
+  resolved via `WNetGetConnection`) so paths longer than 260 characters work on both
+  source and target. Folder-creation failures in Apply are warned and counted instead of
+  aborting the rest of the run; the script exits non-zero at the end if any folder or
+  file failed.
 - **Copy engine:** files are copied with a data-only `FileStream` stream copy (no
   robocopy, no source attributes, no alternate data streams or SMB sparse/offline flags),
   then the destination `LastWriteTimeUtc` is set best-effort. Source timestamps outside
@@ -864,7 +870,10 @@ Use a temporary test folder as `<archive-root>` and an expendable exFAT USB driv
    copies exceed free plus delete space, invalid `-TargetFolder` values, missing marker,
    non-mount drive/letter, source on the target drive, overlapping source/target paths,
    empty source, and `-UsbOnly` when all entries have `no_usb: true` (message, exit 0, no
-   deletion). Also check every launcher pauses at the end so errors stay readable.
+   deletion). Add an entry with a nested folder tree longer than 260 characters in total:
+   analysis must scan it without warnings, and Apply must create/copy it and remove a
+   stale long-path copy without `CreateDirectory` or `PathTooLong` errors. Also check
+   every launcher pauses at the end so errors stay readable.
 
 ## 🩺 Troubleshooting
 

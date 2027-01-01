@@ -154,14 +154,16 @@ def test_data_only_copy_uses_streams_without_robocopy():
     assert "function Copy-FileDataOnly" in PS1
     assert "function Initialize-NativeHelpers" in PS1
     assert "public static bool CopyFileDataOnly" in PS1
-    assert "new FileStream(source" in PS1
-    assert "new FileStream(destination" in PS1
+    assert "string sourcePath = ToExtendedPath(source);" in PS1
+    assert "string destinationPath = ToExtendedPath(destination);" in PS1
+    assert "new FileStream(sourcePath" in PS1
+    assert "new FileStream(destinationPath" in PS1
     assert "src.CopyTo(dst, 1048576)" in PS1
-    assert "File.SetLastWriteTimeUtc(destination" in PS1
+    assert "File.SetLastWriteTimeUtc(destinationPath" in PS1
     assert "robocopy" not in PS1.lower()
     assert "FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System" in PS1
-    assert "File.GetAttributes(destination)" in PS1
-    assert "File.SetAttributes(destination, attrs & ~blocking)" in PS1
+    assert "File.GetAttributes(extendedPath)" in PS1
+    assert "File.SetAttributes(extendedPath, attrs & ~blocking)" in PS1
     assert "for ($attempt = 1; $attempt -le 3; $attempt++)" in PS1
     assert "Start-Sleep -Milliseconds 250" in PS1
     assert "after 3 attempts: " in PS1
@@ -199,7 +201,8 @@ def test_copy_progress_and_error_handling():
 def test_no_usb_marker_uses_simple_top_level_text_match():
     assert "function Test-MetaNoUsbTrue" in PS1
     assert "'^no_usb:\\s*true\\s*(#.*)?$'" in PS1
-    assert "[System.IO.File]::ReadAllLines($MetaPath)" in PS1
+    assert "$extendedMetaPath = Get-ExtendedPath $MetaPath" in PS1
+    assert "[System.IO.File]::ReadAllLines($extendedMetaPath)" in PS1
     assert "[System.IO.File]::ReadLines(" not in PS1
     assert "ConvertFrom-Yaml" not in PS1
     assert "Import-Module" not in PS1
@@ -242,9 +245,10 @@ def test_target_paths_stay_below_target_folder_and_copy_on_apply():
     block = PS1[start:end]
     assert "Copying files" in block
     assert "Copy-FileDataOnly -Source $file.Source" in block
-    assert "CreateDirectory($dir.Destination)" in block
+    assert "$dirExtended = Get-ExtendedPath $dir.Destination" in block
+    assert "[System.IO.Directory]::CreateDirectory($dirExtended)" in block
     copy_helper = PS1[PS1.index("function Copy-FileDataOnly {") : PS1.index("function Remove-FileRobust {")]
-    assert "Directory]::CreateDirectory($parent)" in copy_helper
+    assert "Directory]::CreateDirectory((Get-ExtendedPath $parent))" in copy_helper
 
 def test_drive_listing_filters_network_system_and_source_drives():
     assert "function Get-EligibleDriveIds" in PS1
@@ -503,10 +507,37 @@ def test_special_filenames_do_not_abort_directory_scan_and_delete_robustly():
     assert "class RetroArchiveNative" in PS1
     assert "DeleteFileW" in PS1
     assert "RemoveDirectoryW" in PS1
-    assert r"$extended = '\\?\' + $extended" in PS1
+    assert "[RetroArchiveNative]::DeleteFileForce($Path)" in PS1
+    assert "[RetroArchiveNative]::DeleteDirectoryForce($Path)" in PS1
     assert "Remove-FileRobust -Path $file.FullName" in PS1
     assert "Remove-FileRobust -Path $filePath" in PS1
     assert "Remove-DirectoryRobust -Path $entry.FullName" in PS1
+
+
+def test_long_paths_use_extended_paths_for_scan_copy_and_delete():
+    assert "public static string ToExtendedPath(string path)" in PS1
+    assert 'path.StartsWith("\\\\\\\\?\\\\")' in PS1
+    assert '"\\\\\\\\?\\\\UNC\\\\" + path.Substring(2)' in PS1
+    assert "WNetGetConnectionW" in PS1
+    assert "function Get-ExtendedPath" in PS1
+    assert "function Join-PathValue" in PS1
+    assert "function Test-DirectoryPathExists" in PS1
+    assert "function Get-FileInfoSafe" in PS1
+    for name in ("Get-ArchiveEntries", "Get-DirectoryMap", "Get-LooseTree"):
+        start = PS1.index(f"function {name} {{")
+        block = PS1[start:]
+        end = block.find("\n}\n", 1)
+        if end != -1:
+            block = block[: end + 2]
+        assert "New-Object System.IO.DirectoryInfo((Get-ExtendedPath" in block, name
+    assert "[RetroArchiveNative]::DeleteDirectoryForce($Path)" in PS1
+    assert "Directory]::GetFileSystemEntries($dirExtended)" in PS1
+    assert "Directory]::Delete($dirExtended, $false)" in PS1
+    assert "Removed empty stale loose folder" in PS1
+    assert "Mirror finished with folder errors: {0} folders could not be created." in PS1
+    assert "if ($folderFailures -gt 0 -or $copyFailed -gt 0)" in PS1
+    assert "Join-PathValue -BasePath $entryCopyDest -ChildPath $sourceFile.RelativePath" in PS1
+    assert "Join-PathValue -BasePath $entryCopyDest -ChildPath $dirInfo.RelativePath" in PS1
 
 def test_loose_copy_plan_keeps_file_metadata_and_copy_uses_it():
     start = PS1.index("function New-LooseMirrorPlan {")

@@ -50,27 +50,78 @@ function Initialize-NativeHelpers {
     if (-not ('RetroArchiveNative' -as [type])) {
         Add-Type -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 public static class RetroArchiveNative {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern bool DeleteFileW(string lpFileName);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern bool RemoveDirectoryW(string lpPathName);
+    [DllImport("mpr.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int WNetGetConnectionW(string lpLocalName, StringBuilder lpRemoteName, ref int lpnLength);
 
-    public static bool CopyFileDataOnly(string source, string destination, long lastWriteTicks, bool setTimestamp) {
-        if (File.Exists(destination)) {
-            try {
-                FileAttributes attrs = File.GetAttributes(destination);
-                FileAttributes blocking = FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System;
-                if ((attrs & blocking) != 0) {
-                    File.SetAttributes(destination, attrs & ~blocking);
-                }
-            } catch {
+    private static readonly Dictionary<string, string> DriveUncCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    private static string GetMappedDriveUnc(string path) {
+        if (path.Length < 2 || path[1] != ':' || !char.IsLetter(path[0])) {
+            return null;
+        }
+        string drive = path.Substring(0, 2);
+        string cached;
+        lock (DriveUncCache) {
+            if (!DriveUncCache.TryGetValue(drive, out cached)) {
+                StringBuilder buffer = new StringBuilder(1024);
+                int length = buffer.Capacity;
+                int result = WNetGetConnectionW(drive, buffer, ref length);
+                cached = result == 0 ? buffer.ToString() : "";
+                DriveUncCache[drive] = cached;
             }
         }
-        using (var src = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1048576, FileOptions.SequentialScan))
-        using (var dst = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None, 1048576, FileOptions.SequentialScan)) {
+        return string.IsNullOrEmpty(cached) ? null : cached;
+    }
+
+    public static string ToExtendedPath(string path) {
+        if (string.IsNullOrEmpty(path)) {
+            return path;
+        }
+        if (path.StartsWith("\\\\?\\")) {
+            return path;
+        }
+        if (path.StartsWith("\\\\")) {
+            return "\\\\?\\UNC\\" + path.Substring(2);
+        }
+        string mapped = GetMappedDriveUnc(path);
+        if (mapped != null) {
+            string rest = path.Substring(2);
+            if (rest.StartsWith("\\")) {
+                rest = rest.Substring(1);
+            }
+            return "\\\\?\\UNC\\" + mapped.TrimStart('\\') + (rest.Length > 0 ? "\\" + rest : "");
+        }
+        return "\\\\?\\" + path;
+    }
+
+    private static void ClearBlockingAttributes(string extendedPath) {
+        try {
+            FileAttributes attrs = File.GetAttributes(extendedPath);
+            FileAttributes blocking = FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System;
+            if ((attrs & blocking) != 0) {
+                File.SetAttributes(extendedPath, attrs & ~blocking);
+            }
+        } catch {
+        }
+    }
+
+    public static bool CopyFileDataOnly(string source, string destination, long lastWriteTicks, bool setTimestamp) {
+        string sourcePath = ToExtendedPath(source);
+        string destinationPath = ToExtendedPath(destination);
+        if (File.Exists(destinationPath)) {
+            ClearBlockingAttributes(destinationPath);
+        }
+        using (var src = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1048576, FileOptions.SequentialScan))
+        using (var dst = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, 1048576, FileOptions.SequentialScan)) {
             src.CopyTo(dst, 1048576);
         }
         if (setTimestamp) {
@@ -83,7 +134,7 @@ public static class RetroArchiveNative {
                 target = max;
             }
             try {
-                File.SetLastWriteTimeUtc(destination, target);
+                File.SetLastWriteTimeUtc(destinationPath, target);
                 return true;
             } catch {
                 return false;
@@ -91,9 +142,127 @@ public static class RetroArchiveNative {
         }
         return true;
     }
+
+    public static bool DeleteFileForce(string path) {
+        string extended = ToExtendedPath(path);
+        if (!File.Exists(extended)) {
+            return true;
+        }
+        ClearBlockingAttributes(extended);
+        if (DeleteFileW(extended)) {
+            return true;
+        }
+        int code = Marshal.GetLastWin32Error();
+        if (code == 2 || code == 3) {
+            return true;
+        }
+        throw new IOException("Win32 error " + code);
+    }
+
+    private static void DeleteDirectoryTree(string extendedPath) {
+        string[] files = Directory.GetFiles(extendedPath);
+        foreach (string file in files) {
+            if (!DeleteFileW(file)) {
+                int code = Marshal.GetLastWin32Error();
+                if (code != 2 && code != 3) {
+                    ClearBlockingAttributes(file);
+                    if (!DeleteFileW(file)) {
+                        int retryCode = Marshal.GetLastWin32Error();
+                        if (retryCode != 2 && retryCode != 3) {
+                            throw new IOException("Win32 error " + retryCode + " deleting " + file);
+                        }
+                    }
+                }
+            }
+        }
+        string[] directories = Directory.GetDirectories(extendedPath);
+        foreach (string directory in directories) {
+            DeleteDirectoryTree(directory);
+            ClearBlockingAttributes(directory);
+            if (!RemoveDirectoryW(directory)) {
+                int code = Marshal.GetLastWin32Error();
+                if (code != 2 && code != 3) {
+                    throw new IOException("Win32 error " + code + " removing " + directory);
+                }
+            }
+        }
+    }
+
+    public static bool DeleteDirectoryForce(string path) {
+        string extended = ToExtendedPath(path);
+        if (!Directory.Exists(extended)) {
+            return true;
+        }
+        DeleteDirectoryTree(extended);
+        ClearBlockingAttributes(extended);
+        if (!RemoveDirectoryW(extended)) {
+            int code = Marshal.GetLastWin32Error();
+            if (code != 2 && code != 3) {
+                throw new IOException("Win32 error " + code);
+            }
+        }
+        return true;
+    }
 }
 '@
     }
+}
+
+function Get-ExtendedPath {
+    param([string]$Path)
+    Initialize-NativeHelpers
+    return [RetroArchiveNative]::ToExtendedPath($Path)
+}
+
+function Join-PathValue {
+    param([string]$BasePath, [string]$ChildPath)
+    if ([string]::IsNullOrEmpty($ChildPath)) {
+        return $BasePath
+    }
+    if ($BasePath.EndsWith('\')) {
+        return $BasePath + $ChildPath
+    }
+    return $BasePath + '\' + $ChildPath
+}
+
+function Get-ParentPathValue {
+    param([string]$Path)
+    $index = $Path.LastIndexOf('\')
+    if ($index -lt 0) {
+        return ''
+    }
+    if ($index -eq 2 -and $Path.Length -ge 3 -and $Path[1] -eq ':') {
+        return $Path.Substring(0, 3)
+    }
+    return $Path.Substring(0, $index)
+}
+
+function Test-FilePathExists {
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) {
+        return $false
+    }
+    return [System.IO.File]::Exists((Get-ExtendedPath $Path))
+}
+
+function Test-DirectoryPathExists {
+    param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path)) {
+        return $false
+    }
+    return [System.IO.Directory]::Exists((Get-ExtendedPath $Path))
+}
+
+function Get-FileInfoSafe {
+    param([string]$Path)
+    try {
+        $info = New-Object System.IO.FileInfo((Get-ExtendedPath $Path))
+        if ($info.Exists) {
+            return $info
+        }
+    } catch {
+    }
+    return $null
 }
 
 function Get-MirrorTimestamp {
@@ -116,9 +285,9 @@ function Copy-FileDataOnly {
     )
     try {
         Initialize-NativeHelpers
-        $parent = Split-Path -Parent $Destination
-        if (-not (Test-Path -LiteralPath $parent -PathType Container)) {
-            [System.IO.Directory]::CreateDirectory($parent) | Out-Null
+        $parent = Get-ParentPathValue -Path $Destination
+        if (-not (Test-DirectoryPathExists $parent)) {
+            [System.IO.Directory]::CreateDirectory((Get-ExtendedPath $parent)) | Out-Null
         }
     } catch {
         Write-Warning ("Cannot prepare copy " + (Format-PathForDisplay $Source) + " -> " +
@@ -132,7 +301,10 @@ function Copy-FileDataOnly {
             $ticks = (Get-MirrorTimestamp ([datetime]$LastWriteTimeUtc)).Ticks
             $setTimestamp = $true
         } else {
-            $info = Get-Item -LiteralPath $Source -ErrorAction Stop
+            $info = New-Object System.IO.FileInfo((Get-ExtendedPath $Source))
+            if (-not $info.Exists) {
+                throw "source file not found: $Source"
+            }
             $ticks = (Get-MirrorTimestamp ([datetime]$info.LastWriteTimeUtc)).Ticks
             $setTimestamp = $true
         }
@@ -144,7 +316,7 @@ function Copy-FileDataOnly {
     $lastError = ''
     for ($attempt = 1; $attempt -le 3; $attempt++) {
         try {
-            if (Test-Path -LiteralPath $Destination -PathType Container) {
+            if (Test-DirectoryPathExists $Destination) {
                 throw 'destination is a folder'
             }
             $timestampOk = [RetroArchiveNative]::CopyFileDataOnly($Source, $Destination, $ticks, $setTimestamp)
@@ -166,33 +338,13 @@ function Copy-FileDataOnly {
 
 function Remove-FileRobust {
     param([string]$Path)
+    Initialize-NativeHelpers
     try {
-        if (Test-Path -LiteralPath $Path -PathType Container) {
+        if (Test-DirectoryPathExists $Path) {
             throw 'target path is a folder'
         }
-        if (Test-Path -LiteralPath $Path -PathType Leaf) {
-            Remove-Item -LiteralPath $Path -Force
-        }
+        [RetroArchiveNative]::DeleteFileForce($Path) | Out-Null
         return $true
-    } catch {
-        $firstMessage = $_.Exception.Message
-    }
-    $extended = $Path
-    if (-not $extended.StartsWith('\\?\')) {
-        $extended = '\\?\' + $extended
-    }
-    try {
-        Initialize-NativeHelpers
-        if ([RetroArchiveNative]::DeleteFileW($extended)) {
-            return $true
-        }
-        $code = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
-        if ($code -eq 2 -or $code -eq 3) {
-            return $true
-        }
-        Write-Warning ("Cannot remove file " + (Format-PathForDisplay $Path) +
-            " (Win32 error " + $code + "): " + $firstMessage)
-        return $false
     } catch {
         Write-Warning ("Cannot remove file " + (Format-PathForDisplay $Path) +
             ": " + $_.Exception.Message)
@@ -202,24 +354,13 @@ function Remove-FileRobust {
 
 function Remove-DirectoryRobust {
     param([string]$Path)
+    Initialize-NativeHelpers
     try {
-        if (Test-Path -LiteralPath $Path -PathType Container) {
-            Remove-Item -LiteralPath $Path -Recurse -Force
-        }
-        return $true
-    } catch {
-        $firstMessage = $_.Exception.Message
-    }
-    $extended = $Path
-    if (-not $extended.StartsWith('\\?\')) {
-        $extended = '\\?\' + $extended
-    }
-    try {
-        [System.IO.Directory]::Delete($extended, $true)
+        [RetroArchiveNative]::DeleteDirectoryForce($Path) | Out-Null
         return $true
     } catch {
         Write-Warning ("Cannot remove folder " + (Format-PathForDisplay $Path) +
-            ": " + $_.Exception.Message + " (initial: " + $firstMessage + ")")
+            ": " + $_.Exception.Message)
         return $false
     }
 }
@@ -241,11 +382,14 @@ function Test-IsReparsePoint {
 
 function Get-RelativePath {
     param([string]$RootPath, [string]$PathValue)
-    $rootFull = [System.IO.Path]::GetFullPath($RootPath)
+    $rootFull = $RootPath
     if ($rootFull.Length -gt 3) {
         $rootFull = $rootFull.TrimEnd('\')
     }
-    $pathFull = [System.IO.Path]::GetFullPath($PathValue)
+    $pathFull = $PathValue
+    if ($pathFull.Length -gt 3) {
+        $pathFull = $pathFull.TrimEnd('\')
+    }
     $prefix = $rootFull.TrimEnd('\') + '\'
     if (-not $pathFull.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) {
         throw "Path is outside the source root: $PathValue"
@@ -256,7 +400,8 @@ function Get-RelativePath {
 function Test-MetaNoUsbTrue {
     param([string]$MetaPath)
     try {
-        foreach ($line in [System.IO.File]::ReadAllLines($MetaPath)) {
+        $extendedMetaPath = Get-ExtendedPath $MetaPath
+        foreach ($line in [System.IO.File]::ReadAllLines($extendedMetaPath)) {
             $trimmed = $line.TrimEnd()
             if ($trimmed -match '^no_usb:\s*true\s*(#.*)?$') {
                 return $true
@@ -275,10 +420,10 @@ function Get-ArchiveEntries {
     $pending.Push([pscustomobject]@{ FullName = $RootPath; RelativePath = '' })
     while ($pending.Count -gt 0) {
         $currentItem = $pending.Pop()
-        $currentInfo = New-Object System.IO.DirectoryInfo($currentItem.FullName)
+        $currentInfo = New-Object System.IO.DirectoryInfo((Get-ExtendedPath $currentItem.FullName))
         $children = @()
         try {
-            $children = @($currentInfo.GetDirectories())
+            $children = @($currentInfo.EnumerateDirectories())
         } catch {
             $script:ScanWarnings++
             Write-Warning ("Cannot scan directory " + (Format-PathForDisplay $currentItem.FullName) +
@@ -297,12 +442,13 @@ function Get-ArchiveEntries {
             } else {
                 $currentItem.RelativePath + '\' + $childInfo.Name
             }
-            $metaPath = Join-Path $childInfo.FullName 'meta.yaml'
-            $metaItem = Get-Item -LiteralPath $metaPath -ErrorAction SilentlyContinue
-            if ($null -ne $metaItem -and -not $metaItem.PSIsContainer) {
+            $childFull = Join-PathValue -BasePath $currentItem.FullName -ChildPath $childInfo.Name
+            $metaPath = Join-PathValue -BasePath $childFull -ChildPath 'meta.yaml'
+            $metaItem = Get-FileInfoSafe -Path $metaPath
+            if ($null -ne $metaItem) {
                 if (-not (Test-IsReparsePoint $metaItem)) {
                     $results.Add([pscustomobject]@{
-                        FullName = $childInfo.FullName
+                        FullName = $childFull
                         RelativePath = $relative
                         Location = $Location
                         NoUsb = Test-MetaNoUsbTrue -MetaPath $metaPath
@@ -311,7 +457,7 @@ function Get-ArchiveEntries {
                 }
             }
             $pending.Push([pscustomobject]@{
-                FullName = $childInfo.FullName
+                FullName = $childFull
                 RelativePath = $relative
             })
         }
@@ -324,7 +470,7 @@ function Test-SourceLooksPopulated {
     if ($HasEntries) {
         return $true
     }
-    return (Test-Path -LiteralPath (Join-Path $SourcePath '_inbound') -PathType Container)
+    return (Test-DirectoryPathExists (Join-PathValue -BasePath $SourcePath -ChildPath '_inbound'))
 }
 
 function Test-DeleteSourceSafe {
@@ -332,11 +478,11 @@ function Test-DeleteSourceSafe {
     if ($HasEntries) {
         return $true
     }
-    $inboundPath = Join-Path $SourcePath '_inbound'
-    if (-not (Test-Path -LiteralPath $inboundPath -PathType Container)) {
+    $inboundPath = Join-PathValue -BasePath $SourcePath -ChildPath '_inbound'
+    if (-not (Test-DirectoryPathExists $inboundPath)) {
         return $false
     }
-    $inboundItems = @(Get-ChildItem -LiteralPath $inboundPath -Force -ErrorAction SilentlyContinue)
+    $inboundItems = @([System.IO.Directory]::GetFileSystemEntries((Get-ExtendedPath $inboundPath)))
     return ($inboundItems.Count -gt 0)
 }
 
@@ -346,13 +492,13 @@ function Assert-SafeSourceAndDrive {
         [string]$DriveRootValue,
         [bool]$SourcePopulated
     )
-    if (-not (Test-Path -LiteralPath $SourcePath -PathType Container)) {
+    if (-not (Test-DirectoryPathExists $SourcePath)) {
         throw "Source is not available: $SourcePath"
     }
     if (-not $SourcePopulated) {
         throw 'Source does not look like an archive root: _inbound or at least one entry with meta.yaml is required.'
     }
-    if (-not (Test-Path -LiteralPath $DriveRootValue -PathType Container)) {
+    if (-not (Test-DirectoryPathExists $DriveRootValue)) {
         throw "USB drive does not exist: $DriveRootValue"
     }
 }
@@ -569,14 +715,14 @@ function Get-DirectoryMap {
     $files = @{}
     $directories = @{}
     $fileCount = 0
-    if (-not (Test-Path -LiteralPath $RootPath -PathType Container)) {
+    if (-not (Test-DirectoryPathExists $RootPath)) {
         return [pscustomobject]@{ Files = $files; Directories = $directories; FileCount = 0 }
     }
     $pending = New-Object System.Collections.Generic.Stack[object]
     $pending.Push([pscustomobject]@{ FullName = $RootPath; RelativePath = '' })
     while ($pending.Count -gt 0) {
         $currentItem = $pending.Pop()
-        $currentInfo = New-Object System.IO.DirectoryInfo($currentItem.FullName)
+        $currentInfo = New-Object System.IO.DirectoryInfo((Get-ExtendedPath $currentItem.FullName))
         try {
             foreach ($fileInfo in $currentInfo.EnumerateFiles()) {
                 $relative = if ([string]::IsNullOrEmpty($currentItem.RelativePath)) {
@@ -588,8 +734,9 @@ function Get-DirectoryMap {
                     if (Test-IsReparsePoint $fileInfo) {
                         continue
                     }
+                    $fileFull = Join-PathValue -BasePath $currentItem.FullName -ChildPath $fileInfo.Name
                     $files[$relative.ToLowerInvariant()] = [pscustomobject]@{
-                        FullName = $fileInfo.FullName
+                        FullName = $fileFull
                         RelativePath = $relative
                         Length = $fileInfo.Length
                         LastWriteTimeUtc = $fileInfo.LastWriteTimeUtc
@@ -623,13 +770,14 @@ function Get-DirectoryMap {
                 } else {
                     $currentItem.RelativePath + '\' + $dirInfo.Name
                 }
+                $dirFull = Join-PathValue -BasePath $currentItem.FullName -ChildPath $dirInfo.Name
                 $directories[$relative.ToLowerInvariant()] = [pscustomobject]@{
-                    FullName = $dirInfo.FullName
+                    FullName = $dirFull
                     RelativePath = $relative
                     Depth = ($relative -split '\\').Count
                 }
                 $pending.Push([pscustomobject]@{
-                    FullName = $dirInfo.FullName
+                    FullName = $dirFull
                     RelativePath = $relative
                 })
             }
@@ -704,7 +852,7 @@ function Get-LooseTree {
     )
     $files = New-Object System.Collections.Generic.List[object]
     $directories = New-Object System.Collections.Generic.List[object]
-    if (-not (Test-Path -LiteralPath $RootPath -PathType Container)) {
+    if (-not (Test-DirectoryPathExists $RootPath)) {
         return [pscustomobject]@{ Files = @(); Directories = @() }
     }
     $pending = New-Object System.Collections.Generic.Stack[object]
@@ -713,7 +861,7 @@ function Get-LooseTree {
     $dirCount = 0
     while ($pending.Count -gt 0) {
         $currentItem = $pending.Pop()
-        $currentInfo = New-Object System.IO.DirectoryInfo($currentItem.FullName)
+        $currentInfo = New-Object System.IO.DirectoryInfo((Get-ExtendedPath $currentItem.FullName))
         try {
             foreach ($fileInfo in $currentInfo.EnumerateFiles()) {
                 if (Test-IgnoredName $fileInfo.Name) {
@@ -728,8 +876,9 @@ function Get-LooseTree {
                     if (Test-IsReparsePoint $fileInfo) {
                         continue
                     }
+                    $fileFull = Join-PathValue -BasePath $currentItem.FullName -ChildPath $fileInfo.Name
                     $files.Add([pscustomobject]@{
-                        FullName = $fileInfo.FullName
+                        FullName = $fileFull
                         RelativePath = $relative
                         Depth = ($relative -split '\\').Count
                         Location = $Location
@@ -762,10 +911,10 @@ function Get-LooseTree {
                 if (Test-IsReparsePoint $dirInfo) {
                     continue
                 }
-                $metaPath = Join-Path $dirInfo.FullName 'meta.yaml'
-                $metaItem = Get-Item -LiteralPath $metaPath -ErrorAction SilentlyContinue
-                if ($null -ne $metaItem -and -not $metaItem.PSIsContainer -and
-                    -not (Test-IsReparsePoint $metaItem)) {
+                $dirFull = Join-PathValue -BasePath $currentItem.FullName -ChildPath $dirInfo.Name
+                $metaPath = Join-PathValue -BasePath $dirFull -ChildPath 'meta.yaml'
+                $metaItem = Get-FileInfoSafe -Path $metaPath
+                if ($null -ne $metaItem -and -not (Test-IsReparsePoint $metaItem)) {
                     continue
                 }
                 $relative = if ([string]::IsNullOrEmpty($currentItem.RelativePath)) {
@@ -774,7 +923,7 @@ function Get-LooseTree {
                     $currentItem.RelativePath + '\' + $dirInfo.Name
                 }
                 $directories.Add([pscustomobject]@{
-                    FullName = $dirInfo.FullName
+                    FullName = $dirFull
                     RelativePath = $relative
                     Depth = ($relative -split '\\').Count
                     Location = $Location
@@ -785,7 +934,7 @@ function Get-LooseTree {
                     Write-Progress -Activity $Activity -Status $status
                 }
                 $pending.Push([pscustomobject]@{
-                    FullName = $dirInfo.FullName
+                    FullName = $dirFull
                     RelativePath = $relative
                 })
             }
@@ -887,7 +1036,7 @@ function New-LooseMirrorPlan {
                 Location = $file.Location
                 Length = $file.Length
                 LastWriteTimeUtc = $sourceTimestamp
-                Destination = Join-Path $TargetRootValue $file.RelativePath
+                Destination = Join-PathValue -BasePath $TargetRootValue -ChildPath $file.RelativePath
             })
         }
     }
@@ -929,11 +1078,12 @@ function Invoke-LooseDeletePlan {
     }
     foreach ($dir in @($Plan.StaleDirs | Sort-Object -Property Depth -Descending)) {
         try {
-            if (Test-Path -LiteralPath $dir.FullName -PathType Container) {
-                $remaining = @([System.IO.Directory]::GetFileSystemEntries($dir.FullName))
+            $dirExtended = Get-ExtendedPath $dir.FullName
+            if ([System.IO.Directory]::Exists($dirExtended)) {
+                $remaining = @([System.IO.Directory]::GetFileSystemEntries($dirExtended))
                 if ($remaining.Count -eq 0) {
-                    [System.IO.Directory]::Delete($dir.FullName, $false)
-                    Write-Host ("Removed stale loose folder: " + $dir.RelativePath)
+                    [System.IO.Directory]::Delete($dirExtended, $false)
+                    Write-Host ("Removed empty stale loose folder: " + $dir.RelativePath)
                 } else {
                     Write-Warning ("Stale loose folder not empty, keeping: " + $dir.RelativePath)
                 }
@@ -959,10 +1109,11 @@ function Invoke-EntryDeletePlan {
     }
     foreach ($dir in @($Directories | Sort-Object -Property Depth -Descending)) {
         try {
-            if (Test-Path -LiteralPath $dir.FullName -PathType Container) {
-                $remaining = @([System.IO.Directory]::GetFileSystemEntries($dir.FullName))
+            $dirExtended = Get-ExtendedPath $dir.FullName
+            if ([System.IO.Directory]::Exists($dirExtended)) {
+                $remaining = @([System.IO.Directory]::GetFileSystemEntries($dirExtended))
                 if ($remaining.Count -eq 0) {
-                    [System.IO.Directory]::Delete($dir.FullName, $false)
+                    [System.IO.Directory]::Delete($dirExtended, $false)
                 }
             }
         } catch {
@@ -1015,7 +1166,15 @@ function Remove-StaleTargetEntries {
         if ([string]::IsNullOrWhiteSpace($relative)) {
             continue
         }
-        $item = Get-Item -LiteralPath $entry.FullName -ErrorAction SilentlyContinue
+        $item = $null
+        try {
+            $item = New-Object System.IO.DirectoryInfo((Get-ExtendedPath $entry.FullName))
+            if (-not $item.Exists) {
+                $item = $null
+            }
+        } catch {
+            $item = $null
+        }
         if ($null -eq $item) {
             continue
         }
@@ -1290,7 +1449,7 @@ foreach ($scanSet in @($localScans, $cloudScans)) {
 }
 
 $targetEntries = @()
-if (Test-Path -LiteralPath $TargetRoot -PathType Container) {
+if (Test-DirectoryPathExists $TargetRoot) {
     $targetEntries = @(Get-ArchiveEntries -RootPath $TargetRoot -Location 'target')
 }
 $targetScans = Get-EntryScans -Entries $targetEntries -Phase 'Target entries' -Activity $activity
@@ -1349,7 +1508,7 @@ foreach ($key in @($sourceScans.Keys | Sort-Object)) {
             $copyBytes += $sourceFile.Length
             $entryCopyFileOps.Add([pscustomobject]@{
                 Source = $sourceFile.FullName
-                Destination = Join-Path $entryCopyDest $sourceFile.RelativePath
+                Destination = Join-PathValue -BasePath $entryCopyDest -ChildPath $sourceFile.RelativePath
                 RelativePath = $entry.RelativePath + '\' + $sourceFile.RelativePath
                 Length = $sourceFile.Length
                 LastWriteTimeUtc = $sourceTimestamp
@@ -1379,7 +1538,7 @@ foreach ($key in @($sourceScans.Keys | Sort-Object)) {
             if (-not $targetDirs.ContainsKey($dirKey)) {
                 $dirInfo = $sourceDirs[$dirKey]
                 $copyDirOps.Add([pscustomobject]@{
-                    Destination = Join-Path $entryCopyDest $dirInfo.RelativePath
+                    Destination = Join-PathValue -BasePath $entryCopyDest -ChildPath $dirInfo.RelativePath
                     Depth = $dirInfo.Depth
                 })
             }
@@ -1475,7 +1634,7 @@ if (-not $UsbOnly) {
     }
     foreach ($dir in @($loosePlan.Directories)) {
         $copyDirOps.Add([pscustomobject]@{
-            Destination = Join-Path $TargetRoot $dir.RelativePath
+            Destination = Join-PathValue -BasePath $TargetRoot -ChildPath $dir.RelativePath
             Depth = $dir.Depth
         })
     }
@@ -1648,23 +1807,25 @@ try {
     }
 
     $currentStep = 'copy files'
+    $folderFailures = 0
+    $copyFailed = 0
     if ($copyDirOps.Count -gt 0) {
         foreach ($dir in @($copyDirOps | Sort-Object -Property Depth)) {
             try {
-                if (-not (Test-Path -LiteralPath $dir.Destination -PathType Container)) {
-                    [System.IO.Directory]::CreateDirectory($dir.Destination) | Out-Null
+                $dirExtended = Get-ExtendedPath $dir.Destination
+                if (-not [System.IO.Directory]::Exists($dirExtended)) {
+                    [System.IO.Directory]::CreateDirectory($dirExtended) | Out-Null
                 }
             } catch {
+                $folderFailures++
                 Write-Warning ("Cannot create folder " + (Format-PathForDisplay $dir.Destination) +
                     ": " + $_.Exception.Message)
-                throw
             }
         }
     }
     if ($copyFileOps.Count -gt 0) {
         Write-Host ("Copying files ({0} files, {1})..." -f $copyFileOps.Count, (Format-Bytes $totalCopyBytes))
         $copyIndex = 0
-        $copyFailed = 0
         $copiedBytes = [int64]0
         foreach ($file in $copyFileOps) {
             $copyIndex++
@@ -1686,10 +1847,15 @@ try {
         if ($script:TimestampWarnings -gt 0) {
             Write-Host ("Timestamp warnings: {0} files copied without exact timestamp." -f $script:TimestampWarnings)
         }
-        if ($copyFailed -gt 0) {
-            Write-Host ("Mirror finished with copy errors: {0} of {1} files failed." -f $copyFailed, $copyFileOps.Count)
-            exit 1
-        }
+    }
+    if ($folderFailures -gt 0) {
+        Write-Host ("Mirror finished with folder errors: {0} folders could not be created." -f $folderFailures)
+    }
+    if ($copyFailed -gt 0) {
+        Write-Host ("Mirror finished with copy errors: {0} of {1} files failed." -f $copyFailed, $copyFileOps.Count)
+    }
+    if ($folderFailures -gt 0 -or $copyFailed -gt 0) {
+        exit 1
     }
 } catch {
     $line = $_.InvocationInfo.ScriptLineNumber
