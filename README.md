@@ -692,6 +692,10 @@ all managed launchers except `usb-mirror-tool-usbonly.cmd` pass `-IncludeNoUsb`,
 `usbonly` keeps respecting `no_usb`. `-ScanWorkers N` optionally sets the parallel
 directory-scan worker count (default: up to 4).
 
+![USB mirror copy progress](docs/screenshots/02-copy-progress.png)
+
+*Terminal capture from the C# test run with a demo archive; more images in [USB mirror screenshots](docs/usb-mirror-screenshots.md).*
+
 ### 🧰 Setup
 
 1. Start or update the container. The image includes `scripts/usb-mirror.ps1`,
@@ -837,6 +841,9 @@ All launchers use the same review flow below. The older `usb-mirror.cmd`,
   plan finalization, recursive stale-entry deletion, extra-file deletion, copy progress
   (including per-chunk progress for single large files), and final empty-folder creation
   print throttled status lines with counts, percentages and the current relative path.
+  In an interactive console, Apply phases render a single-line progress bar with `\r`
+  (overall percentage, counts, bytes, file percentage, current path); when output is
+  redirected, the same updates fall back to plain newline-terminated log lines.
 - **Copy engine:** files are copied with a data-only `FileStream` stream copy (no
   robocopy, no source attributes, no alternate data streams or SMB sparse/offline flags),
   then the destination `LastWriteTimeUtc` is set best-effort. Source timestamps outside

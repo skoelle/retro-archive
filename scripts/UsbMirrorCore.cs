@@ -155,6 +155,14 @@ public static class RetroArchiveNative
 
     public static bool DeleteFileForce(string path)
     {
+        if (Path.DirectorySeparatorChar == '/')
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+            return true;
+        }
         string extended = ToExtendedPath(path);
         if (!File.Exists(extended))
         {
@@ -224,8 +232,42 @@ public static class RetroArchiveNative
         return DeleteDirectoryForce(path, null);
     }
 
+    private static void DeleteDirectoryTreePortable(string path, Action<string> onItem)
+    {
+        foreach (string file in Directory.GetFiles(path))
+        {
+            File.Delete(file);
+            if (onItem != null)
+            {
+                onItem(file);
+            }
+        }
+        foreach (string directory in Directory.GetDirectories(path))
+        {
+            DeleteDirectoryTreePortable(directory, onItem);
+            Directory.Delete(directory, false);
+            if (onItem != null)
+            {
+                onItem(directory);
+            }
+        }
+    }
+
     public static bool DeleteDirectoryForce(string path, Action<string> onItem)
     {
+        if (Path.DirectorySeparatorChar == '/')
+        {
+            if (Directory.Exists(path))
+            {
+                DeleteDirectoryTreePortable(path, onItem);
+                Directory.Delete(path, false);
+                if (onItem != null)
+                {
+                    onItem(path);
+                }
+            }
+            return true;
+        }
         string extended = ToExtendedPath(path);
         if (!Directory.Exists(extended))
         {
@@ -250,6 +292,14 @@ public static class RetroArchiveNative
 
     public static bool DeleteEmptyDirectory(string path)
     {
+        if (Path.DirectorySeparatorChar == '/')
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, false);
+            }
+            return true;
+        }
         string extended = ToExtendedPath(path);
         if (!Directory.Exists(extended))
         {
@@ -414,14 +464,53 @@ internal class ProgressReporter
 {
     private readonly object sync = new object();
     private DateTime lastProgress = DateTime.MinValue;
+    private DateTime lastBarProgress = DateTime.MinValue;
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly TimeSpan interval = TimeSpan.FromSeconds(1.0);
+    private readonly TimeSpan barInterval = TimeSpan.FromMilliseconds(250);
+    private bool barActive;
+    private int lastBarWidth;
+    private bool? barSupported;
+
+    private bool CanUseBar()
+    {
+        if (barSupported.HasValue)
+        {
+            return barSupported.Value;
+        }
+        try
+        {
+            barSupported = !Console.IsOutputRedirected && !Console.IsErrorRedirected;
+        }
+        catch
+        {
+            barSupported = false;
+        }
+        return barSupported.Value;
+    }
+
+    private void ClearBarLocked()
+    {
+        if (!barActive)
+        {
+            return;
+        }
+        Console.Write("\r" + new string(' ', lastBarWidth) + "\r");
+        barActive = false;
+        lastBarWidth = 0;
+    }
+
+    private void WriteLineLocked(string message)
+    {
+        ClearBarLocked();
+        Console.WriteLine(message);
+    }
 
     public void WriteLine(string message)
     {
         lock (sync)
         {
-            Console.WriteLine(message);
+            WriteLineLocked(message);
         }
     }
 
@@ -429,7 +518,7 @@ internal class ProgressReporter
     {
         lock (sync)
         {
-            Console.WriteLine("WARNING: " + message);
+            WriteLineLocked("WARNING: " + message);
         }
     }
 
@@ -437,7 +526,7 @@ internal class ProgressReporter
     {
         lock (sync)
         {
-            Console.WriteLine(title);
+            WriteLineLocked(title);
             lastProgress = DateTime.UtcNow;
         }
     }
@@ -452,8 +541,137 @@ internal class ProgressReporter
                 return false;
             }
             lastProgress = now;
-            Console.WriteLine(message);
+            WriteLineLocked(message);
             return true;
+        }
+    }
+
+    public bool ReportProgress(
+        string lineMessage,
+        string barLabel,
+        double fraction,
+        string detail,
+        bool force)
+    {
+        lock (sync)
+        {
+            DateTime now = DateTime.UtcNow;
+            if (CanUseBar())
+            {
+                if (!force && (now - lastBarProgress) < barInterval)
+                {
+                    return false;
+                }
+                lastBarProgress = now;
+                lastProgress = now;
+                WriteBarLocked(barLabel, fraction, detail);
+                return true;
+            }
+            if (!force && (now - lastProgress) < interval)
+            {
+                return false;
+            }
+            lastProgress = now;
+            WriteLineLocked(lineMessage);
+            return true;
+        }
+    }
+
+    private void WriteBarLocked(string barLabel, double fraction, string detail)
+    {
+        int width = 120;
+        try
+        {
+            int windowWidth = Console.WindowWidth;
+            if (windowWidth >= 40)
+            {
+                width = windowWidth;
+            }
+        }
+        catch
+        {
+        }
+        if (width > 160)
+        {
+            width = 160;
+        }
+        int barWidth = Math.Min(20, Math.Max(10, width / 6));
+        string percentage = fraction < 0
+            ? " .."
+            : string.Format(CultureInfo.InvariantCulture, "{0,3}%",
+                (int)Math.Floor(Math.Max(0.0, Math.Min(1.0, fraction)) * 100.0));
+        if (fraction < 0)
+        {
+            barWidth = Math.Max(8, barWidth);
+        }
+        int prefixLength = barLabel.Length + 3 + barWidth + 1 + percentage.Length + 1;
+        int detailWidth = width - prefixLength;
+        if (detailWidth < 8)
+        {
+            int reduce = 8 - detailWidth;
+            barWidth = Math.Max(6, barWidth - reduce);
+            prefixLength = barLabel.Length + 3 + barWidth + 1 + percentage.Length + 1;
+            detailWidth = Math.Max(0, width - prefixLength);
+        }
+        string bar;
+        if (fraction < 0)
+        {
+            int position = (int)((clock.ElapsedMilliseconds / 250) % barWidth);
+            char[] chars = new char[barWidth];
+            for (int i = 0; i < chars.Length; i++)
+            {
+                chars[i] = ' ';
+            }
+            chars[position] = '>';
+            bar = new string(chars);
+        }
+        else
+        {
+            double clamped = Math.Max(0.0, Math.Min(1.0, fraction));
+            int fill = (int)Math.Round(clamped * barWidth);
+            bar = new string('#', fill) + new string('-', barWidth - fill);
+        }
+        string shownDetail = detail ?? "";
+        if (shownDetail.Length > detailWidth)
+        {
+            if (detailWidth > 3)
+            {
+                int head = Math.Max(0, (detailWidth - 3) / 2);
+                int tail = Math.Max(0, detailWidth - 3 - head);
+                shownDetail = shownDetail.Substring(0, head) + "..." +
+                    shownDetail.Substring(shownDetail.Length - tail);
+            }
+            else
+            {
+                shownDetail = shownDetail.Substring(0, Math.Max(0, detailWidth));
+            }
+        }
+        string line = barLabel + " [" + bar + "] " + percentage +
+            (shownDetail.Length > 0 ? " " + shownDetail : "");
+        if (line.Length > width)
+        {
+            line = line.Substring(0, width);
+        }
+        if (line.Length < width)
+        {
+            line = line.PadRight(width);
+        }
+        Console.Write("\r" + line);
+        Console.Out.Flush();
+        barActive = true;
+        lastBarWidth = line.Length;
+    }
+
+    public void CompleteProgress()
+    {
+        lock (sync)
+        {
+            if (barActive)
+            {
+                Console.WriteLine();
+                barActive = false;
+                lastBarWidth = 0;
+            }
         }
     }
 
@@ -461,7 +679,7 @@ internal class ProgressReporter
     {
         lock (sync)
         {
-            Console.WriteLine("Discovering entries (" + phase + ")...");
+            WriteLineLocked("Discovering entries (" + phase + ")...");
             lastProgress = DateTime.UtcNow;
         }
     }
@@ -486,7 +704,7 @@ internal class ProgressReporter
             {
                 suffix = " - path: " + TruncatePath(currentPath);
             }
-            Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+            WriteLineLocked(string.Format(CultureInfo.InvariantCulture,
                 "Discovering entries ({0}): {1} dirs, {2} entries{3}",
                 phase, directories, entries, suffix));
         }
@@ -496,7 +714,7 @@ internal class ProgressReporter
     {
         lock (sync)
         {
-            Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+            WriteLineLocked(string.Format(CultureInfo.InvariantCulture,
                 "Discovered entries ({0}): {1} entries, {2} directories ({3:F1}s)",
                 phase, entries, directories, elapsed.TotalSeconds));
         }
@@ -522,7 +740,7 @@ internal class ProgressReporter
                 {
                     suffix = " - path: " + TruncatePath(currentPath);
                 }
-                Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                WriteLineLocked(string.Format(CultureInfo.InvariantCulture,
                     "{0}: {1} files, {2} folders{3}", state.Phase, files, folders, suffix));
                 return;
             }
@@ -541,7 +759,7 @@ internal class ProgressReporter
             {
                 entrySuffix = " - entry: " + TruncatePath(entryName);
             }
-            Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+            WriteLineLocked(string.Format(CultureInfo.InvariantCulture,
                 "{0}: {1}/{2} ({3}%), {4} files{5}",
                 state.Phase, state.CurrentEntry, state.TotalEntries, percent, files, entrySuffix));
         }
@@ -551,7 +769,7 @@ internal class ProgressReporter
     {
         lock (sync)
         {
-            Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+            WriteLineLocked(string.Format(CultureInfo.InvariantCulture,
                 "Scanned {0}: {1} entries, {2} files ({3:F1}s)",
                 phase, entries, files, elapsed.TotalSeconds));
         }
@@ -607,7 +825,7 @@ public class UsbMirrorPlan
         {
             if (StaleEntries.Count > 0)
             {
-                Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                progress.WriteLine(string.Format(CultureInfo.InvariantCulture,
                     "Deleting stale target entries ({0})...", StaleEntries.Count));
                 foreach (StaleEntryOp entry in StaleEntries)
                 {
@@ -619,25 +837,31 @@ public class UsbMirrorPlan
                     {
                         deletedItems++;
                         DateTime deleteNow = DateTime.UtcNow;
-                        if ((deleteNow - lastDeleteProgress).TotalSeconds >= 1.0)
+                        if ((deleteNow - lastDeleteProgress).TotalSeconds < 0.25)
                         {
-                            lastDeleteProgress = deleteNow;
-                            progress.ReportLine(string.Format(CultureInfo.InvariantCulture,
-                                "Deleting stale target entry: {0} ({1} items) - path: {2}",
-                                UsbMirrorCore.EscapePath(entryRelative), deletedItems,
-                                UsbMirrorCore.GetDisplayPath(TargetRoot, currentPath)), false);
+                            return;
                         }
+                        lastDeleteProgress = deleteNow;
+                        string displayPath = UsbMirrorCore.GetDisplayPath(TargetRoot, currentPath);
+                        string lineMessage = string.Format(CultureInfo.InvariantCulture,
+                            "Deleting stale target entry: {0} ({1} items) - path: {2}",
+                            UsbMirrorCore.EscapePath(entryRelative), deletedItems, displayPath);
+                        progress.ReportProgress(lineMessage, "Deleting stale entry", -1,
+                            string.Format(CultureInfo.InvariantCulture,
+                                "{0} items | {1}", deletedItems, displayPath), false);
                     };
-                    Console.WriteLine("Removing stale target entry: " + UsbMirrorCore.EscapePath(entryRelative));
+                    progress.WriteLine("Removing stale target entry: " +
+                        UsbMirrorCore.EscapePath(entryRelative));
                     try
                     {
                         RetroArchiveNative.DeleteDirectoryForce(entryFullPath, deleteProgress);
-                        Console.WriteLine("Removed stale target entry: " + UsbMirrorCore.EscapePath(entryRelative));
+                        progress.WriteLine("Removed stale target entry: " +
+                            UsbMirrorCore.EscapePath(entryRelative));
                     }
                     catch (Exception ex)
                     {
                         result.DeleteFailures++;
-                        Console.WriteLine("WARNING: Cannot remove stale target entry: " +
+                        progress.Warning("Cannot remove stale target entry: " +
                             UsbMirrorCore.EscapePath(entryRelative) + ": " + ex.Message);
                     }
                 }
@@ -645,25 +869,34 @@ public class UsbMirrorPlan
 
             if (EntryDeleteFiles.Count > 0 || EntryDeleteDirs.Count > 0)
             {
-                Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                progress.WriteLine(string.Format(CultureInfo.InvariantCulture,
                     "Deleting extra entry files/folders ({0} files, {1} folders)...",
                     EntryDeleteFiles.Count, EntryDeleteDirs.Count));
                 int deletedFileIndex = 0;
                 int deletedDirIndex = 0;
+                int totalDeleteItems = EntryDeleteFiles.Count + EntryDeleteDirs.Count;
                 DateTime lastEntryDeleteProgress = DateTime.UtcNow;
                 Action<string> reportEntryDeleteProgress = delegate(string currentPath)
                 {
                     DateTime entryDeleteNow = DateTime.UtcNow;
-                    if ((entryDeleteNow - lastEntryDeleteProgress).TotalSeconds < 1.0)
+                    if ((entryDeleteNow - lastEntryDeleteProgress).TotalSeconds < 0.25)
                     {
                         return;
                     }
                     lastEntryDeleteProgress = entryDeleteNow;
-                    progress.ReportLine(string.Format(CultureInfo.InvariantCulture,
+                    string displayPath = UsbMirrorCore.GetDisplayPath(TargetRoot, currentPath);
+                    string lineMessage = string.Format(CultureInfo.InvariantCulture,
                         "Deleting extra entry files/folders: {0}/{1} files, {2}/{3} folders - path: {4}",
                         deletedFileIndex, EntryDeleteFiles.Count, deletedDirIndex,
-                        EntryDeleteDirs.Count, UsbMirrorCore.GetDisplayPath(TargetRoot, currentPath)),
-                        false);
+                        EntryDeleteDirs.Count, displayPath);
+                    double fraction = totalDeleteItems > 0
+                        ? (deletedFileIndex + deletedDirIndex) / (double)totalDeleteItems
+                        : 0.0;
+                    progress.ReportProgress(lineMessage, "Deleting extra files", fraction,
+                        string.Format(CultureInfo.InvariantCulture,
+                            "{0}/{1} files | {2}/{3} folders | {4}",
+                            deletedFileIndex, EntryDeleteFiles.Count, deletedDirIndex,
+                            EntryDeleteDirs.Count, displayPath), false);
                 };
                 foreach (DeleteFileOp file in EntryDeleteFiles)
                 {
@@ -676,7 +909,7 @@ public class UsbMirrorPlan
                     catch (Exception ex)
                     {
                         result.DeleteFailures++;
-                        Console.WriteLine("WARNING: Cannot remove file " +
+                        progress.Warning("Cannot remove file " +
                             UsbMirrorCore.EscapePath(fullPath) + ": " + ex.Message);
                     }
                     reportEntryDeleteProgress(fullPath);
@@ -701,7 +934,7 @@ public class UsbMirrorPlan
                     catch (Exception ex)
                     {
                         result.DeleteFailures++;
-                        Console.WriteLine("WARNING: Cannot remove empty folder " +
+                        progress.Warning("Cannot remove empty folder " +
                             UsbMirrorCore.EscapePath(fullPath) + ": " + ex.Message);
                     }
                     reportEntryDeleteProgress(fullPath);
@@ -711,7 +944,7 @@ public class UsbMirrorPlan
             int staleLooseCount = LooseDeleteFiles.Count + LooseDeleteDirs.Count;
             if (staleLooseCount > 0)
             {
-                Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                progress.WriteLine(string.Format(CultureInfo.InvariantCulture,
                     "Deleting stale loose files/folders ({0})...", staleLooseCount));
                 foreach (DeleteFileOp file in LooseDeleteFiles)
                 {
@@ -719,13 +952,13 @@ public class UsbMirrorPlan
                     try
                     {
                         RetroArchiveNative.DeleteFileForce(fullPath);
-                        Console.WriteLine("Removed stale loose file: " +
+                        progress.WriteLine("Removed stale loose file: " +
                             UsbMirrorCore.EscapePath(file.RelativePath));
                     }
                     catch (Exception ex)
                     {
                         result.DeleteFailures++;
-                        Console.WriteLine("WARNING: Cannot remove file " +
+                        progress.Warning("Cannot remove file " +
                             UsbMirrorCore.EscapePath(fullPath) + ": " + ex.Message);
                     }
                 }
@@ -744,19 +977,19 @@ public class UsbMirrorPlan
                         if (remaining.Length == 0)
                         {
                             RetroArchiveNative.DeleteEmptyDirectory(fullPath);
-                            Console.WriteLine("Removed empty stale loose folder: " +
+                            progress.WriteLine("Removed empty stale loose folder: " +
                                 UsbMirrorCore.EscapePath(dir.RelativePath));
                         }
                         else
                         {
-                            Console.WriteLine("WARNING: Stale loose folder not empty, keeping: " +
+                            progress.Warning("Stale loose folder not empty, keeping: " +
                                 UsbMirrorCore.EscapePath(dir.RelativePath));
                         }
                     }
                     catch (Exception ex)
                     {
                         result.DeleteFailures++;
-                        Console.WriteLine("WARNING: Cannot remove stale loose folder " +
+                        progress.Warning("Cannot remove stale loose folder " +
                             UsbMirrorCore.EscapePath(dir.RelativePath) + ": " + ex.Message);
                     }
                 }
@@ -766,7 +999,7 @@ public class UsbMirrorPlan
         if (CopyFiles.Count > 0)
         {
             result.TotalCopyFiles = CopyFiles.Count;
-            Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+            progress.WriteLine(string.Format(CultureInfo.InvariantCulture,
                 "Copying files ({0} files, {1})...", CopyFiles.Count,
                 UsbMirrorCore.FormatBytesValue(TotalCopyBytes)));
         }
@@ -781,7 +1014,7 @@ public class UsbMirrorPlan
             string destination = UsbMirrorCore.JoinPath(file.DestinationRoot, file.RelativePath);
             string parent = UsbMirrorCore.GetParentPath(destination);
             if (!string.IsNullOrEmpty(parent) &&
-                !EnsureDirectory(parent, ensuredDirs, failedDirs, result))
+                !EnsureDirectory(parent, ensuredDirs, failedDirs, result, progress))
             {
                 result.CopyFailures++;
                 continue;
@@ -791,7 +1024,7 @@ public class UsbMirrorPlan
             {
                 DateTime copyNow = DateTime.UtcNow;
                 if ((bytesCopied - lastReportedFileBytes) < 8L * 1024 * 1024 &&
-                    (copyNow - lastCopyProgress).TotalSeconds < 1.0)
+                    (copyNow - lastCopyProgress).TotalSeconds < 0.25)
                 {
                     return;
                 }
@@ -805,11 +1038,23 @@ public class UsbMirrorPlan
                 int filePercent = file.Length > 0
                     ? (int)Math.Min(100L, (bytesCopied * 100L) / file.Length)
                     : 100;
-                progress.ReportLine(string.Format(CultureInfo.InvariantCulture,
+                long copiedTotal = completedBytes + bytesCopied;
+                string displayPath = UsbMirrorCore.GetDisplayPath(TargetRoot, destination);
+                string lineMessage = string.Format(CultureInfo.InvariantCulture,
                     "Copying files: {0}/{1} ({2}%), {3}, file {4}%: {5}",
                     copyIndex, CopyFiles.Count, overallPercent,
-                    UsbMirrorCore.FormatBytesValue(completedBytes + bytesCopied),
-                    filePercent, UsbMirrorCore.GetDisplayPath(TargetRoot, destination)), false);
+                    UsbMirrorCore.FormatBytesValue(copiedTotal),
+                    filePercent, displayPath);
+                double fraction = TotalCopyBytes > 0
+                    ? copiedTotal / (double)TotalCopyBytes
+                    : copyIndex / (double)CopyFiles.Count;
+                progress.ReportProgress(lineMessage, "Copying files", fraction,
+                    string.Format(CultureInfo.InvariantCulture,
+                        "{0}/{1} files | {2}/{3} | file {4}% | {5}",
+                        copyIndex, CopyFiles.Count,
+                        UsbMirrorCore.FormatBytesValue(copiedTotal),
+                        UsbMirrorCore.FormatBytesValue(TotalCopyBytes),
+                        filePercent, displayPath), false);
             };
             string lastError = "";
             bool copied = false;
@@ -846,12 +1091,12 @@ public class UsbMirrorPlan
             if (!copied)
             {
                 result.CopyFailures++;
-                Console.WriteLine("WARNING: Cannot copy " +
+                progress.Warning("Cannot copy " +
                     UsbMirrorCore.EscapePath(source) + " -> " +
                     UsbMirrorCore.EscapePath(destination) + " after 3 attempts: " + lastError);
             }
             DateTime now = DateTime.UtcNow;
-            if ((now - lastCopyProgress) >= TimeSpan.FromSeconds(1.0) ||
+            if ((now - lastCopyProgress) >= TimeSpan.FromSeconds(0.25) ||
                 copyIndex == CopyFiles.Count)
             {
                 lastCopyProgress = now;
@@ -860,10 +1105,20 @@ public class UsbMirrorPlan
                 {
                     percent = 100;
                 }
-                progress.ReportLine(string.Format(CultureInfo.InvariantCulture,
+                string displayPath = UsbMirrorCore.GetDisplayPath(TargetRoot, destination);
+                string lineMessage = string.Format(CultureInfo.InvariantCulture,
                     "Copying files: {0}/{1} ({2}%), {3}",
                     copyIndex, CopyFiles.Count, percent,
-                    UsbMirrorCore.FormatBytesValue(completedBytes)),
+                    UsbMirrorCore.FormatBytesValue(completedBytes));
+                double fraction = TotalCopyBytes > 0
+                    ? completedBytes / (double)TotalCopyBytes
+                    : copyIndex / (double)CopyFiles.Count;
+                progress.ReportProgress(lineMessage, "Copying files", fraction,
+                    string.Format(CultureInfo.InvariantCulture,
+                        "{0}/{1} files | {2}/{3} | {4}",
+                        copyIndex, CopyFiles.Count,
+                        UsbMirrorCore.FormatBytesValue(completedBytes),
+                        UsbMirrorCore.FormatBytesValue(TotalCopyBytes), displayPath),
                     copyIndex == CopyFiles.Count);
             }
         }
@@ -875,19 +1130,26 @@ public class UsbMirrorPlan
         {
             folderIndex++;
             string destination = UsbMirrorCore.JoinPath(dir.DestinationRoot, dir.RelativePath);
-            EnsureDirectory(destination, ensuredDirs, failedDirs, result);
+            EnsureDirectory(destination, ensuredDirs, failedDirs, result, progress);
             DateTime now = DateTime.UtcNow;
-            if ((now - lastFolderProgress).TotalSeconds >= 1.0 ||
+            if ((now - lastFolderProgress).TotalSeconds >= 0.25 ||
                 folderIndex == CopyDirs.Count)
             {
                 lastFolderProgress = now;
-                progress.ReportLine(string.Format(CultureInfo.InvariantCulture,
+                string displayPath = UsbMirrorCore.GetDisplayPath(TargetRoot, destination);
+                string lineMessage = string.Format(CultureInfo.InvariantCulture,
                     "Creating folders: {0}/{1} - path: {2}",
-                    folderIndex, CopyDirs.Count,
-                    UsbMirrorCore.GetDisplayPath(TargetRoot, destination)),
+                    folderIndex, CopyDirs.Count, displayPath);
+                double fraction = CopyDirs.Count > 0
+                    ? folderIndex / (double)CopyDirs.Count
+                    : 1.0;
+                progress.ReportProgress(lineMessage, "Creating folders", fraction,
+                    string.Format(CultureInfo.InvariantCulture,
+                        "{0}/{1} | {2}", folderIndex, CopyDirs.Count, displayPath),
                     folderIndex == CopyDirs.Count);
             }
         }
+        progress.CompleteProgress();
         return result;
     }
 
@@ -895,7 +1157,8 @@ public class UsbMirrorPlan
         string path,
         HashSet<string> ensuredDirs,
         HashSet<string> failedDirs,
-        UsbMirrorApplyResult result)
+        UsbMirrorApplyResult result,
+        ProgressReporter progress)
     {
         if (ensuredDirs.Contains(path))
         {
@@ -915,7 +1178,7 @@ public class UsbMirrorPlan
         {
             failedDirs.Add(path);
             result.FolderFailures++;
-            Console.WriteLine("WARNING: Cannot create folder " +
+            progress.Warning("Cannot create folder " +
                 UsbMirrorCore.EscapePath(path) + ": " + ex.Message);
             return false;
         }

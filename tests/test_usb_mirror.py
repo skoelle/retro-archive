@@ -418,6 +418,8 @@ def test_readme_documents_tool_launchers_progress_and_checklist():
         "Create it? (y/N)",
         "-Overlay all",
         "Dropbox\\RetroArchive",
+        "docs/screenshots/02-copy-progress.png",
+        "docs/usb-mirror-screenshots.md",
     ):
         assert token in README
 
@@ -531,7 +533,7 @@ def test_discovery_reports_progress_and_does_not_descend_into_known_entries():
     assert (
         "public void DiscoveryComplete(string phase, long directories, int entries, TimeSpan elapsed)"
     ) in CORE
-    assert 'Console.WriteLine("Discovering entries (" + phase + ")...");' in CORE
+    assert 'WriteLineLocked("Discovering entries (" + phase + ")...");' in CORE
     assert '"Discovering entries ({0}): {1} dirs, {2} entries{3}"' in CORE
     assert '"Discovered entries ({0}): {1} entries, {2} directories ({3:F1}s)"' in CORE
     assert (
@@ -553,7 +555,7 @@ def test_apply_creates_directories_lazily_and_copies_metadata_first():
     dir_loop = CORE.index("foreach (CopyDirOp dir in CopyDirs", apply_start)
     assert copy_files < dir_loop
     file_op = CORE[CORE.index("foreach (CopyFileOp file in CopyFiles)"):dir_loop]
-    assert "EnsureDirectory(parent, ensuredDirs, failedDirs, result)" in file_op
+    assert "EnsureDirectory(parent, ensuredDirs, failedDirs, result, progress)" in file_op
     assert "string parent = UsbMirrorCore.GetParentPath(destination);" in file_op
     compare_start = CORE.index("private static void CompareEntry(")
     compare_end = CORE.index("private static string targetEntryRoot(", compare_start)
@@ -668,7 +670,48 @@ def test_progress_for_compare_copy_delete_and_folder_creation():
     assert "onProgress(copied);" in CORE
     assert "public static string GetDisplayPath(string rootPath, string fullPath)" in CORE
     assert "File.SetAttributes(extendedPath, attrs & ~blocking)" in CORE
-    assert "progress.ReportLine(" in CORE
+    assert "reporter.ReportLine(" in CORE
+    assert "progress.ReportProgress(" in CORE
+
+
+def test_console_progress_bar_with_redirect_fallback():
+    assert "public bool ReportProgress(" in CORE
+    assert "string lineMessage," in CORE
+    assert "string barLabel," in CORE
+    assert "double fraction," in CORE
+    assert "string detail," in CORE
+    assert "bool force)" in CORE
+    assert "Console.IsOutputRedirected" in CORE
+    assert "Console.IsErrorRedirected" in CORE
+    assert "public void CompleteProgress()" in CORE
+    assert "progress.CompleteProgress();" in CORE
+    assert r'Console.Write("\r" + line);' in CORE
+    assert "Console.Write(\"\\r\" + new string(' ', lastBarWidth) + \"\\r\");" in CORE
+    assert "bar = new string('#', fill) + new string('-', barWidth - fill);" in CORE
+    assert "chars[position] = '>';" in CORE
+    assert "WriteBarLocked(barLabel, fraction, detail);" in CORE
+    assert "WriteLineLocked(lineMessage);" in CORE
+    assert '"Copying files", fraction' in CORE
+    assert '"Deleting stale entry", -1' in CORE
+    assert '"Deleting extra files", fraction' in CORE
+    assert '"Creating folders", fraction' in CORE
+
+
+def test_screenshots_page_and_images_exist():
+    page = (ROOT / "docs" / "usb-mirror-screenshots.md").read_text(encoding="utf-8")
+    assert "scripts/UsbMirrorCore.cs" in page
+    assert "Linux test run" in page
+    for name in (
+        "01-analysis.png",
+        "02-copy-progress.png",
+        "03-delete-progress.png",
+    ):
+        image = ROOT / "docs" / "screenshots" / name
+        assert image.is_file()
+        data = image.read_bytes()
+        assert len(data) > 10_000
+        assert data[:8] == b"\x89PNG\r\n\x1a\n"
+        assert f"screenshots/{name}" in page
 
 
 def test_exfat_timestamps_are_clamped_and_warnings_aggregated():
