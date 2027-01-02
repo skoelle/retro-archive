@@ -121,6 +121,7 @@ Use `vim` in all examples, never `nano`.
 | `README.md` | Users and operators: quick start, configuration, volumes, USB mirror | how-to, ENV table, deployment | internal decisions, TODOs |
 | `AGENTS.md` | Rules and orientation for work on the code | what must hold before the first change | status, changelog, user guide |
 | `PLAN.md` | Status, phases, decision log (append-only), open points | new decisions and open points | behavior, how-to |
+| `SCREENSHOTS.md` | Screenshot gallery, fictional demo data notes, regeneration steps | screenshot details and how to regenerate images | app behavior, user deployment guide |
 
 Not in the repo: personal migration logs, real paths, share names or titles from the owner's data.
 
