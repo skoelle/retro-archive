@@ -858,8 +858,11 @@ All launchers use the same review flow below. The older `usb-mirror.cmd`,
   (including per-chunk progress for single large files), and final empty-folder creation
   print throttled status lines with counts, percentages and the current relative path.
   In an interactive console, Apply phases render a single-line progress bar with `\r`
-  (overall percentage, counts, bytes, file percentage, current path); when output is
-  redirected, the same updates fall back to plain newline-terminated log lines.
+  (overall percentage, counts, bytes, file percentage, files/s, bytes/s and current
+  path); when output is redirected, the same updates fall back to plain newline-terminated
+  log lines. Copy uses one shared 1-MB buffer, Win32 file handles with `SetFileTime` on
+  the open destination handle, and lazy parent-directory checks, so many tiny files do
+  not allocate per-file megabyte buffers or reopen the destination for timestamps.
 - **Copy engine:** files are copied with a data-only `FileStream` stream copy (no
   robocopy, no source attributes, no alternate data streams or SMB sparse/offline flags),
   then the destination `LastWriteTimeUtc` is set best-effort. Source timestamps outside

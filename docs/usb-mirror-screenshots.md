@@ -10,7 +10,7 @@ Discovery, streaming entry scan, compare progress, loose-file scan and the analy
 
 ## Copy progress
 
-During Apply the C# core renders a single-line progress bar with overall bytes, file counts and per-file progress for large files:
+During Apply the C# core renders a single-line progress bar with overall bytes, file counts, files/s, bytes/s and per-file progress for large files:
 
 ![USB mirror copy progress](screenshots/02-copy-progress.png)
 

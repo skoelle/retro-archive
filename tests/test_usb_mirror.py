@@ -165,7 +165,7 @@ def test_data_only_copy_uses_streams_without_robocopy():
     assert "string destinationPath = ToExtendedPath(destination);" in CORE
     assert "new FileStream(sourcePath" in CORE
     assert "new FileStream(destinationPath" in CORE
-    assert "byte[] buffer = new byte[1048576];" in CORE
+    assert "buffer = new byte[1048576];" in CORE
     assert "int read;" in CORE
     assert "while ((read = src.Read(buffer, 0, buffer.Length)) > 0)" in CORE
     assert "dst.Write(buffer, 0, read);" in CORE
@@ -176,6 +176,29 @@ def test_data_only_copy_uses_streams_without_robocopy():
     assert "FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System" in CORE
     assert "File.GetAttributes(extendedPath)" in CORE
     assert "File.SetAttributes(extendedPath, attrs & ~blocking)" in CORE
+
+
+def test_low_overhead_copy_reuses_buffer_and_sets_timestamp_on_handle():
+    assert "private static extern IntPtr CreateFileW(" in CORE
+    assert "private static extern bool ReadFile(" in CORE
+    assert "private static extern bool WriteFile(" in CORE
+    assert "private static extern bool SetFileTime(" in CORE
+    assert "private static extern bool CloseHandle(IntPtr hObject);" in CORE
+    assert "sourceHandle = CreateFileW(sourcePath, GENERIC_READ, FILE_SHARE_READ," in CORE
+    assert "destinationHandle = CreateFileW(destinationPath, GENERIC_WRITE, 0," in CORE
+    assert "ClearBlockingAttributes(destinationPath);" in CORE
+    assert "SetFileTime(destinationHandle, IntPtr.Zero, IntPtr.Zero, ref ft)" in CORE
+    assert "destination is a folder" in CORE
+    assert "byte[] copyBuffer = new byte[1048576];" in CORE
+    assert "file.LastWriteTicksUtc, true, copyProgress, copyBuffer);" in CORE
+    assert "file.LastWriteTicksUtc, true, null, copyBuffer);" in CORE
+    assert "if (file.Length >= 1048576L)" in CORE
+    assert "if (RetroArchiveNative.DirectoryExists(destination))" not in CORE
+    assert "if (!string.Equals(parent, lastEnsuredParent, StringComparison.OrdinalIgnoreCase))" in CORE
+    assert "(copyIndex & 15) == 0" in CORE
+    assert "files/s" in CORE
+    assert "if (SetFileTime(destinationHandle, IntPtr.Zero, IntPtr.Zero, ref ft))" not in CORE
+    assert "File.SetLastWriteTimeUtc(destinationPath, target);" in CORE
     assert "for (int attempt = 1; attempt <= 3; attempt++)" in CORE
     assert "Thread.Sleep(250)" in CORE
     assert "after 3 attempts: " in CORE

@@ -20,6 +20,52 @@ public static class RetroArchiveNative
     public static extern bool RemoveDirectoryW(string lpPathName);
     [DllImport("mpr.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern int WNetGetConnectionW(string lpLocalName, StringBuilder lpRemoteName, ref int lpnLength);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateFileW(
+        string lpFileName,
+        uint dwDesiredAccess,
+        uint dwShareMode,
+        IntPtr lpSecurityAttributes,
+        uint dwCreationDisposition,
+        uint dwFlagsAndAttributes,
+        IntPtr hTemplateFile);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool ReadFile(
+        IntPtr hFile,
+        byte[] lpBuffer,
+        uint nNumberOfBytesToRead,
+        out uint lpNumberOfBytesRead,
+        IntPtr lpOverlapped);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool WriteFile(
+        IntPtr hFile,
+        byte[] lpBuffer,
+        uint nNumberOfBytesToWrite,
+        out uint lpNumberOfBytesWritten,
+        IntPtr lpOverlapped);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetFileTime(
+        IntPtr hFile,
+        IntPtr lpCreationTime,
+        IntPtr lpLastAccessTime,
+        ref FILETIME lpLastWriteTime);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr hObject);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FILETIME
+    {
+        public uint dwLowDateTime;
+        public uint dwHighDateTime;
+    }
+
+    private const uint GENERIC_READ = 0x80000000;
+    private const uint GENERIC_WRITE = 0x40000000;
+    private const uint FILE_SHARE_READ = 0x00000001;
+    private const uint CREATE_ALWAYS = 2;
+    private const uint OPEN_EXISTING = 3;
+    private const uint FILE_ATTRIBUTE_NORMAL = 0x00000080;
+    private static readonly IntPtr InvalidHandleValue = new IntPtr(-1);
 
     private static readonly Dictionary<string, string> DriveUncCache =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -95,7 +141,7 @@ public static class RetroArchiveNative
 
     public static bool CopyFileDataOnly(string source, string destination, long lastWriteTicks, bool setTimestamp)
     {
-        return CopyFileDataOnly(source, destination, lastWriteTicks, setTimestamp, null);
+        return CopyFileDataOnly(source, destination, lastWriteTicks, setTimestamp, null, null);
     }
 
     public static bool CopyFileDataOnly(
@@ -105,52 +151,154 @@ public static class RetroArchiveNative
         bool setTimestamp,
         Action<long> onProgress)
     {
+        return CopyFileDataOnly(source, destination, lastWriteTicks, setTimestamp, onProgress, null);
+    }
+
+    public static bool CopyFileDataOnly(
+        string source,
+        string destination,
+        long lastWriteTicks,
+        bool setTimestamp,
+        Action<long> onProgress,
+        byte[] buffer)
+    {
+        if (buffer == null || buffer.Length == 0)
+        {
+            buffer = new byte[1048576];
+        }
         string sourcePath = ToExtendedPath(source);
         string destinationPath = ToExtendedPath(destination);
-        if (File.Exists(destinationPath))
+        DateTime target = new DateTime(lastWriteTicks, DateTimeKind.Utc);
+        DateTime min = new DateTime(1980, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+        DateTime max = new DateTime(2107, 12, 30, 0, 0, 0, DateTimeKind.Utc);
+        if (target < min)
         {
-            ClearBlockingAttributes(destinationPath);
+            target = min;
         }
-        using (var src = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1048576, FileOptions.SequentialScan))
-        using (var dst = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, 1048576, FileOptions.SequentialScan))
+        else if (target > max)
         {
-            byte[] buffer = new byte[1048576];
-            long copied = 0;
-            int read;
-            while ((read = src.Read(buffer, 0, buffer.Length)) > 0)
+            target = max;
+        }
+        if (Path.DirectorySeparatorChar == '/')
+        {
+            using (var src = new FileStream(sourcePath, FileMode.Open, FileAccess.Read,
+                FileShare.Read, 4096, FileOptions.SequentialScan))
+            using (var dst = new FileStream(destinationPath, FileMode.Create, FileAccess.Write,
+                FileShare.None, 4096, FileOptions.SequentialScan))
             {
-                dst.Write(buffer, 0, read);
+                long copied = 0;
+                int read;
+                while ((read = src.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    dst.Write(buffer, 0, read);
+                    copied += read;
+                    if (onProgress != null)
+                    {
+                        onProgress(copied);
+                    }
+                }
+            }
+            if (setTimestamp)
+            {
+                try
+                {
+                    File.SetLastWriteTimeUtc(destinationPath, target);
+                    return true;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        IntPtr sourceHandle = InvalidHandleValue;
+        IntPtr destinationHandle = InvalidHandleValue;
+        try
+        {
+            sourceHandle = CreateFileW(sourcePath, GENERIC_READ, FILE_SHARE_READ,
+                IntPtr.Zero, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, IntPtr.Zero);
+            if (sourceHandle == InvalidHandleValue)
+            {
+                throw new IOException("Win32 error " + Marshal.GetLastWin32Error());
+            }
+            destinationHandle = CreateFileW(destinationPath, GENERIC_WRITE, 0,
+                IntPtr.Zero, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, IntPtr.Zero);
+            if (destinationHandle == InvalidHandleValue)
+            {
+                int openError = Marshal.GetLastWin32Error();
+                ClearBlockingAttributes(destinationPath);
+                destinationHandle = CreateFileW(destinationPath, GENERIC_WRITE, 0,
+                    IntPtr.Zero, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, IntPtr.Zero);
+                if (destinationHandle == InvalidHandleValue)
+                {
+                    if (Directory.Exists(destinationPath))
+                    {
+                        throw new IOException("destination is a folder");
+                    }
+                    throw new IOException("Win32 error " + Marshal.GetLastWin32Error() +
+                        " (initial " + openError + ")");
+                }
+            }
+            long copied = 0;
+            while (true)
+            {
+                uint read;
+                if (!ReadFile(sourceHandle, buffer, (uint)buffer.Length, out read, IntPtr.Zero))
+                {
+                    int readError = Marshal.GetLastWin32Error();
+                    if (readError == 38)
+                    {
+                        break;
+                    }
+                    throw new IOException("Win32 error " + readError);
+                }
+                if (read == 0)
+                {
+                    break;
+                }
+                uint written;
+                if (!WriteFile(destinationHandle, buffer, read, out written, IntPtr.Zero))
+                {
+                    throw new IOException("Win32 error " + Marshal.GetLastWin32Error());
+                }
+                if (written != read)
+                {
+                    throw new IOException("short write: " + written + " of " + read);
+                }
                 copied += read;
                 if (onProgress != null)
                 {
                     onProgress(copied);
                 }
             }
+            if (setTimestamp)
+            {
+                long fileTime = target.ToFileTimeUtc();
+                FILETIME ft = new FILETIME
+                {
+                    dwLowDateTime = (uint)(fileTime & 0xFFFFFFFFL),
+                    dwHighDateTime = (uint)(fileTime >> 32)
+                };
+                if (!SetFileTime(destinationHandle, IntPtr.Zero, IntPtr.Zero, ref ft))
+                {
+                    return false;
+                }
+            }
+            return true;
         }
-        if (setTimestamp)
+        finally
         {
-            DateTime target = new DateTime(lastWriteTicks, DateTimeKind.Utc);
-            DateTime min = new DateTime(1980, 1, 2, 0, 0, 0, DateTimeKind.Utc);
-            DateTime max = new DateTime(2107, 12, 30, 0, 0, 0, DateTimeKind.Utc);
-            if (target < min)
+            if (destinationHandle != InvalidHandleValue)
             {
-                target = min;
+                CloseHandle(destinationHandle);
             }
-            else if (target > max)
+            if (sourceHandle != InvalidHandleValue)
             {
-                target = max;
-            }
-            try
-            {
-                File.SetLastWriteTimeUtc(destinationPath, target);
-                return true;
-            }
-            catch
-            {
-                return false;
+                CloseHandle(sourceHandle);
             }
         }
-        return true;
     }
 
     public static bool DeleteFileForce(string path)
@@ -595,7 +743,7 @@ internal class ProgressReporter
         {
             width = 160;
         }
-        int barWidth = Math.Min(20, Math.Max(10, width / 6));
+        int barWidth = Math.Min(16, Math.Max(8, width / 7));
         string percentage = fraction < 0
             ? " .."
             : string.Format(CultureInfo.InvariantCulture, "{0,3}%",
@@ -1006,6 +1154,9 @@ public class UsbMirrorPlan
 
         int copyIndex = 0;
         long completedBytes = 0;
+        byte[] copyBuffer = new byte[1048576];
+        Stopwatch copyRateClock = Stopwatch.StartNew();
+        string lastEnsuredParent = null;
         DateTime lastCopyProgress = DateTime.UtcNow;
         foreach (CopyFileOp file in CopyFiles)
         {
@@ -1013,62 +1164,78 @@ public class UsbMirrorPlan
             string source = UsbMirrorCore.JoinPath(file.SourceRoot, file.RelativePath);
             string destination = UsbMirrorCore.JoinPath(file.DestinationRoot, file.RelativePath);
             string parent = UsbMirrorCore.GetParentPath(destination);
-            if (!string.IsNullOrEmpty(parent) &&
-                !EnsureDirectory(parent, ensuredDirs, failedDirs, result, progress))
+            if (!string.Equals(parent, lastEnsuredParent, StringComparison.OrdinalIgnoreCase))
             {
-                result.CopyFailures++;
-                continue;
+                bool parentOk = string.IsNullOrEmpty(parent) ||
+                    EnsureDirectory(parent, ensuredDirs, failedDirs, result, progress);
+                if (!parentOk)
+                {
+                    result.CopyFailures++;
+                    continue;
+                }
+                lastEnsuredParent = parent;
             }
             long lastReportedFileBytes = 0;
-            Action<long> copyProgress = delegate(long bytesCopied)
+            Action<long> copyProgress = null;
+            if (file.Length >= 1048576L)
             {
-                DateTime copyNow = DateTime.UtcNow;
-                if ((bytesCopied - lastReportedFileBytes) < 8L * 1024 * 1024 &&
-                    (copyNow - lastCopyProgress).TotalSeconds < 0.25)
+                copyProgress = delegate(long bytesCopied)
                 {
-                    return;
-                }
-                lastReportedFileBytes = bytesCopied;
-                lastCopyProgress = copyNow;
-                int overallPercent = (int)Math.Floor((copyIndex * 100.0) / CopyFiles.Count);
-                if (overallPercent > 100)
-                {
-                    overallPercent = 100;
-                }
-                int filePercent = file.Length > 0
-                    ? (int)Math.Min(100L, (bytesCopied * 100L) / file.Length)
-                    : 100;
-                long copiedTotal = completedBytes + bytesCopied;
-                string displayPath = UsbMirrorCore.GetDisplayPath(TargetRoot, destination);
-                string lineMessage = string.Format(CultureInfo.InvariantCulture,
-                    "Copying files: {0}/{1} ({2}%), {3}, file {4}%: {5}",
-                    copyIndex, CopyFiles.Count, overallPercent,
-                    UsbMirrorCore.FormatBytesValue(copiedTotal),
-                    filePercent, displayPath);
-                double fraction = TotalCopyBytes > 0
-                    ? copiedTotal / (double)TotalCopyBytes
-                    : copyIndex / (double)CopyFiles.Count;
-                progress.ReportProgress(lineMessage, "Copying files", fraction,
-                    string.Format(CultureInfo.InvariantCulture,
-                        "{0}/{1} files | {2}/{3} | file {4}% | {5}",
-                        copyIndex, CopyFiles.Count,
+                    DateTime copyNow = DateTime.UtcNow;
+                    if ((bytesCopied - lastReportedFileBytes) < 8L * 1024 * 1024 &&
+                        (copyNow - lastCopyProgress).TotalSeconds < 0.25)
+                    {
+                        return;
+                    }
+                    lastReportedFileBytes = bytesCopied;
+                    lastCopyProgress = copyNow;
+                    int overallPercent = (int)Math.Floor((copyIndex * 100.0) / CopyFiles.Count);
+                    if (overallPercent > 100)
+                    {
+                        overallPercent = 100;
+                    }
+                    int filePercent = file.Length > 0
+                        ? (int)Math.Min(100L, (bytesCopied * 100L) / file.Length)
+                        : 100;
+                    long copiedTotal = completedBytes + bytesCopied;
+                    double elapsed = Math.Max(0.001, copyRateClock.Elapsed.TotalSeconds);
+                    string displayPath = UsbMirrorCore.GetDisplayPath(TargetRoot, destination);
+                    string lineMessage = string.Format(CultureInfo.InvariantCulture,
+                        "Copying files: {0}/{1} ({2}%), {3}, file {4}%: {5}",
+                        copyIndex, CopyFiles.Count, overallPercent,
                         UsbMirrorCore.FormatBytesValue(copiedTotal),
-                        UsbMirrorCore.FormatBytesValue(TotalCopyBytes),
-                        filePercent, displayPath), false);
-            };
+                        filePercent, displayPath);
+                    double fraction = TotalCopyBytes > 0
+                        ? copiedTotal / (double)TotalCopyBytes
+                        : copyIndex / (double)CopyFiles.Count;
+                    progress.ReportProgress(lineMessage, "Copying files", fraction,
+                        string.Format(CultureInfo.InvariantCulture,
+                            "{0}/{1} | {2} | {3:F0} files/s | {4}/s | file {5}% | {6}",
+                            copyIndex, CopyFiles.Count,
+                            UsbMirrorCore.FormatBytesValue(copiedTotal),
+                            copyIndex / elapsed,
+                            UsbMirrorCore.FormatBytesValue((long)(copiedTotal / elapsed)),
+                            filePercent, displayPath), false);
+                };
+            }
             string lastError = "";
             bool copied = false;
             for (int attempt = 1; attempt <= 3; attempt++)
             {
                 try
                 {
-                    if (RetroArchiveNative.DirectoryExists(destination))
+                    bool timestampOk;
+                    if (copyProgress != null)
                     {
-                        throw new IOException("destination is a folder");
+                        lastReportedFileBytes = 0;
+                        timestampOk = RetroArchiveNative.CopyFileDataOnly(
+                            source, destination, file.LastWriteTicksUtc, true, copyProgress, copyBuffer);
                     }
-                    lastReportedFileBytes = 0;
-                    bool timestampOk = RetroArchiveNative.CopyFileDataOnly(
-                        source, destination, file.LastWriteTicksUtc, true, copyProgress);
+                    else
+                    {
+                        timestampOk = RetroArchiveNative.CopyFileDataOnly(
+                            source, destination, file.LastWriteTicksUtc, true, null, copyBuffer);
+                    }
                     if (!timestampOk)
                     {
                         result.TimestampWarnings++;
@@ -1095,31 +1262,37 @@ public class UsbMirrorPlan
                     UsbMirrorCore.EscapePath(source) + " -> " +
                     UsbMirrorCore.EscapePath(destination) + " after 3 attempts: " + lastError);
             }
-            DateTime now = DateTime.UtcNow;
-            if ((now - lastCopyProgress) >= TimeSpan.FromSeconds(0.25) ||
-                copyIndex == CopyFiles.Count)
+            if (copyIndex == CopyFiles.Count || (copyIndex & 15) == 0 || file.Length >= 1048576L)
             {
-                lastCopyProgress = now;
-                int percent = (int)Math.Floor((copyIndex * 100.0) / CopyFiles.Count);
-                if (percent > 100)
+                DateTime now = DateTime.UtcNow;
+                if ((now - lastCopyProgress) >= TimeSpan.FromSeconds(0.25) ||
+                    copyIndex == CopyFiles.Count)
                 {
-                    percent = 100;
+                    lastCopyProgress = now;
+                    int percent = (int)Math.Floor((copyIndex * 100.0) / CopyFiles.Count);
+                    if (percent > 100)
+                    {
+                        percent = 100;
+                    }
+                    double elapsed = Math.Max(0.001, copyRateClock.Elapsed.TotalSeconds);
+                    string displayPath = UsbMirrorCore.GetDisplayPath(TargetRoot, destination);
+                    string lineMessage = string.Format(CultureInfo.InvariantCulture,
+                        "Copying files: {0}/{1} ({2}%), {3}",
+                        copyIndex, CopyFiles.Count, percent,
+                        UsbMirrorCore.FormatBytesValue(completedBytes));
+                    double fraction = TotalCopyBytes > 0
+                        ? completedBytes / (double)TotalCopyBytes
+                        : copyIndex / (double)CopyFiles.Count;
+                    progress.ReportProgress(lineMessage, "Copying files", fraction,
+                        string.Format(CultureInfo.InvariantCulture,
+                            "{0}/{1} | {2} | {3:F0} files/s | {4}/s | {5}",
+                            copyIndex, CopyFiles.Count,
+                            UsbMirrorCore.FormatBytesValue(completedBytes),
+                            copyIndex / elapsed,
+                            UsbMirrorCore.FormatBytesValue((long)(completedBytes / elapsed)),
+                            displayPath),
+                        copyIndex == CopyFiles.Count);
                 }
-                string displayPath = UsbMirrorCore.GetDisplayPath(TargetRoot, destination);
-                string lineMessage = string.Format(CultureInfo.InvariantCulture,
-                    "Copying files: {0}/{1} ({2}%), {3}",
-                    copyIndex, CopyFiles.Count, percent,
-                    UsbMirrorCore.FormatBytesValue(completedBytes));
-                double fraction = TotalCopyBytes > 0
-                    ? completedBytes / (double)TotalCopyBytes
-                    : copyIndex / (double)CopyFiles.Count;
-                progress.ReportProgress(lineMessage, "Copying files", fraction,
-                    string.Format(CultureInfo.InvariantCulture,
-                        "{0}/{1} files | {2}/{3} | {4}",
-                        copyIndex, CopyFiles.Count,
-                        UsbMirrorCore.FormatBytesValue(completedBytes),
-                        UsbMirrorCore.FormatBytesValue(TotalCopyBytes), displayPath),
-                    copyIndex == CopyFiles.Count);
             }
         }
         int folderIndex = 0;
