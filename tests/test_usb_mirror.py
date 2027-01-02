@@ -495,26 +495,67 @@ def test_loose_files_are_planned_copied_and_removed_before_copies():
 
 
 def test_incomplete_target_entry_without_metadata_is_matched_instead_of_deleted_as_loose():
-    assert "var looseEntrySkipDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);" in CORE
-    assert "looseEntrySkipDirs.Add(sourceEntry.RelativePath.ToLowerInvariant());" in CORE
-    assert "string candidateFull = JoinPath(options.TargetRoot, sourceEntry.RelativePath);" in CORE
-    assert "if (RetroArchiveNative.DirectoryExists(candidateFull))" in CORE
-    assert "var syntheticTarget = new UsbMirrorEntryInfo" in CORE
-    assert 'Location = "target"' in CORE
-    assert "targetEntries.Add(syntheticTarget);" in CORE
-    assert "targetMap[key] = syntheticTarget;" in CORE
+    assert "var sourceEntryKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);" in CORE
+    assert "sourceEntryKeys.Add(entry.RelativePath.ToLowerInvariant());" in CORE
+    assert (
+        "DiscoverEntriesInternal(options.TargetRoot, \"target\", reporter, \"target\", sourceEntryKeys)"
+    ) in CORE
+    assert (
+        "var looseEntrySkipDirs = new HashSet<string>(sourceEntryKeys, StringComparer.OrdinalIgnoreCase);"
+    ) in CORE
+    assert "if (knownEntryPaths != null && knownEntryPaths.Contains(relative))" in CORE
     assert (
         "if (loose && skipLooseEntries != null && skipLooseEntries.Contains(relative))"
     ) in CORE
     assert (
         "options.TargetRoot, true, workers, targetState, reporter, looseEntrySkipDirs);"
     ) in CORE
-    synthetic_at = CORE.index("var syntheticTarget = new UsbMirrorEntryInfo")
     process_at = CORE.index("private static void ProcessSourceEntries(")
-    assert synthetic_at < process_at
+    known_at = CORE.index("knownEntryPaths != null && knownEntryPaths.Contains(relative)")
+    assert known_at < process_at
     skip_at = CORE.index("skipLooseEntries.Contains(relative)")
     meta_at = CORE.index('if (loose && FileExistsAndNotReparse(JoinPath(childFull, "meta.yaml")))')
     assert skip_at < meta_at
+    known_meta_at = CORE.index('string metaPath = JoinPath(childFull, "meta.yaml");', known_at)
+    assert known_at < known_meta_at
+
+
+def test_discovery_reports_progress_and_does_not_descend_into_known_entries():
+    assert "public void DiscoveryStart(string phase)" in CORE
+    assert "public void ReportDiscovery(" in CORE
+    assert (
+        "public void DiscoveryComplete(string phase, long directories, int entries, TimeSpan elapsed)"
+    ) in CORE
+    assert 'Console.WriteLine("Discovering entries (" + phase + ")...");' in CORE
+    assert '"Discovering entries ({0}): {1} dirs, {2} entries{3}"' in CORE
+    assert '"Discovered entries ({0}): {1} entries, {2} directories ({3:F1}s)"' in CORE
+    assert (
+        "reporter.ReportDiscovery(phase, directories, results.Count, current.RelativePath, false);"
+    ) in CORE
+    assert "reporter.DiscoveryStart(phase);" in CORE
+    assert "reporter.DiscoveryComplete(phase, directories, results.Count, stopwatch.Elapsed);" in CORE
+    assert "private static List<UsbMirrorEntryInfo> DiscoverEntriesInternal(" in CORE
+    assert "HashSet<string> knownEntryPaths)" in CORE
+    known_at = CORE.index("knownEntryPaths != null && knownEntryPaths.Contains(relative)")
+    push_line = "pending.Push(new DirNode { FullPath = childFull, RelativePath = relative });"
+    push_at = CORE.index(push_line, known_at)
+    assert known_at < push_at
+
+
+def test_apply_creates_directories_lazily_and_copies_metadata_first():
+    apply_start = CORE.index("public UsbMirrorApplyResult Apply()")
+    copy_files = CORE.index("foreach (CopyFileOp file in CopyFiles)", apply_start)
+    dir_loop = CORE.index("foreach (CopyDirOp dir in CopyDirs", apply_start)
+    assert copy_files < dir_loop
+    file_op = CORE[CORE.index("foreach (CopyFileOp file in CopyFiles)"):dir_loop]
+    assert "EnsureDirectory(parent, ensuredDirs, failedDirs, result)" in file_op
+    assert "string parent = UsbMirrorCore.GetParentPath(destination);" in file_op
+    compare_start = CORE.index("private static void CompareEntry(")
+    compare_end = CORE.index("private static string targetEntryRoot(", compare_start)
+    compare_block = CORE[compare_start:compare_end]
+    assert 'bool aMeta = string.Equals(a, "meta.yaml", StringComparison.OrdinalIgnoreCase);' in compare_block
+    assert "return aMeta ? -1 : 1;" in compare_block
+    assert compare_block.index("bool aMeta") < compare_block.index("foreach (string key in sourceKeys)")
 
 
 def test_no_usb_is_excluded_and_include_flag_restores_it():
@@ -544,7 +585,7 @@ def test_special_filenames_do_not_abort_directory_scan_and_delete_robustly():
     assert "RetroArchiveNative.DeleteDirectoryForce(" in CORE
     for name, signature in (
         ("ProcessDirectory", "private static void ProcessDirectory("),
-        ("DiscoverEntries", "public static List<UsbMirrorEntryInfo> DiscoverEntries("),
+        ("DiscoverEntriesInternal", "private static List<UsbMirrorEntryInfo> DiscoverEntriesInternal("),
     ):
         start = CORE.index(signature)
         block = CORE[start:]

@@ -763,14 +763,17 @@ All launchers use the same review flow below. The older `usb-mirror.cmd`,
   a source entry and its matching target entry, compares them and frees the maps before
   moving on, so memory depends on the largest single entry instead of all files at once.
   Bounded parallel directory workers (`-ScanWorkers`, default up to 4) speed up large
-  trees. Progress is printed to the console for every phase, including the
-  `Scanning loose files (target)...` header and live counts
+  trees. Progress is printed to the console for every phase, including entry discovery
+  (`Discovering entries (target): 120 dirs, 48 entries - path: ...`) and the
+  `Scanning loose files (target)...` header with live counts
   (`Local entries: 12/324 (4%), 4567 files - entry: path`,
   `Loose files (target): 123 files, 45 folders - path: ...`) with phase timings and
   `Scan warnings: N` when items could not be inspected. Conflicts, `no_usb` filtering and
   copy/delete planning follow the same rules as before. Target folders that match a source
-  entry path but lack `meta.yaml` (for example after an interrupted run) are compared as
-  that entry instead of being deleted and recreated as stale loose folders.
+  entry path but lack `meta.yaml` (for example after an interrupted run) are matched
+  immediately during target discovery without descending into their subtrees, compared as
+  that entry, and excluded from the loose scan instead of being deleted and recreated as
+  stale loose folders.
 - **Summary:** entry/file/byte counts for `Copy Local`, `Copy Cloud` and `Delete`, plus
   USB free space and the projected free space after deletions and copies. If the copies
   do not fit even after the planned deletions, Apply is disabled with a warning.
@@ -779,11 +782,12 @@ All launchers use the same review flow below. The older `usb-mirror.cmd`,
   returns to the menu. No file-level list is shown.
 - **Apply:** `[A]` asks once (`Apply N copy entries and M delete entries? (y/N)`), then
   the C# core deletes first (stale entries and extra target files/folders, freeing
-  space), creates needed folders, copies only the planned changed files with a data-only
-  stream copy, and updates loose files in the same unified copy pass. Folder, copy and
-  delete failures are warned and counted instead of aborting immediately; the run exits
-  non-zero at the end if anything failed. No second analysis or preview pass runs. `[Q]`
-  aborts without writing.
+  space), copies only the planned changed files with a data-only stream copy, creating
+  parent folders lazily (with `meta.yaml` first per entry), then creates remaining empty
+  folders and updates loose files in the same copy pass. Folder, copy and delete failures
+  are warned and counted instead of aborting immediately; the run exits non-zero at the
+  end if anything failed. No second analysis or preview pass runs. `[Q]` aborts without
+  writing.
 - **Non-interactive CLI:** `-Apply` performs the same analysis and apply without prompts;
   omitting both `-Apply` and `-Interactive` prints only the analysis and writes nothing.
   The default mirror mode includes deletions; `-NoDelete` switches to copy/update only.

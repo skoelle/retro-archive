@@ -404,6 +404,51 @@ internal class ProgressReporter
         }
     }
 
+    public void DiscoveryStart(string phase)
+    {
+        lock (sync)
+        {
+            Console.WriteLine("Discovering entries (" + phase + ")...");
+            lastProgress = DateTime.UtcNow;
+        }
+    }
+
+    public void ReportDiscovery(
+        string phase,
+        long directories,
+        int entries,
+        string currentPath,
+        bool force)
+    {
+        lock (sync)
+        {
+            DateTime now = DateTime.UtcNow;
+            if (!force && (now - lastProgress) < interval)
+            {
+                return;
+            }
+            lastProgress = now;
+            string suffix = "";
+            if (!string.IsNullOrEmpty(currentPath))
+            {
+                suffix = " - path: " + TruncatePath(currentPath);
+            }
+            Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                "Discovering entries ({0}): {1} dirs, {2} entries{3}",
+                phase, directories, entries, suffix));
+        }
+    }
+
+    public void DiscoveryComplete(string phase, long directories, int entries, TimeSpan elapsed)
+    {
+        lock (sync)
+        {
+            Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                "Discovered entries ({0}): {1} entries, {2} directories ({3:F1}s)",
+                phase, entries, directories, elapsed.TotalSeconds));
+        }
+    }
+
     public void Report(ProgressState state, bool force)
     {
         lock (sync)
@@ -625,17 +670,6 @@ public class UsbMirrorPlan
             }
         }
 
-        foreach (CopyDirOp dir in CopyDirs
-            .OrderBy(d => d.Depth)
-            .ThenBy(d => d.RelativePath, StringComparer.OrdinalIgnoreCase))
-        {
-            string destination = UsbMirrorCore.JoinPath(dir.DestinationRoot, dir.RelativePath);
-            if (!EnsureDirectory(destination, ensuredDirs, failedDirs, result))
-            {
-                // failure already counted and warned
-            }
-        }
-
         if (CopyFiles.Count > 0)
         {
             result.TotalCopyFiles = CopyFiles.Count;
@@ -710,6 +744,13 @@ public class UsbMirrorPlan
                     copyIndex, CopyFiles.Count, percent,
                     UsbMirrorCore.FormatBytesValue(result.CopiedBytes)));
             }
+        }
+        foreach (CopyDirOp dir in CopyDirs
+            .OrderBy(d => d.Depth)
+            .ThenBy(d => d.RelativePath, StringComparer.OrdinalIgnoreCase))
+        {
+            string destination = UsbMirrorCore.JoinPath(dir.DestinationRoot, dir.RelativePath);
+            EnsureDirectory(destination, ensuredDirs, failedDirs, result);
         }
         return result;
     }
@@ -881,12 +922,28 @@ public static class UsbMirrorCore
 
     public static List<UsbMirrorEntryInfo> DiscoverEntries(string rootPath, string location)
     {
+        var reporter = new ProgressReporter();
+        return DiscoverEntriesInternal(rootPath, location, reporter, location, null);
+    }
+
+    private static List<UsbMirrorEntryInfo> DiscoverEntriesInternal(
+        string rootPath,
+        string location,
+        ProgressReporter reporter,
+        string phase,
+        HashSet<string> knownEntryPaths)
+    {
         var results = new List<UsbMirrorEntryInfo>();
+        var stopwatch = Stopwatch.StartNew();
+        reporter.DiscoveryStart(phase);
+        long directories = 0;
         var pending = new Stack<DirNode>();
         pending.Push(new DirNode { FullPath = rootPath, RelativePath = "" });
         while (pending.Count > 0)
         {
             DirNode current = pending.Pop();
+            directories++;
+            reporter.ReportDiscovery(phase, directories, results.Count, current.RelativePath, false);
             DirectoryInfo info;
             try
             {
@@ -894,7 +951,7 @@ public static class UsbMirrorCore
             }
             catch (Exception ex)
             {
-                Console.WriteLine("WARNING: Cannot scan directory " + EscapePath(current.FullPath) + ": " + ex.Message);
+                reporter.Warning("Cannot scan directory " + EscapePath(current.FullPath) + ": " + ex.Message);
                 continue;
             }
             List<DirectoryInfo> children;
@@ -908,7 +965,7 @@ public static class UsbMirrorCore
             }
             catch (Exception ex)
             {
-                Console.WriteLine("WARNING: Cannot scan directory " + EscapePath(current.FullPath) + ": " + ex.Message);
+                reporter.Warning("Cannot scan directory " + EscapePath(current.FullPath) + ": " + ex.Message);
                 continue;
             }
             foreach (DirectoryInfo child in children)
@@ -932,6 +989,17 @@ public static class UsbMirrorCore
                     ? child.Name
                     : current.RelativePath + "\\" + child.Name;
                 string childFull = JoinPath(current.FullPath, child.Name);
+                if (knownEntryPaths != null && knownEntryPaths.Contains(relative))
+                {
+                    results.Add(new UsbMirrorEntryInfo
+                    {
+                        FullPath = childFull,
+                        RelativePath = relative,
+                        Location = location,
+                        NoUsb = false
+                    });
+                    continue;
+                }
                 string metaPath = JoinPath(childFull, "meta.yaml");
                 if (FileExistsAndNotReparse(metaPath))
                 {
@@ -947,6 +1015,8 @@ public static class UsbMirrorCore
                 pending.Push(new DirNode { FullPath = childFull, RelativePath = relative });
             }
         }
+        stopwatch.Stop();
+        reporter.DiscoveryComplete(phase, directories, results.Count, stopwatch.Elapsed);
         return results;
     }
 
@@ -1207,10 +1277,14 @@ public static class UsbMirrorCore
         int workers = options.ScanWorkers < 1 ? 4 : options.ScanWorkers;
 
         var localEntries = options.IncludeLocal
-            ? (options.LocalEntries != null ? new List<UsbMirrorEntryInfo>(options.LocalEntries) : DiscoverEntries(options.Source, "local"))
+            ? (options.LocalEntries != null
+                ? new List<UsbMirrorEntryInfo>(options.LocalEntries)
+                : DiscoverEntriesInternal(options.Source, "local", reporter, "local", null))
             : new List<UsbMirrorEntryInfo>();
         var cloudEntries = options.IncludeCloud
-            ? (options.CloudEntries != null ? new List<UsbMirrorEntryInfo>(options.CloudEntries) : DiscoverEntries(options.CloudSource, "cloud"))
+            ? (options.CloudEntries != null
+                ? new List<UsbMirrorEntryInfo>(options.CloudEntries)
+                : DiscoverEntriesInternal(options.CloudSource, "cloud", reporter, "cloud", null))
             : new List<UsbMirrorEntryInfo>();
         var allEntries = new List<UsbMirrorEntryInfo>();
         allEntries.AddRange(localEntries);
@@ -1240,37 +1314,20 @@ public static class UsbMirrorCore
             excludedKeys.Add(entry.RelativePath.ToLowerInvariant());
         }
 
+        var sourceEntryKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (UsbMirrorEntryInfo entry in allEntries)
+        {
+            sourceEntryKeys.Add(entry.RelativePath.ToLowerInvariant());
+        }
         var targetEntries = RetroArchiveNative.DirectoryExists(options.TargetRoot)
-            ? DiscoverEntries(options.TargetRoot, "target")
+            ? DiscoverEntriesInternal(options.TargetRoot, "target", reporter, "target", sourceEntryKeys)
             : new List<UsbMirrorEntryInfo>();
         var targetMap = new Dictionary<string, UsbMirrorEntryInfo>(StringComparer.OrdinalIgnoreCase);
         foreach (UsbMirrorEntryInfo entry in targetEntries)
         {
             targetMap[entry.RelativePath.ToLowerInvariant()] = entry;
         }
-        var looseEntrySkipDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (UsbMirrorEntryInfo sourceEntry in includedEntries)
-        {
-            looseEntrySkipDirs.Add(sourceEntry.RelativePath.ToLowerInvariant());
-            string key = sourceEntry.RelativePath.ToLowerInvariant();
-            if (targetMap.ContainsKey(key))
-            {
-                continue;
-            }
-            string candidateFull = JoinPath(options.TargetRoot, sourceEntry.RelativePath);
-            if (RetroArchiveNative.DirectoryExists(candidateFull))
-            {
-                var syntheticTarget = new UsbMirrorEntryInfo
-                {
-                    FullPath = candidateFull,
-                    RelativePath = sourceEntry.RelativePath,
-                    Location = "target",
-                    NoUsb = false
-                };
-                targetEntries.Add(syntheticTarget);
-                targetMap[key] = syntheticTarget;
-            }
-        }
+        var looseEntrySkipDirs = new HashSet<string>(sourceEntryKeys, StringComparer.OrdinalIgnoreCase);
         var matchedTargetKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var targetState = new ProgressState
         {
@@ -1472,7 +1529,16 @@ public static class UsbMirrorCore
         int updateCount = 0;
         var entryCopyFiles = new List<CopyFileOp>();
         var sourceKeys = new List<string>(sourceScan.Files.Keys);
-        sourceKeys.Sort(StringComparer.OrdinalIgnoreCase);
+        sourceKeys.Sort(delegate(string a, string b)
+        {
+            bool aMeta = string.Equals(a, "meta.yaml", StringComparison.OrdinalIgnoreCase);
+            bool bMeta = string.Equals(b, "meta.yaml", StringComparison.OrdinalIgnoreCase);
+            if (aMeta != bMeta)
+            {
+                return aMeta ? -1 : 1;
+            }
+            return string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
+        });
         foreach (string key in sourceKeys)
         {
             FileRecord sourceFile = sourceScan.Files[key];
