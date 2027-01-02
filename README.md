@@ -833,6 +833,10 @@ All launchers use the same review flow below. The older `usb-mirror.cmd`,
   source and target. Folder-creation failures in Apply are warned and counted instead of
   aborting the rest of the run; the script exits non-zero at the end if any folder or
   file failed.
+- **Live progress everywhere:** besides discovery and scan phases, entry comparison,
+  plan finalization, recursive stale-entry deletion, extra-file deletion, copy progress
+  (including per-chunk progress for single large files), and final empty-folder creation
+  print throttled status lines with counts, percentages and the current relative path.
 - **Copy engine:** files are copied with a data-only `FileStream` stream copy (no
   robocopy, no source attributes, no alternate data streams or SMB sparse/offline flags),
   then the destination `LastWriteTimeUtc` is set best-effort. Source timestamps outside

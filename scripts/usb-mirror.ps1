@@ -516,6 +516,7 @@ if ($includeCloud) {
     Assert-TargetDisjoint -SourcePath $CloudSource -TargetPath $TargetRoot
 }
 
+Write-Host 'Checking archive sources...'
 $localEntries = @()
 if ($includeLocal) {
     $localEntries = @(Get-ArchiveEntries -RootPath $Source -Location 'local')

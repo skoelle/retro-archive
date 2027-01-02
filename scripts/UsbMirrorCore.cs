@@ -95,6 +95,16 @@ public static class RetroArchiveNative
 
     public static bool CopyFileDataOnly(string source, string destination, long lastWriteTicks, bool setTimestamp)
     {
+        return CopyFileDataOnly(source, destination, lastWriteTicks, setTimestamp, null);
+    }
+
+    public static bool CopyFileDataOnly(
+        string source,
+        string destination,
+        long lastWriteTicks,
+        bool setTimestamp,
+        Action<long> onProgress)
+    {
         string sourcePath = ToExtendedPath(source);
         string destinationPath = ToExtendedPath(destination);
         if (File.Exists(destinationPath))
@@ -104,7 +114,18 @@ public static class RetroArchiveNative
         using (var src = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1048576, FileOptions.SequentialScan))
         using (var dst = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, 1048576, FileOptions.SequentialScan))
         {
-            src.CopyTo(dst, 1048576);
+            byte[] buffer = new byte[1048576];
+            long copied = 0;
+            int read;
+            while ((read = src.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                dst.Write(buffer, 0, read);
+                copied += read;
+                if (onProgress != null)
+                {
+                    onProgress(copied);
+                }
+            }
         }
         if (setTimestamp)
         {
@@ -152,7 +173,7 @@ public static class RetroArchiveNative
         throw new IOException("Win32 error " + code);
     }
 
-    private static void DeleteDirectoryTree(string extendedPath)
+    private static void DeleteDirectoryTree(string extendedPath, Action<string> onItem)
     {
         string[] files = Directory.GetFiles(extendedPath);
         foreach (string file in files)
@@ -173,11 +194,15 @@ public static class RetroArchiveNative
                     }
                 }
             }
+            if (onItem != null)
+            {
+                onItem(file);
+            }
         }
         string[] directories = Directory.GetDirectories(extendedPath);
         foreach (string directory in directories)
         {
-            DeleteDirectoryTree(directory);
+            DeleteDirectoryTree(directory, onItem);
             ClearBlockingAttributes(directory);
             if (!RemoveDirectoryW(directory))
             {
@@ -187,17 +212,26 @@ public static class RetroArchiveNative
                     throw new IOException("Win32 error " + code + " removing " + directory);
                 }
             }
+            if (onItem != null)
+            {
+                onItem(directory);
+            }
         }
     }
 
     public static bool DeleteDirectoryForce(string path)
+    {
+        return DeleteDirectoryForce(path, null);
+    }
+
+    public static bool DeleteDirectoryForce(string path, Action<string> onItem)
     {
         string extended = ToExtendedPath(path);
         if (!Directory.Exists(extended))
         {
             return true;
         }
-        DeleteDirectoryTree(extended);
+        DeleteDirectoryTree(extended, onItem);
         ClearBlockingAttributes(extended);
         if (!RemoveDirectoryW(extended))
         {
@@ -206,6 +240,10 @@ public static class RetroArchiveNative
             {
                 throw new IOException("Win32 error " + code);
             }
+        }
+        if (onItem != null)
+        {
+            onItem(extended);
         }
         return true;
     }
@@ -404,6 +442,21 @@ internal class ProgressReporter
         }
     }
 
+    public bool ReportLine(string message, bool force)
+    {
+        lock (sync)
+        {
+            DateTime now = DateTime.UtcNow;
+            if (!force && (now - lastProgress) < interval)
+            {
+                return false;
+            }
+            lastProgress = now;
+            Console.WriteLine(message);
+            return true;
+        }
+    }
+
     public void DiscoveryStart(string phase)
     {
         lock (sync)
@@ -546,6 +599,7 @@ public class UsbMirrorPlan
     {
         var result = new UsbMirrorApplyResult();
         result.TotalCopyFiles = CopyFiles.Count;
+        var progress = new ProgressReporter();
         var ensuredDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var failedDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -557,16 +611,34 @@ public class UsbMirrorPlan
                     "Deleting stale target entries ({0})...", StaleEntries.Count));
                 foreach (StaleEntryOp entry in StaleEntries)
                 {
-                    Console.WriteLine("Removing stale target entry: " + UsbMirrorCore.EscapePath(entry.RelativePath));
+                    string entryRelative = entry.RelativePath;
+                    string entryFullPath = entry.FullPath;
+                    long deletedItems = 0;
+                    DateTime lastDeleteProgress = DateTime.UtcNow;
+                    Action<string> deleteProgress = delegate(string currentPath)
+                    {
+                        deletedItems++;
+                        DateTime deleteNow = DateTime.UtcNow;
+                        if ((deleteNow - lastDeleteProgress).TotalSeconds >= 1.0)
+                        {
+                            lastDeleteProgress = deleteNow;
+                            progress.ReportLine(string.Format(CultureInfo.InvariantCulture,
+                                "Deleting stale target entry: {0} ({1} items) - path: {2}",
+                                UsbMirrorCore.EscapePath(entryRelative), deletedItems,
+                                UsbMirrorCore.GetDisplayPath(TargetRoot, currentPath)), false);
+                        }
+                    };
+                    Console.WriteLine("Removing stale target entry: " + UsbMirrorCore.EscapePath(entryRelative));
                     try
                     {
-                        RetroArchiveNative.DeleteDirectoryForce(entry.FullPath);
+                        RetroArchiveNative.DeleteDirectoryForce(entryFullPath, deleteProgress);
+                        Console.WriteLine("Removed stale target entry: " + UsbMirrorCore.EscapePath(entryRelative));
                     }
                     catch (Exception ex)
                     {
                         result.DeleteFailures++;
                         Console.WriteLine("WARNING: Cannot remove stale target entry: " +
-                            UsbMirrorCore.EscapePath(entry.RelativePath) + ": " + ex.Message);
+                            UsbMirrorCore.EscapePath(entryRelative) + ": " + ex.Message);
                     }
                 }
             }
@@ -576,9 +648,27 @@ public class UsbMirrorPlan
                 Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
                     "Deleting extra entry files/folders ({0} files, {1} folders)...",
                     EntryDeleteFiles.Count, EntryDeleteDirs.Count));
+                int deletedFileIndex = 0;
+                int deletedDirIndex = 0;
+                DateTime lastEntryDeleteProgress = DateTime.UtcNow;
+                Action<string> reportEntryDeleteProgress = delegate(string currentPath)
+                {
+                    DateTime entryDeleteNow = DateTime.UtcNow;
+                    if ((entryDeleteNow - lastEntryDeleteProgress).TotalSeconds < 1.0)
+                    {
+                        return;
+                    }
+                    lastEntryDeleteProgress = entryDeleteNow;
+                    progress.ReportLine(string.Format(CultureInfo.InvariantCulture,
+                        "Deleting extra entry files/folders: {0}/{1} files, {2}/{3} folders - path: {4}",
+                        deletedFileIndex, EntryDeleteFiles.Count, deletedDirIndex,
+                        EntryDeleteDirs.Count, UsbMirrorCore.GetDisplayPath(TargetRoot, currentPath)),
+                        false);
+                };
                 foreach (DeleteFileOp file in EntryDeleteFiles)
                 {
                     string fullPath = UsbMirrorCore.JoinPath(file.Root, file.RelativePath);
+                    deletedFileIndex++;
                     try
                     {
                         RetroArchiveNative.DeleteFileForce(fullPath);
@@ -589,12 +679,14 @@ public class UsbMirrorPlan
                         Console.WriteLine("WARNING: Cannot remove file " +
                             UsbMirrorCore.EscapePath(fullPath) + ": " + ex.Message);
                     }
+                    reportEntryDeleteProgress(fullPath);
                 }
                 foreach (DeleteDirOp dir in EntryDeleteDirs
                     .OrderByDescending(d => d.Depth)
                     .ThenBy(d => d.RelativePath, StringComparer.OrdinalIgnoreCase))
                 {
                     string fullPath = UsbMirrorCore.JoinPath(dir.Root, dir.RelativePath);
+                    deletedDirIndex++;
                     try
                     {
                         if (RetroArchiveNative.DirectoryExists(fullPath))
@@ -612,6 +704,7 @@ public class UsbMirrorPlan
                         Console.WriteLine("WARNING: Cannot remove empty folder " +
                             UsbMirrorCore.EscapePath(fullPath) + ": " + ex.Message);
                     }
+                    reportEntryDeleteProgress(fullPath);
                 }
             }
 
@@ -679,6 +772,7 @@ public class UsbMirrorPlan
         }
 
         int copyIndex = 0;
+        long completedBytes = 0;
         DateTime lastCopyProgress = DateTime.UtcNow;
         foreach (CopyFileOp file in CopyFiles)
         {
@@ -692,6 +786,31 @@ public class UsbMirrorPlan
                 result.CopyFailures++;
                 continue;
             }
+            long lastReportedFileBytes = 0;
+            Action<long> copyProgress = delegate(long bytesCopied)
+            {
+                DateTime copyNow = DateTime.UtcNow;
+                if ((bytesCopied - lastReportedFileBytes) < 8L * 1024 * 1024 &&
+                    (copyNow - lastCopyProgress).TotalSeconds < 1.0)
+                {
+                    return;
+                }
+                lastReportedFileBytes = bytesCopied;
+                lastCopyProgress = copyNow;
+                int overallPercent = (int)Math.Floor((copyIndex * 100.0) / CopyFiles.Count);
+                if (overallPercent > 100)
+                {
+                    overallPercent = 100;
+                }
+                int filePercent = file.Length > 0
+                    ? (int)Math.Min(100L, (bytesCopied * 100L) / file.Length)
+                    : 100;
+                progress.ReportLine(string.Format(CultureInfo.InvariantCulture,
+                    "Copying files: {0}/{1} ({2}%), {3}, file {4}%: {5}",
+                    copyIndex, CopyFiles.Count, overallPercent,
+                    UsbMirrorCore.FormatBytesValue(completedBytes + bytesCopied),
+                    filePercent, UsbMirrorCore.GetDisplayPath(TargetRoot, destination)), false);
+            };
             string lastError = "";
             bool copied = false;
             for (int attempt = 1; attempt <= 3; attempt++)
@@ -702,14 +821,16 @@ public class UsbMirrorPlan
                     {
                         throw new IOException("destination is a folder");
                     }
+                    lastReportedFileBytes = 0;
                     bool timestampOk = RetroArchiveNative.CopyFileDataOnly(
-                        source, destination, file.LastWriteTicksUtc, true);
+                        source, destination, file.LastWriteTicksUtc, true, copyProgress);
                     if (!timestampOk)
                     {
                         result.TimestampWarnings++;
                     }
                     result.CopiedFiles++;
-                    result.CopiedBytes += file.Length;
+                    completedBytes += file.Length;
+                    result.CopiedBytes = completedBytes;
                     copied = true;
                     break;
                 }
@@ -739,18 +860,33 @@ public class UsbMirrorPlan
                 {
                     percent = 100;
                 }
-                Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                progress.ReportLine(string.Format(CultureInfo.InvariantCulture,
                     "Copying files: {0}/{1} ({2}%), {3}",
                     copyIndex, CopyFiles.Count, percent,
-                    UsbMirrorCore.FormatBytesValue(result.CopiedBytes)));
+                    UsbMirrorCore.FormatBytesValue(completedBytes)),
+                    copyIndex == CopyFiles.Count);
             }
         }
+        int folderIndex = 0;
+        DateTime lastFolderProgress = DateTime.UtcNow;
         foreach (CopyDirOp dir in CopyDirs
             .OrderBy(d => d.Depth)
             .ThenBy(d => d.RelativePath, StringComparer.OrdinalIgnoreCase))
         {
+            folderIndex++;
             string destination = UsbMirrorCore.JoinPath(dir.DestinationRoot, dir.RelativePath);
             EnsureDirectory(destination, ensuredDirs, failedDirs, result);
+            DateTime now = DateTime.UtcNow;
+            if ((now - lastFolderProgress).TotalSeconds >= 1.0 ||
+                folderIndex == CopyDirs.Count)
+            {
+                lastFolderProgress = now;
+                progress.ReportLine(string.Format(CultureInfo.InvariantCulture,
+                    "Creating folders: {0}/{1} - path: {2}",
+                    folderIndex, CopyDirs.Count,
+                    UsbMirrorCore.GetDisplayPath(TargetRoot, destination)),
+                    folderIndex == CopyDirs.Count);
+            }
         }
         return result;
     }
@@ -802,6 +938,37 @@ public static class UsbMirrorCore
             return "";
         }
         return value.Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t");
+    }
+
+    public static string GetDisplayPath(string rootPath, string fullPath)
+    {
+        string value = fullPath ?? "";
+        if (value.StartsWith("\\\\?\\UNC\\"))
+        {
+            value = "\\\\" + value.Substring(8);
+        }
+        else if (value.StartsWith("\\\\?\\"))
+        {
+            value = value.Substring(4);
+        }
+        if (!string.IsNullOrEmpty(rootPath))
+        {
+            string root = rootPath.TrimEnd('\\', '/');
+            string prefix = root + Path.DirectorySeparatorChar;
+            if (value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                value = value.Substring(prefix.Length);
+            }
+            else if (string.Equals(value, root, StringComparison.OrdinalIgnoreCase))
+            {
+                value = "";
+            }
+        }
+        if (value.Length > 70)
+        {
+            value = "..." + value.Substring(value.Length - 67);
+        }
+        return value;
     }
 
     public static string JoinPath(string basePath, string childPath)
@@ -1411,6 +1578,7 @@ public static class UsbMirrorCore
             BuildLoosePlan(options, workers, reporter, plan, copyRows, deleteRows, looseEntrySkipDirs);
         }
 
+        reporter.ReportLine("Finalizing plan...", true);
         plan.CopyLocalRows = copyRows
             .Where(r => r.Location == "local")
             .OrderBy(r => r.RelativePath, StringComparer.OrdinalIgnoreCase)
@@ -1503,7 +1671,8 @@ public static class UsbMirrorCore
                 }
                 CompareEntry(
                     options, targetRoot, sourceEntry, sourceScan, targetExists,
-                    targetScan, plan, copyRows, deleteRows);
+                    targetScan, plan, copyRows, deleteRows, reporter, phaseName, index,
+                    phaseEntries.Count);
                 reporter.Report(state, false);
             }
             timer.Stop();
@@ -1520,9 +1689,25 @@ public static class UsbMirrorCore
         ScanTreeResult targetScan,
         UsbMirrorPlan plan,
         List<UsbMirrorEntryRow> copyRows,
-        List<UsbMirrorEntryRow> deleteRows)
+        List<UsbMirrorEntryRow> deleteRows,
+        ProgressReporter reporter,
+        string phaseName,
+        int entryIndex,
+        int entryTotal)
     {
         string entryDestRoot = JoinPath(targetRoot, sourceEntry.RelativePath);
+        int entryPercent = entryTotal > 0
+            ? (int)Math.Floor((entryIndex * 100.0) / entryTotal)
+            : 0;
+        if (entryPercent > 100)
+        {
+            entryPercent = 100;
+        }
+        string entryDisplay = UsbMirrorCore.GetDisplayPath("", sourceEntry.RelativePath);
+        reporter.ReportLine(string.Format(CultureInfo.InvariantCulture,
+            "Comparing {0}: {1}/{2} ({3}%) - entry: {4} ({5} files, {6} dirs)",
+            phaseName, entryIndex, entryTotal, entryPercent, entryDisplay,
+            sourceScan.FileCount, sourceScan.Dirs.Count), true);
         int copyFileCount = 0;
         long copyBytes = 0;
         int newCount = 0;
@@ -1539,8 +1724,11 @@ public static class UsbMirrorCore
             }
             return string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
         });
+        int comparedFiles = 0;
+        DateTime lastCompareProgress = DateTime.UtcNow;
         foreach (string key in sourceKeys)
         {
+            comparedFiles++;
             FileRecord sourceFile = sourceScan.Files[key];
             DateTime sourceTimestamp = NormalizeTimestamp(sourceFile.LastWriteTicksUtc);
             bool needsCopy = true;
@@ -1574,6 +1762,18 @@ public static class UsbMirrorCore
                     Length = sourceFile.Length,
                     LastWriteTicksUtc = sourceTimestamp.Ticks
                 });
+            }
+            if ((comparedFiles & 511) == 0 || comparedFiles == sourceKeys.Count)
+            {
+                DateTime now = DateTime.UtcNow;
+                if ((now - lastCompareProgress).TotalSeconds >= 1.0)
+                {
+                    lastCompareProgress = now;
+                    reporter.ReportLine(string.Format(CultureInfo.InvariantCulture,
+                        "Comparing {0}: {1}/{2} ({3}%), {4}/{5} files - entry: {6}",
+                        phaseName, entryIndex, entryTotal, entryPercent, comparedFiles,
+                        sourceKeys.Count, entryDisplay), false);
+                }
             }
         }
 

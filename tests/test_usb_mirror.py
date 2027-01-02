@@ -165,7 +165,12 @@ def test_data_only_copy_uses_streams_without_robocopy():
     assert "string destinationPath = ToExtendedPath(destination);" in CORE
     assert "new FileStream(sourcePath" in CORE
     assert "new FileStream(destinationPath" in CORE
-    assert "src.CopyTo(dst, 1048576)" in CORE
+    assert "byte[] buffer = new byte[1048576];" in CORE
+    assert "int read;" in CORE
+    assert "while ((read = src.Read(buffer, 0, buffer.Length)) > 0)" in CORE
+    assert "dst.Write(buffer, 0, read);" in CORE
+    assert "onProgress(copied);" in CORE
+    assert "Action<long> onProgress" in CORE
     assert "File.SetLastWriteTimeUtc(destinationPath" in CORE
     assert "robocopy" not in (PS1 + CORE).lower()
     assert "FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System" in CORE
@@ -643,6 +648,27 @@ def test_root_metadata_dirs_logos_and_tools_are_mirrored_with_cloud_priority():
     assert "bool rootMetadata = loose && node.AtRoot && IsRootMetadataDir(dir.Name);" in CORE
     assert "if (loose && !rootMetadata && IsIgnoredName(dir.Name))" in CORE
     assert "if (loose && FileExistsAndNotReparse(JoinPath(childFull, \"meta.yaml\")))" in CORE
+
+
+def test_progress_for_compare_copy_delete_and_folder_creation():
+    assert "public bool ReportLine(string message, bool force)" in CORE
+    assert 'Write-Host \'Checking archive sources...\'' in PS1
+    assert '"Comparing {0}: {1}/{2} ({3}%) - entry: {4} ({5} files, {6} dirs)"' in CORE
+    assert '"Comparing {0}: {1}/{2} ({3}%), {4}/{5} files - entry: {6}"' in CORE
+    assert '"Finalizing plan..."' in CORE
+    assert "Action<long> onProgress" in CORE
+    assert '"Copying files: {0}/{1} ({2}%), {3}, file {4}%: {5}"' in CORE
+    assert "CompletedBytes" not in CORE
+    assert '"Deleting stale target entry: {0} ({1} items) - path: {2}"' in CORE
+    assert "RetroArchiveNative.DeleteDirectoryForce(entryFullPath, deleteProgress)" in CORE
+    assert '"Deleting extra entry files/folders: {0}/{1} files, {2}/{3} folders - path: {4}"' in CORE
+    assert '"Creating folders: {0}/{1} - path: {2}"' in CORE
+    assert "public static bool DeleteDirectoryForce(string path, Action<string> onItem)" in CORE
+    assert "onItem != null" in CORE
+    assert "onProgress(copied);" in CORE
+    assert "public static string GetDisplayPath(string rootPath, string fullPath)" in CORE
+    assert "File.SetAttributes(extendedPath, attrs & ~blocking)" in CORE
+    assert "progress.ReportLine(" in CORE
 
 
 def test_exfat_timestamps_are_clamped_and_warnings_aggregated():
